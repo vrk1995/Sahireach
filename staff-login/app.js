@@ -1110,9 +1110,18 @@ ACT.whyProd = (el) => {
 
 /* ===== SALES UPDATE FOR THE TEAM (WhatsApp) =====
    Two pictures, made in the browser: sales by distributor (grouped by district, with subtotals) and the district
-   summary, this month against the month before, plus a short message. One tap shares them to WhatsApp (the
-   phone's share sheet), or downloads them where sharing files is not possible. Distributor (GT) sales only,
-   excluding GST, by dispatch date, credit notes on their date: the same figures as the dashboard. */
+   summary, this month against the month before. Just the pictures: one tap shares them to WhatsApp (the phone's
+   share sheet), or downloads them where sharing files is not possible. What they cover is chosen: distributors (GT,
+   by dispatch date, credit notes on their date), quick commerce (Swiggy and Zepto, value accepted, on the delivery
+   date), or both; excluding GST, the same figures as the dashboard. */
+const SS_MODES = [["gt", "Distributors"], ["qc", "Quick commerce"], ["all", "Both"]];
+const ssMode = () => { if (!S.ssMode) { try { S.ssMode = localStorage.getItem("sr-ss-mode") || ""; } catch (e) {} } return SS_MODES.some((m) => m[0] === S.ssMode) ? S.ssMode : "gt"; };
+const SS_QC = "Quick commerce";
+function ssWords(mode) {
+  return mode === "qc" ? { who: "Platform", grp: "Platform", t1: "Quick commerce sales", t2: "Quick commerce by platform", n: (k) => `${k} platform${k === 1 ? "" : "s"}`, foot: "Swiggy and Zepto: value accepted at delivery, excl. GST" }
+    : mode === "all" ? { who: "Distributor / platform", grp: "District / channel", t1: "Sales by distributor and platform", t2: "Sales by district and channel", n: (k) => `${k} distributor${k === 1 ? "" : "s"} and platforms`, foot: "Distributor and quick commerce sales, excl. GST" }
+    : { who: "Distributor", grp: "District", t1: "Sales by distributor", t2: "Sales by district", n: (k) => `${k} distributor${k === 1 ? "" : "s"}`, foot: "Distributor sales, excl. GST" };
+}
 const SS_C = { brand: "#0f8a6b", brandDark: "#0b5e4a", ink: "#1d1d1f", ink2: "#5f6368", line: "#e6e8eb", band: "#f2f7f5", sub: "#e7f2ee", up: "#18794e", upBg: "#e3f5ea", down: "#c62828", downBg: "#fdecea", newBg: "#e0f2ef", flat: "#6e6e73", flatBg: "#f1f2f4", warn: "#a15c00", warnBg: "#fff1db", white: "#ffffff" };
 const ssMonths = () => { const out = [], t = NOW(); for (let i = 0; i < 12; i++) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push(ymd(d).slice(0, 7)); } return out; };
 const ssMonthName = (m) => MONTH_LONG[+m.slice(5, 7) - 1];
@@ -1129,18 +1138,23 @@ function ssPeriods(m, cmp) {
     vs: full ? `1–${day} ${n.slice(0, 3)} against all of ${p} · ${day} of ${mDays} days gone` : cur ? `1–${day} ${n.slice(0, 3)} vs 1–${pDay} ${p.slice(0, 3)}` : `${n} vs ${p}`,
     prevHead: full ? `All ${p.slice(0, 3)}` : p.slice(0, 3), chgHead: "Change" };
 }
-function ssData(P) {
-  const by = {};
+function ssData(P, mode) {
+  const by = {}; mode = mode || "gt";
   salesFacts().forEach((f) => {
-    if (f.ch !== "gt" || f.kind === "todx" || !f.dist) return;
+    if (f.kind === "todx" || !f.dist) return;
+    const qc = f.ch === "swiggy" || f.ch === "zepto"; if (qc ? mode === "gt" : mode === "qc" || f.ch !== "gt") return;
     const inCur = f.date >= P.from && f.date <= P.to, inPrev = f.date >= P.pFrom && f.date <= P.pTo; if (!inCur && !inPrev) return;
-    const r = (by[f.dist] = by[f.dist] || { name: f.dist, short: shortOf(f.dist), district: districtOf(f.dist), cur: 0, prev: 0 });
+    const nm = qc ? (f.ch === "zepto" ? "Zepto" : "Swiggy") : f.dist;
+    const r = (by[nm] = by[nm] || { name: nm, short: qc ? nm : shortOf(f.dist), district: qc ? SS_QC : districtOf(f.dist), qc, cur: 0, prev: 0 });
     if (inCur) r.cur += f.value || 0; if (inPrev) r.prev += f.value || 0;
   });
   const rows = Object.values(by).map((r) => ({ ...r, cur: Math.round(r.cur), prev: Math.round(r.prev) })).filter((r) => r.cur || r.prev);
-  const D2 = {}; rows.forEach((r) => { const d = (D2[r.district] = D2[r.district] || { name: r.district, cur: 0, prev: 0, rows: [] }); d.cur += r.cur; d.prev += r.prev; d.rows.push(r); });
-  const districts = Object.values(D2).sort((a, b) => b.cur - a.cur); districts.forEach((d) => d.rows.sort((a, b) => b.cur - a.cur));
-  return { P, districts, cur: rows.reduce((a, r) => a + r.cur, 0), prev: rows.reduce((a, r) => a + r.prev, 0), rows };
+  const D2 = {}; rows.forEach((r) => { const d = (D2[r.district] = D2[r.district] || { name: r.district, qc: r.qc, cur: 0, prev: 0, rows: [] }); d.cur += r.cur; d.prev += r.prev; d.rows.push(r); });
+  /* quick commerce comes after the districts */
+  const districts = Object.values(D2).sort((a, b) => (a.qc - b.qc) || b.cur - a.cur); districts.forEach((d) => d.rows.sort((a, b) => b.cur - a.cur));
+  /* the summary picture: districts (and quick commerce as one line), or for quick commerce alone, one line per platform */
+  const summary = mode === "qc" ? rows.slice().sort((a, b) => b.cur - a.cur).map((r) => ({ name: r.name, qc: true, cur: r.cur, prev: r.prev, rows: [r] })) : districts;
+  return { P, mode, W: ssWords(mode), districts, summary, cur: rows.reduce((a, r) => a + r.cur, 0), prev: rows.reduce((a, r) => a + r.prev, 0), rows };
 }
 /* growth: "New" when there was nothing before; none when there is nothing now either */
 /* "new" only when nothing at all was billed before; after a month of only a credit note it is just "up" */
@@ -1179,10 +1193,10 @@ function ssHeader(x, title, sub, P) {
   ssText(x, title, SS_PAD, 112, { w: 800, size: 40, color: SS_C.white });
   ssText(x, sub, SS_PAD, 158, { w: 500, size: 21, color: "rgba(255,255,255,.85)" });
 }
-function ssFooter(x, y, P) { ssText(x, `Distributor sales, excl. GST · as on ${fmtDate(ymd(NOW()))}${P && P.full ? ` · Change: ${P.n} so far against all of ${P.p}` : ""}`, SS_W / 2, y, { w: 500, size: 17, color: SS_C.ink2, align: "center" }); }
+function ssFooter(x, y, P, W) { ssText(x, `${(W || ssWords("gt")).foot} · as on ${fmtDate(ymd(NOW()))}${P && P.full ? ` · Change: ${P.n} so far against all of ${P.p}` : ""}`, SS_W / 2, y, { w: 500, size: 17, color: SS_C.ink2, align: "center" }); }
 const ssCols = { name: SS_PAD + 20, cur: 700, prev: 880, pill: SS_W - SS_PAD - 14 };
-function ssColHead(x, y, P) {
-  ssText(x, "Distributor", ssCols.name, y, { w: 700, size: 18, color: SS_C.ink2 });
+function ssColHead(x, y, P, who) {
+  ssText(x, who || "Distributor", ssCols.name, y, { w: 700, size: 18, color: SS_C.ink2 });
   ssText(x, P.cur ? `${P.short} so far` : P.short, ssCols.cur, y, { w: 700, size: 18, color: SS_C.ink2, align: "right" });
   ssText(x, P.prevHead, ssCols.prev, y, { w: 700, size: 18, color: SS_C.ink2, align: "right" });
   ssText(x, P.chgHead, ssCols.pill - 46, y, { w: 700, size: 18, color: SS_C.ink2, align: "center" });
@@ -1193,14 +1207,15 @@ function ssDrawDistributors(S2) {
   const h = 190 + 30 + 44 + dN * (50 + 58 + 14) + n * rowH + 110 + 70;
   const { c, x } = ssCanvas(h);
   x.fillStyle = "#f5f6f7"; x.fillRect(0, 0, SS_W, h);
-  ssHeader(x, `Sales by distributor · ${P.title}`, P.full ? P.vs : `${P.vs} · ${S2.rows.filter((r) => r.cur > 0).length} distributors billed`, P);
+  const billed = S2.rows.filter((r) => r.cur > 0 && !r.qc).length;
+  ssHeader(x, `${S2.W.t1} · ${P.title}`, P.full ? P.vs : `${P.vs} · ${S2.mode === "qc" ? S2.W.n(S2.rows.filter((r) => r.cur > 0).length) + " delivered" : `${billed} distributor${billed === 1 ? "" : "s"} billed`}`, P);
   let y = 190 + 30;
   ssRound(x, SS_PAD - 14, y - 6, SS_W - 2 * SS_PAD + 28, h - y - 64, 22, SS_C.white);
-  y += 22; ssColHead(x, y, P); y += 22;
+  y += 22; ssColHead(x, y, P, S2.W.who); y += 22;
   S2.districts.forEach((d) => {
     y += 8; ssRound(x, SS_PAD, y, SS_W - 2 * SS_PAD, 42, 10, SS_C.band);
     ssText(x, d.name.toUpperCase(), ssCols.name, y + 21, { w: 800, size: 19, color: SS_C.brandDark });
-    ssText(x, `${d.rows.length} distributor${d.rows.length > 1 ? "s" : ""}`, ssCols.pill, y + 21, { w: 600, size: 17, color: SS_C.ink2, align: "right" });
+    ssText(x, d.qc ? `${d.rows.length} platform${d.rows.length > 1 ? "s" : ""}` : `${d.rows.length} distributor${d.rows.length > 1 ? "s" : ""}`, ssCols.pill, y + 21, { w: 600, size: 17, color: SS_C.ink2, align: "right" });
     y += 50;
     d.rows.forEach((r, i) => {
       const cy = y + rowH / 2;
@@ -1225,15 +1240,15 @@ function ssDrawDistributors(S2) {
   ssText(x, ssRs(S2.cur), ssCols.cur, gy, { w: 800, size: 24, align: "right", color: SS_C.white });
   ssText(x, S2.prev ? ssRs(S2.prev) : "–", ssCols.prev, gy, { w: 600, size: 22, align: "right", color: "rgba(255,255,255,.8)" });
   ssPill(x, ssMark(S2.cur, S2.prev, P), ssCols.pill, gy);
-  ssFooter(x, h - 36, P);
+  ssFooter(x, h - 36, P, S2.W);
   return c;
 }
 /* picture 2: the district summary, with a bar for each district's share */
 function ssDrawDistricts(S2) {
-  const P = S2.P, rowH = 104, n = S2.districts.length, hd = P.cur ? 186 : 150, h = 190 + 30 + hd + 20 + 44 + n * rowH + 96 + 70;
+  const P = S2.P, rowH = 104, G = S2.summary, n = G.length, hd = P.cur ? 186 : 150, h = 190 + 30 + hd + 20 + 44 + n * rowH + 96 + 70;
   const { c, x } = ssCanvas(h);
   x.fillStyle = "#f5f6f7"; x.fillRect(0, 0, SS_W, h);
-  ssHeader(x, `Sales by district · ${P.title}`, P.vs, P);
+  ssHeader(x, `${S2.W.t2} · ${P.title}`, P.vs, P);
   let y = 190 + 30;
   /* headline */
   ssRound(x, SS_PAD - 14, y, SS_W - 2 * SS_PAD + 28, hd, 22, SS_C.white);
@@ -1246,13 +1261,13 @@ function ssDrawDistricts(S2) {
   y += hd + 20;
   ssRound(x, SS_PAD - 14, y, SS_W - 2 * SS_PAD + 28, h - y - 70, 22, SS_C.white);
   y += 24;
-  ssText(x, "District", ssCols.name, y, { w: 700, size: 18, color: SS_C.ink2 });
+  ssText(x, S2.W.grp, ssCols.name, y, { w: 700, size: 18, color: SS_C.ink2 });
   ssText(x, P.cur ? `${P.short} so far` : P.short, ssCols.cur, y, { w: 700, size: 18, color: SS_C.ink2, align: "right" });
   ssText(x, P.prevHead, ssCols.prev, y, { w: 700, size: 18, color: SS_C.ink2, align: "right" });
   ssText(x, P.chgHead, ssCols.pill - 46, y, { w: 700, size: 18, color: SS_C.ink2, align: "center" });
   y += 22;
-  const max = Math.max(1, ...S2.districts.map((d) => Math.max(d.cur, 0)));
-  S2.districts.forEach((d, i) => {
+  const max = Math.max(1, ...G.map((d) => Math.max(d.cur, 0)));
+  G.forEach((d, i) => {
     const cy = y + 34;
     ssText(x, d.name, ssCols.name, cy, { w: 700, size: 24 });
     ssText(x, ssRs(d.cur), ssCols.cur, cy, { w: 800, size: 23, align: "right", color: d.cur < 0 ? SS_C.down : SS_C.ink });
@@ -1261,7 +1276,7 @@ function ssDrawDistricts(S2) {
     const bw = SS_W - SS_PAD - 14 - ssCols.name, share = S2.cur > 0 ? Math.max(0, d.cur) / S2.cur : 0;
     ssRound(x, ssCols.name, y + 62, bw, 10, 5, SS_C.flatBg);
     if (d.cur > 0) ssRound(x, ssCols.name, y + 62, Math.max(10, bw * (Math.max(d.cur, 0) / max)), 10, 5, SS_C.brand);
-    ssText(x, `${Math.round(share * 100)}% of sales · ${d.rows.filter((r) => r.cur > 0).length} distributor${d.rows.filter((r) => r.cur > 0).length === 1 ? "" : "s"}`, SS_W - SS_PAD - 14, y + 88, { w: 500, size: 15, color: SS_C.ink2, align: "right" });
+    const k = d.rows.filter((r) => r.cur > 0).length; ssText(x, `${Math.round(share * 100)}% of sales${S2.mode === "qc" ? "" : d.qc ? ` · ${k} platform${k === 1 ? "" : "s"}` : ` · ${k} distributor${k === 1 ? "" : "s"}`}`, SS_W - SS_PAD - 14, y + 88, { w: 500, size: 15, color: SS_C.ink2, align: "right" });
     if (i < n - 1) { x.fillStyle = SS_C.line; x.fillRect(ssCols.name, y + rowH - 1, SS_W - SS_PAD - ssCols.name, 1); }
     y += rowH;
   });
@@ -1271,7 +1286,7 @@ function ssDrawDistricts(S2) {
   ssText(x, ssRs(S2.cur), ssCols.cur, gy, { w: 800, size: 24, align: "right", color: SS_C.white });
   ssText(x, S2.prev ? ssRs(S2.prev) : "–", ssCols.prev, gy, { w: 600, size: 22, align: "right", color: "rgba(255,255,255,.8)" });
   ssPill(x, g, ssCols.pill, gy);
-  ssFooter(x, h - 36, P);
+  ssFooter(x, h - 36, P, S2.W);
   return c;
 }
 function ssPillBig(x, mk, right, y) {
@@ -1279,79 +1294,42 @@ function ssPillBig(x, mk, right, y) {
   x.font = `800 30px ${ssFont()}`; const w = x.measureText(s).width + 40;
   ssRound(x, right - w, y - 27, w, 54, 27, bg); ssText(x, s, right - w / 2, y + 1, { w: 800, size: 30, color: fg, align: "center" });
 }
-/* ---------- the message that goes with the pictures ---------- */
-function ssCaption(S2) {
-  const P = S2.P, g = ssGrowth(S2.cur, S2.prev), lines = [], paceAmt = P.cur ? (S2.cur / P.day) * P.mDays : null;
-  lines.push(`*SahiReach · ${P.cur ? P.n + " sales so far" : P.n + " " + P.year + " sales"}* 📊`);
-  if (P.full) {
-    const tg = ssGrowth(S2.cur, S2.prev);
-    lines.push(`Total: *${ssRs(S2.cur)}*${typeof tg === "number" ? ` (${tg === 0 ? "same as" : (tg > 0 ? "▲ " : "▼ ") + ssPctNum(tg) + "% vs"} all of ${P.p}, ${ssRs(S2.prev)})` : ""}, with ${P.mDays - P.day} day${P.mDays - P.day === 1 ? "" : "s"} to go`);
-    if (S2.prev > 0) lines.push(`📈 On pace for ${ssRs(paceAmt)} this month (${paceAmt >= S2.prev ? "▲" : "▼"} ${Math.abs(Math.round((paceAmt / S2.prev - 1) * 100))}% vs ${P.p})`);
-    const beaten = S2.rows.filter((r) => r.prev > 0 && r.cur >= r.prev);
-    if (beaten.length) lines.push(`🏁 Already beaten ${P.p}: ${beaten.map((r) => r.short).join(", ")}`);
-    const fresh = S2.rows.filter((r) => r.prev === 0 && r.cur > 0);
-    if (fresh.length) lines.push(`🆕 New this month: ${fresh.map((r) => r.short).join(", ")}`);
-    const top = S2.rows.slice().sort((a, b) => b.cur - a.cur)[0];
-    if (top && top.cur > 0) lines.push(`🏆 Highest sales: ${top.short} (${ssRs(top.cur)})`);
-    lines.push(""); lines.push(`*By district* (vs all of ${P.p})`);
-    S2.districts.forEach((d) => { const dg = ssGrowth(d.cur, d.prev); lines.push(`• ${d.name}: ${ssRs(d.cur)}${dg === "new" ? " (new)" : typeof dg === "number" && dg !== 0 ? ` (${dg > 0 ? "▲" : "▼"} ${ssPctNum(dg)}%)` : ""}`); });
-    lines.push("");
-    lines.push(S2.prev > 0 && S2.cur < S2.prev ? `${ssRs(S2.prev - S2.cur)} more to match ${P.p}. Let's get there! 💪` : `${P.p} already beaten. Let's finish strong! 💪`);
-    return lines.join("\n");
-  }
-  lines.push(`Total: *${ssRs(S2.cur)}* ${typeof g === "string" || g == null ? "" : g === 0 ? `(same as ${P.p})` : `(${g > 0 ? "▲" : "▼"} ${ssPctNum(g)}% vs ${P.p}${P.cur ? ", same days" : ""})`}`.trim());
-  if (P.cur) lines.push(`📈 On pace for ${ssRs(paceAmt)} this month`);
-  const growers = S2.rows.filter((r) => r.prev >= 10000 && r.cur > r.prev).sort((a, b) => (b.cur - b.prev) / b.prev - (a.cur - a.prev) / a.prev).slice(0, 3);
-  if (growers.length) lines.push(`🚀 Top growth: ${growers.map((r) => `${r.short} ▲${Math.round(((r.cur - r.prev) / r.prev) * 100)}%`).join(", ")}`);
-  const fresh = S2.rows.filter((r) => r.prev === 0 && r.cur > 0);
-  if (fresh.length) lines.push(`🆕 New this month: ${fresh.map((r) => r.short).join(", ")}`);
-  const top = S2.rows.slice().sort((a, b) => b.cur - a.cur)[0];
-  if (top && top.cur > 0) lines.push(`🏆 Highest sales: ${top.short} (${ssRs(top.cur)})`);
-  lines.push("");
-  lines.push("*By district*");
-  S2.districts.forEach((d) => { const dg = ssGrowth(d.cur, d.prev); lines.push(`• ${d.name}: ${ssRs(d.cur)}${dg === "new" ? " (new)" : dg == null || dg === 0 || typeof dg === "string" ? "" : ` (${dg > 0 ? "▲" : "▼"} ${ssPctNum(dg)}%)`}`); });
-  lines.push("");
-  lines.push(typeof g === "number" && g < 0 ? "Let's push hard and turn these numbers around! 💪" : "Great work, team. Let's keep it going! 💪");
-  return lines.join("\n");
-}
 /* ---------- the sheet ---------- */
 function ssBuild() {
-  const m = S.ssMonth || ssMonths()[1], P = ssPeriods(m, S.ssCmp), S2 = ssData(P);
+  const m = S.ssMonth || ssMonths()[1], P = ssPeriods(m, S.ssCmp), mode = ssMode(), S2 = ssData(P, mode);
   const c1 = ssDrawDistributors(S2), c2 = ssDrawDistricts(S2);
-  const tag = `${P.short}-${P.year}${P.full ? "-so-far-vs-all-" + P.pShort : P.cur ? "-so-far" : ""}`;
-  S.ss = { P, S2, caption: ssCaption(S2), urls: [c1.toDataURL("image/png"), c2.toDataURL("image/png")], files: null, names: [`SahiReach-sales-${tag}-distributors.png`, `SahiReach-sales-${tag}-districts.png`] };
-  Promise.all([c1, c2].map((c) => new Promise((ok) => c.toBlob(ok, "image/png")))).then((bl) => { if (S.ss && S.ss.P.m === P.m) S.ss.files = bl.map((b, i) => new File([b], S.ss.names[i], { type: "image/png" })); });
+  const tag = `${mode === "qc" ? "quick-commerce-" : mode === "all" ? "all-" : ""}${P.short}-${P.year}${P.full ? "-so-far-vs-all-" + P.pShort : P.cur ? "-so-far" : ""}`;
+  S.ss = { P, S2, mode, urls: [c1.toDataURL("image/png"), c2.toDataURL("image/png")], files: null, names: [`SahiReach-sales-${tag}-${mode === "qc" ? "platforms" : "distributors"}.png`, `SahiReach-sales-${tag}-${mode === "qc" ? "summary" : "districts"}.png`] };
+  Promise.all([c1, c2].map((c) => new Promise((ok) => c.toBlob(ok, "image/png")))).then((bl) => { if (S.ss && S.ss.P.m === P.m && S.ss.mode === mode) S.ss.files = bl.map((b, i) => new File([b], S.ss.names[i], { type: "image/png" })); });
 }
 function ssBody() {
   const s = S.ss, P = s.P, months = ssMonths();
-  return `<div class="field"><label class="label" for="ss-month">Which month</label><select class="select" id="ss-month" data-in="ssMonth">${months.map((m, i) => `<option value="${m}" ${m === P.m ? "selected" : ""}>${ssMonthName(m)} ${m.slice(0, 4)}${i === 0 ? " (so far)" : " against " + ssMonthName(months[i + 1] || ymd(new Date(+m.slice(0, 4), +m.slice(5, 7) - 2, 1)).slice(0, 7))}</option>`).join("")}</select></div>
+  return `<div class="field"><div class="label">Include</div><div class="chips" style="margin:0">${SS_MODES.map(([v, l]) => `<button class="chip" data-act="ssMode" data-v="${v}" aria-pressed="${s.mode === v}">${l}</button>`).join("")}</div></div>
+    <div class="field"><label class="label" for="ss-month">Which month</label><select class="select" id="ss-month" data-in="ssMonth">${months.map((m, i) => `<option value="${m}" ${m === P.m ? "selected" : ""}>${ssMonthName(m)} ${m.slice(0, 4)}${i === 0 ? " (so far)" : " against " + ssMonthName(months[i + 1] || ymd(new Date(+m.slice(0, 4), +m.slice(5, 7) - 2, 1)).slice(0, 7))}</option>`).join("")}</select></div>
     ${P.cur ? `<div class="field"><div class="label">Compare with</div><div class="hstack gap-8 wrap"><button class="chip" data-act="ssCmp" data-v="same" aria-pressed="${!P.full}">Same days of ${esc(P.p)} (1–${P.day})</button><button class="chip" data-act="ssCmp" data-v="full" aria-pressed="${P.full}">All of ${esc(P.p)}</button></div>${P.full ? `<div class="row-sub" style="margin-top:6px">Change is ${esc(P.n)} so far (${P.day} of ${P.mDays} days) against all of ${esc(P.p)}.</div>` : ""}</div>` : ""}
-    ${s.S2.rows.length ? `<div class="stack gap-12"><div class="row-sub">These two pictures and the message go to WhatsApp together.</div>
-      <img src="${s.urls[0]}" alt="Sales by distributor" style="width:100%;border-radius:14px;border:1px solid var(--line)">
-      <img src="${s.urls[1]}" alt="Sales by district" style="width:100%;border-radius:14px;border:1px solid var(--line)">
-      <div class="card card-pad"><div class="label" style="margin-bottom:6px">Message</div><div style="white-space:pre-wrap;font-size:14px;line-height:1.5">${esc(s.caption)}</div></div></div>` : `<div class="group"><div class="empty"><div class="big">No distributor sales</div>Nothing was billed in ${esc(P.n)} or ${esc(P.p)}.</div></div>`}`;
+    ${s.S2.rows.length ? `<div class="stack gap-12"><div class="row-sub">Just these two pictures go to WhatsApp, with no message.</div>
+      <img src="${s.urls[0]}" alt="${esc(s.S2.W.t1)}" style="width:100%;border-radius:14px;border:1px solid var(--line)">
+      <img src="${s.urls[1]}" alt="${esc(s.S2.W.t2)}" style="width:100%;border-radius:14px;border:1px solid var(--line)"></div>` : `<div class="group"><div class="empty"><div class="big">No ${s.mode === "qc" ? "quick commerce" : s.mode === "all" ? "" : "distributor "}sales</div>Nothing ${s.mode === "qc" ? "was delivered to Swiggy or Zepto" : "was billed"} in ${esc(P.n)} or ${esc(P.p)}.</div></div>`}`;
 }
 ACT.salesShare = () => {
   S.ssMonth = S.ssMonth || ssMonths()[1]; ssBuild();
   openSheet("Share sales with the team", `<div id="ss-body" class="stack gap-16">${ssBody()}</div>`,
-    `<button class="btn btn-secondary" data-act="ssCopy">${ic("copy", "sm")} Copy message</button><button class="btn btn-secondary" data-act="ssDownload">${ic("down", "sm")} Download pictures</button><button class="btn btn-primary" data-act="ssShare">${ic("arrowR", "sm")} Share on WhatsApp</button>`, true);
+    `<button class="btn btn-secondary" data-act="ssDownload">${ic("down", "sm")} Download pictures</button><button class="btn btn-primary" data-act="ssShare">${ic("arrowR", "sm")} Share on WhatsApp</button>`, true);
 };
+ACT.ssMode = (el) => { S.ssMode = el.dataset.v; try { localStorage.setItem("sr-ss-mode", S.ssMode); } catch (e) {} ssBuild(); part("ss-body", ssBody()); };
 ACT.ssCmp = (el) => { S.ssCmp = el.dataset.v; ssBuild(); part("ss-body", ssBody()); };
 IN.ssMonth = (el) => { S.ssMonth = el.value; ssBuild(); part("ss-body", ssBody()); };
 function ssDownloadAll() { S.ss.urls.forEach((u, i) => { const a = document.createElement("a"); a.href = u; a.download = S.ss.names[i]; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); }); }
 ACT.ssDownload = () => { if (!S.ss) return; ssDownloadAll(); toast("Both pictures downloaded", "check"); };
-ACT.ssCopy = () => { if (!S.ss) return; copyText(S.ss.caption, "Message copied. Paste it in WhatsApp"); };
 ACT.ssShare = () => {
   const s = S.ss; if (!s || !s.S2.rows.length) return;
-  /* phones (and some computers): the share sheet, with both pictures and the message; pick WhatsApp there */
+  /* phones (and some computers): the share sheet with just the two pictures; pick WhatsApp there */
   if (s.files && navigator.canShare && navigator.canShare({ files: s.files })) {
-    navigator.share({ files: s.files, text: s.caption, title: `SahiReach sales · ${s.P.title}` }).catch((e) => { if (e && e.name !== "AbortError") { ssDownloadAll(); window.open("https://wa.me/?text=" + encodeURIComponent(s.caption), "_blank"); } });
+    navigator.share({ files: s.files }).catch((e) => { if (e && e.name !== "AbortError") { ssDownloadAll(); toast("Both pictures downloaded: send them in WhatsApp", "info"); } });
     return;
   }
-  /* elsewhere: save the pictures, open WhatsApp with the message, attach the pictures there */
-  ssDownloadAll(); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s.caption).catch(() => {});
-  window.open("https://wa.me/?text=" + encodeURIComponent(s.caption), "_blank");
-  toast("Pictures downloaded and WhatsApp opened with the message: attach the two pictures there", "info");
+  /* elsewhere: save the two pictures to send in WhatsApp */
+  ssDownloadAll(); toast("Both pictures downloaded: send them in WhatsApp", "info");
 };
 
 /* ===== ORDERS: list, detail, sales order, new / edit order ===== */
@@ -4785,7 +4763,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
