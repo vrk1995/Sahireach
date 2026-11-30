@@ -3079,7 +3079,7 @@ ACT.productSheet = (el) => {
 ACT.purchaseSheet = (el) => {
   const lines = D.purchases.filter((p) => p.id === el.dataset.id), g = lines[0];
   openSheet(g.inv ? "Invoice " + esc(g.inv) : esc(g.supplier), `<div class="card card-pad"><div class="kv"><div><div class="k">Supplier</div><div class="v">${esc(g.supplier)}</div></div><div><div class="k">Invoice date</div><div class="v">${fmtDate(g.invDate)}</div></div><div><div class="k">Added to</div><div class="v">${esc(g.pool)}</div></div>${SEE_MONEY ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs2(lines.reduce((a, l) => a + (l.value || 0), 0))}</div></div>` : ""}</div><div class="row-sub mono" style="margin-top:12px">${esc(g.id)} · saved ${fmtDT(g.time)}</div></div>
-    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${SEE_MONEY ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${SEE_MONEY ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`);
+    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${SEE_MONEY ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${SEE_MONEY ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`, peFoot(g.id));
 };
 /* the price per box used for a received line: the invoice's own rate when the file had one, else your SS rate */
 const recvRate = (l) => (l.fileRate != null ? l.fileRate : ssRate(l.sap) != null ? ssRate(l.sap) : (stockBySap[l.sap] || {}).cost != null ? stockBySap[l.sap].cost : null);
@@ -4629,6 +4629,87 @@ ACT.ageExcel = async (el) => {
   const L = ilLedgerRows("Stock ageing", `${CO.name || "SahiReach LLP"} · stock received before ${dmyOf(F.before)} · ${F.pool === "qc" ? "quick commerce stock" : F.pool === "all" ? "SahiReach and quick commerce stock" : "SahiReach stock"} · oldest stock taken to go out first · as of ${dmyOf(ymd(NOW()))}`, [["Old stock (crates)", old, DEC, IL.warn], ["Stock held (crates)", cur, DEC], ["Share old", cur ? old / cur : 0, "0%"], ["Products with old stock", rows.filter((r) => r.old > 1e-6).length, "#,##0"]], head, body, ["Total", "", "", cur, old, cur ? old / cur : 0, "", "", ""].concat(money ? [rows.reduce((a, r) => a + (r.value || 0), 0)] : [], [""]));
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ilSheet(X, L.rows, [44, 16, 14, 14, 16, 9, 14, 14, 14].concat(money ? [16] : [], [60]), L.merges), "Stock ageing");
   X.writeFile(wb, `SahiReach stock ageing before ${dmyOf(F.before)}.xlsx`, { compression: true, cellStyles: true }); logActivity("Stock ageing downloaded", dmyOf(F.before), "Excel"); toast("Stock ageing downloaded", "doc");
+};
+
+/* ===== CORRECT AN INWARD ENTRY =====
+   Stock received (Stock → Purchases → tap an entry) can be corrected: change the crates of a line, remove a line,
+   fix the invoice number or date, or delete the whole entry. Stock is moved by the difference only (SahiReach stock
+   in boxes, quick commerce stock in crates), the line's value follows its rate, and the matching Hangyo PO lines go
+   back to "part received" / "open" if less (or more) came in. Owners only: staff do not see rates, which a
+   corrected value depends on. The change is in the Activity log, where the system admin can undo it. */
+const peCan = () => CAN_EDIT && SEE_MONEY;
+const peOwn = (pool) => !/QC/i.test(pool || "");
+const peFoot = (id) => (peCan() ? `<button class="btn btn-secondary" data-act="peStart" data-id="${esc(id)}">${ic("pencil", "sm")} Correct this entry</button>` : "");
+ACT.peStart = (el) => {
+  const id = el.dataset.id, idx = []; D.purchases.forEach((p, i) => { if (p.id === id) idx.push(i); }); if (!idx.length) return;
+  const g = D.purchases[idx[0]];
+  S.pe = { id, inv: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), del: false, lines: idx.map((i) => { const p = D.purchases[i], s = stockBySap[p.sap] || qcBySap[p.sap] || {}, upc = s.upc || (p.crates ? p.ea / p.crates : 1) || 1; return { i, sap: p.sap, name: p.product, upc, crates0: +p.crates || 0, crates: +p.crates || 0, rate: p.rate, remove: false }; }) };
+  peOpen();
+};
+function peOpen() { const P = S.pe; openSheet("Correct inward entry", `<div id="pe-body" class="stack gap-16">${peBody()}</div>`, `<div id="pe-foot" class="hstack gap-8" style="width:100%;justify-content:flex-end;flex-wrap:wrap">${peFootHtml()}</div>`); }
+function peDiff() {
+  const P = S.pe; let n = 0, boxes = 0, val = 0;
+  P.lines.forEach((l) => { const cr = l.remove ? 0 : l.crates; if (Math.abs(cr - l.crates0) > 1e-9) { n++; boxes += (cr - l.crates0) * l.upc; val += (cr - l.crates0) * l.upc * (+l.rate || 0); } });
+  const p0 = D.purchases[P.lines[0].i], hdr = (P.inv || "") !== (p0.inv && p0.inv !== "Pending" ? p0.inv : "") || P.date !== String(p0.invDate || p0.time).slice(0, 10);
+  return { n, boxes, val, hdr, any: n > 0 || hdr, all: P.lines.every((l) => l.remove || !(l.crates > 0)) };
+}
+function peBody() {
+  const P = S.pe, g = D.purchases[P.lines[0].i], D0 = peDiff();
+  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="pe-inv">Hangyo invoice number</label><input class="input" id="pe-inv" value="${esc(P.inv)}" placeholder="Not entered" data-in="peField" data-f="inv"></div><div class="field"><label class="label" for="pe-date">Invoice date</label><input class="input" id="pe-date" type="date" value="${esc(P.date)}" data-in="peField" data-f="date"></div></div><div class="row-sub" style="margin-top:10px">${esc(g.pool)} · ${esc(P.id)}</div></div>
+    <div><div class="group-label"><span>Crates received</span><span>stock moves by the difference</span></div><div class="group">${P.lines.map((l, k) => `<div class="row"${l.remove ? ' style="opacity:.55"' : ""}><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub" id="pe-l-${k}">${peLineSub(l)}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" inputmode="decimal" value="${l.remove ? 0 : l.crates}" data-in="peCrates" data-k="${k}" aria-label="Crates of ${esc(shortName(l.name))}"${l.remove ? " disabled" : ""}><span class="muted" style="font-size:13px">crates</span><button class="icon-btn" data-act="peRm" data-k="${k}" aria-label="${l.remove ? "Put back" : "Remove this line"}" title="${l.remove ? "Put back" : "Remove this line"}">${ic(l.remove ? "undo" : "trash", "sm")}</button></span></div>`).join("")}</div></div>
+    <div id="pe-sum">${peSum()}</div>`;
+}
+function peLineSub(l) {
+  const cr = l.remove ? 0 : l.crates, was = l.crates0, ch = Math.abs(cr - was) > 1e-9;
+  return `${nf(cr * l.upc)} boxes${ch ? ` · <span style="color:var(--warn);font-weight:600">was ${nf(was, 2)} crates (${nf(was * l.upc)} boxes)</span>` : ""}${l.rate != null ? ` · ${rs2(cr * l.upc * l.rate)}` : ""}`;
+}
+function peSum() {
+  const d = peDiff(), P = S.pe; if (!d.any) return `<div class="row-sub">Change a quantity, remove a line, or fix the invoice details. Nothing changes until you save.</div>`;
+  const low = P.lines.filter((l) => { const cr = l.remove ? 0 : l.crates; if (cr >= l.crates0 - 1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + (cr - l.crates0) * l.upc < -1e-9; });
+  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).` : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
+}
+function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? "Delete this entry" : "Save the correction"}</button>`; }
+const peRefresh = () => { part("pe-sum", peSum()); part("pe-foot", peFootHtml()); };
+IN.peField = (el) => { S.pe[el.dataset.f] = el.value; peRefresh(); };
+IN.peCrates = (el) => { const l = S.pe.lines[+el.dataset.k]; l.crates = Math.max(0, +el.value || 0); part("pe-l-" + el.dataset.k, peLineSub(l)); peRefresh(); };
+ACT.peRm = (el) => { const l = S.pe.lines[+el.dataset.k]; l.remove = !l.remove; if (!l.remove && !(l.crates > 0)) l.crates = l.crates0; part("pe-body", peBody()); peRefresh(); };
+/* hand boxes to the open Hangyo PO lines, oldest first (as receiving does), or take them back, newest first */
+function peHpo(sap, pool, id, boxes, now) {
+  const own = peOwn(pool), match = (h) => h.sap === sap && (own ? /own/i.test(h.pool) : /QC/i.test(h.pool));
+  if (boxes > 0) {
+    let left = boxes;
+    D.hpoLog.filter((h) => match(h) && (h.status === "Open" || h.status === "Part received")).sort((a, b) => (a.placed > b.placed ? 1 : -1)).forEach((h) => { if (left <= 0) return; const want = Math.max(0, (h.boxes || h.crates * h.upc) - (h.received || 0)), take = Math.min(want, left); if (!(take > 0)) return; h.received = (h.received || 0) + take; left -= take; h.toCome = Math.max(0, h.crates - h.received / (h.upc || 1)); h.status = h.toCome > 1e-9 ? "Part received" : "Received"; h.changed = iso(now); h.receivedOn = iso(now); if (!String(h.purchases || "").split(", ").includes(id)) h.purchases = ((h.purchases ? h.purchases + ", " : "") + id); });
+  } else if (boxes < 0) {
+    let left = -boxes;
+    D.hpoLog.filter((h) => match(h) && String(h.purchases || "").split(", ").includes(id)).sort((a, b) => (a.placed > b.placed ? -1 : 1)).forEach((h) => {
+      if (left <= 0) return; const take = Math.min(h.received || 0, left); if (!(take > 0)) return; h.received -= take; left -= take; h.toCome = Math.max(0, h.crates - h.received / (h.upc || 1));
+      if (h.status === "Received" || h.status === "Part received") h.status = h.received > 1e-9 ? (h.toCome > 1e-9 ? "Part received" : "Received") : "Open";
+      if (!(h.received > 1e-9)) { h.received = 0; h.purchases = String(h.purchases || "").split(", ").filter((x) => x && x !== id).join(", "); delete h.receivedOn; }
+      h.changed = iso(now);
+    });
+  }
+}
+ACT.peSave = () => {
+  const P = S.pe; if (!P || !peCan()) return; const d = peDiff(); if (!d.any) return; const now = NOW(), notes = [];
+  /* the entry must still be what it was when the sheet opened */
+  if (P.lines.some((l) => { const p = D.purchases[l.i]; return !p || p.id !== P.id || p.sap !== l.sap || Math.abs((+p.crates || 0) - l.crates0) > 1e-9; })) { toast("This entry changed in the meantime. Open it again.", "alert"); closeSheet(); return; }
+  const drop = [];
+  P.lines.forEach((l) => {
+    const p = D.purchases[l.i], cr = l.remove || !(l.crates > 0) ? 0 : l.crates; if (Math.abs(cr - l.crates0) < 1e-9) return;
+    const own = peOwn(p.pool), ea = Math.round(cr * l.upc * 1000) / 1000, dEa = ea - (+p.ea || 0), dCr = cr - (+p.crates || 0), id = P.id;
+    if (own) { const s = stockBySap[l.sap]; if (s) { s.ea += dEa; s.crates = s.ea / (s.upc || 1); s.pcs = s.ea * (s.ppe || 1); s.move = `${id}: ${cr ? `+${nf(ea)} boxes (corrected from ${nf(+p.ea || 0)})` : "removed"}`; } }
+    else { const q = qcBySap[l.sap]; if (q) { q.crates = (q.crates || 0) + dCr; q.ea = q.crates * (q.upc || 1); } }
+    peHpo(l.sap, p.pool, id, dEa, now);
+    notes.push(`${shortName(l.name)}: ${nf(l.crates0, 2)} → ${nf(cr, 2)} crates`);
+    if (!cr) { drop.push(l.i); return; }
+    p.ea = ea; p.crates = cr; p.qty = p.unit === "Crate" ? cr : ea; p.value = ea * (+p.rate || 0);
+  });
+  drop.sort((a, b) => b - a).forEach((i) => D.purchases.splice(i, 1));
+  const live = D.purchases.filter((p) => p.id === P.id), inv = (P.inv || "").trim(), date = P.date ? P.date + "T00:00" : null;
+  live.forEach((p) => { p.inv = inv; if (date && String(p.invDate || "").slice(0, 10) !== P.date) p.invDate = date; });
+  if (d.hdr) notes.push(`invoice ${inv || "none"} · ${P.date}`);
+  logActivity(live.length ? "Purchase corrected" : "Purchase deleted", P.id, notes.join(" · "));
+  S.pe = null; closeSheet(); render(); toast(live.length ? "Entry corrected, stock updated" : "Entry deleted, stock updated", "check");
 };
 
 /* ===== TOD & NOTES ===== */
