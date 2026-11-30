@@ -3051,12 +3051,13 @@ VIEWS.stock = () => {
     : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, QC purchases add to it.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}`
     : tab === "damaged" ? `<div class="group"><div class="empty"><div class="big">No damaged stock</div>Returns marked Damaged wait here until you send them back to Hangyo or claim them.</div></div>`
     : tab === "slow" ? slowHtml()
+    : tab === "ageing" ? ageingHtml()
     : tab === "purchases" ? purchasesHtml() : missedHtml();
   return `<div class="page">
     <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
     <div class="tiles"><div class="tile"><div class="tile-label">Current stock</div><div class="tile-value">${nf(crates, 0)}<small>crates</small></div><div class="tile-sub">At Tropicana now, SahiReach stock</div></div><div class="tile"><div class="tile-label">Reserved</div><div class="tile-value" ${T.res > 0.05 ? 'style="color:var(--warn)"' : ""}>${nf(T.res, 0)}<small>crates</small></div><div class="tile-sub">${nPend ? `${nPend} order${nPend > 1 ? "s" : ""} not yet dispatched` : "No orders waiting"}${T.held > 0.05 ? ` · ${nf(T.held, 0)} for Swiggy / Zepto` : ""}</div></div><div class="tile"><div class="tile-label">Available for sale</div><div class="tile-value" style="color:var(--good)">${nf(T.avail, 0)}<small>crates</small></div><div class="tile-sub">${inStock} of ${own.length} products can be sold</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Current stock at cost</div><div class="tile-value">₹${lakh(cost)}<small>L</small></div><div class="tile-sub">₹${lakh(T.vAvail)} L available for sale</div></div>` : ""}<div class="tile"><div class="tile-label">Quick commerce stock</div><div class="tile-value">${nf(qcCr, 0)}<small>crates</small></div><div class="tile-sub">${QT.res > 0.05 ? `${nf(QT.res, 0)} reserved · ${nf(QT.avail, 0)} available` : "Shared by Swiggy and Zepto"}</div></div><button class="tile" data-act="stockLow"><div class="tile-label"><span>Below reorder point</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--bad)">${low}</div><div class="tile-sub">Hero and Core products to reorder</div></button>${(() => { const T = slowSum(slowRows()); return `<button class="tile tile-wide-sm" data-act="slowList"><div class="tile-label"><span>Slow moving</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--warn)">${T.n}</div><div class="tile-sub">${SEE_MONEY ? `₹${lakh(T.value)} L tied up · ` : ""}${nf(T.crates, 0)} crates to push</div></button>`; })()}</div>
     ${(() => { const R = (D.recon || {}).last; if (!R) return ""; const open = R.own.open + R.qcs.open; return `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="reconSheet"><span class="attn-ic ${open ? "warn" : "tint"}">${ic(open ? "alert" : "check")}</span><span class="grow"><div class="row-title">Checked with Tropicana's statement for ${esc(fmtDate(R.date || R.asOf))}</div><div class="row-sub">SahiReach ${R.own.match} of ${R.own.n} match · quick commerce ${R.qcs.match} of ${R.qcs.n} match${open ? ` · <b style="color:var(--warn)">${open} to look at</b>` : " · nothing to look at"}${R.ask && R.ask.length ? ` · ${R.ask.length} code${R.ask.length > 1 ? "s" : ""} to link` : ""}</div></span>${ic("chevR", "sm chev")}</button>`; })()}
-    ${seg("stockTab", tab, [["own", "Own stock"], ["slow", "Slow moving"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
+    ${seg("stockTab", tab, [["own", "Own stock"], ["slow", "Slow moving"], ["ageing", "Stock ageing"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
     ${body}</div>`;
 };
 IN.stockQ = (el) => { S.stockQ = el.value; part("stock-grid", ownStockGrid()); };
@@ -3071,6 +3072,7 @@ ACT.productSheet = (el) => {
     <div><div class="group-label"><span>Price per box</span></div><div class="card card-pad"><div class="kv"><div><div class="k">MRP</div><div class="v num">${rs2(s.mrp)}</div></div>${SEE_MONEY ? `<div><div class="k">Your cost (SS rate)</div><div class="v num">${rs2(s.cost)}</div></div>` : ""}<div><div class="k">Selling price</div><div class="v num">${rs2(s.price)}</div></div>${D.special.prices[s.sap] != null ? `<div><div class="k">Special price</div><div class="v num" style="color:var(--tint)">${rs2(D.special.prices[s.sap])}</div></div>` : ""}${SEE_MONEY ? `<div><div class="k">Margin</div><div class="v num">${rs2(s.margin)}${s.price ? ` <span class="muted" style="font-weight:500">(${pct(s.margin / s.price, 1)})</span>` : ""}</div></div>` : ""}</div></div></div>
     ${r.sap ? `<div><div class="group-label"><span>Replenishment</span></div><div class="card card-pad"><div class="kv"><div><div class="k">Sells per day</div><div class="v num">${nf(r.perDay, 2)} crates</div></div><div><div class="k">Days of stock</div><div class="v num">${r.perDay > 0 ? (Math.max(0, cr) / r.perDay).toFixed(1) : "–"}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)} crates</div></div><div><div class="k">Target stock</div><div class="v num">${nf(r.target, 1)} crates</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)} crates</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)} crates</div></div></div></div></div>` : ""}
     ${(() => { const w = slowRows().find((x) => x.sap === sap); return w ? `<button class="banner warn" style="text-align:left;width:100%" data-act="slowSheet" data-sap="${esc(sap)}">${ic("info", "sm")}<span><b>Slow moving.</b> ${w.still ? "No sales in the last 4 weeks." : "Stock lasts " + coverTxt(w) + " at the current pace."} Push about ${nf(w.push, 1)} crates. Tap to see who bought it before.</span></button>` : ""; })()}
+    ${ageProductHtml(sap)}
     ${s.move ? `<div class="banner info">${ic("clock", "sm")}<span><b>Last movement.</b> ${esc(s.move)}</span></div>` : ""}
     ${recent.length ? `<div><div class="group-label"><span>Latest orders with it</span></div><div class="group">${recent.map((l) => { const o = orderById(l.id) || {}; return `<div class="row"><span class="grow"><div class="row-title clip">${esc(o.dist || "")}</div><div class="row-sub">${fmtDate(o.time)}</div></span><span class="row-end"><span class="row-value">${nf(l.crates, 2)} crates</span></span></div>`; }).join("")}</div></div>` : ""}`, `<button class="btn btn-secondary" data-act="itemExcel" data-sap="${esc(sap)}">${ic("doc", "sm")} Item ledger (Excel)</button><button class="btn btn-secondary" data-act="productEdit" data-sap="${esc(sap)}">${ic("pencil", "sm")} Edit product and prices</button>`);
 };
@@ -4527,6 +4529,108 @@ ACT.purExcel = async (el) => {
   if (el) el.disabled = false; logActivity("Purchases report downloaded", R.label, "Excel"); toast("Purchases report downloaded", "doc");
 };
 
+/* ===== STOCK AGEING: how much of what is held now came in before a chosen date =====
+   Tropicana sends out the oldest stock first, so what is in stock now is the latest receipts, newest first, until
+   the current stock is accounted for: old stock = current stock − everything received since the date (never less
+   than zero). Receipts: Hangyo purchases (by invoice date), returns put back into stock, and stock moved in from the
+   other pool. The tool's records start with the first purchase it has; stock older than that shows as "before"
+   that day. SahiReach stock in boxes (shown as crates), quick commerce stock in crates. */
+const ageDay = (s) => String(s || "").slice(0, 10);
+function ageReceipts() {
+  const own = {}, qc = {}, add = (m, sap, d, q) => { if (!sap || !(q > 0) || !d) return; (m[sap] = m[sap] || []).push({ d, q }); };
+  D.purchases.forEach((p) => { const d = ageDay(p.invDate || p.time); if (/QC/i.test(p.pool || "")) add(qc, p.sap, d, +p.crates || 0); else add(own, p.sap, d, +p.ea || 0); });
+  (D.notes || []).forEach((n) => { if (n.status === "Cancelled" || !Array.isArray(n.lines)) return; n.lines.forEach((l) => { if (l.stocked > 0) add(own, l.sap, ageDay(n.date || n.time), l.stocked); }); });
+  (D.transfers || []).forEach((t) => (t.lines || []).forEach((l) => { if (t.kind === "purchase") add(own, l.sap, ageDay(t.time), (l.crates || 0) * stkUpc(l.sap)); }));
+  D.qcPOs.forEach((p) => (qcLinesByPO[p.po] || []).forEach((l) => (l.backs || []).forEach((b) => add(qc, l.sap, ageDay(b.time), b.crates || 0))));
+  Object.values(own).concat(Object.values(qc)).forEach((L) => L.sort((a, b) => (a.d < b.d ? 1 : -1)));
+  return { own, qc };
+}
+/* the day the records start: stock older than this cannot be dated */
+const ageStart = (pool) => { let m = ""; D.purchases.forEach((p) => { if (!!/QC/i.test(p.pool || "") !== (pool === "qc")) return; const d = ageDay(p.invDate || p.time); if (d && (!m || d < m)) m = d; }); return m; };
+/* what is in stock now, split into what it came in as (oldest first); d = null: from before the records */
+function ageLayers(rec, cur) {
+  let left = cur; const L = [];
+  for (const r of rec || []) { if (left <= 1e-9) break; const t = Math.min(left, r.q); L.push({ d: r.d, q: t }); left -= t; }
+  if (left > 1e-9) L.push({ d: null, q: left });
+  return L.reverse();
+}
+function ageRows(before, pool) {
+  const R = ageReceipts(), out = [];
+  if (pool !== "qc") D.stock.forEach((s) => {
+    const u = s.upc || 1, cur = stockSplit(s).cur; if (!(cur > 1e-9)) return;
+    const L = ageLayers(R.own[s.sap], cur), old = L.filter((x) => !x.d || x.d < before).reduce((a, x) => a + x.q, 0), uc = unitCost(s.sap), r = replBySap[s.sap] || {};
+    out.push({ pool: "own", sap: s.sap, name: s.name, trop: s.trop, cat: s.cat, cur: cur / u, old: old / u, layers: L.map((x) => ({ d: x.d, cr: x.q / u })), perDay: r.perDay || 0, value: uc != null ? old * uc : null, curValue: uc != null ? cur * uc : null });
+  });
+  if (pool !== "own") D.qcStock.forEach((q) => {
+    const cur = q.crates || 0; if (!(cur > 1e-9)) return;
+    const L = ageLayers(R.qc[q.sap], cur), old = L.filter((x) => !x.d || x.d < before).reduce((a, x) => a + x.q, 0), uc = unitCost(q.sap), u = stkUpc(q.sap) || q.upc || 1;
+    out.push({ pool: "qc", sap: q.sap, name: q.name, trop: q.trop, cat: q.cat, cur, old, layers: L.map((x) => ({ d: x.d, cr: x.q })), perDay: q.perDay || 0, value: uc != null ? old * u * uc : null, curValue: uc != null ? cur * u * uc : null });
+  });
+  out.forEach((r) => { r.oldest = r.layers.length ? r.layers[0].d : undefined; r.days = r.perDay > 0 ? r.old / r.perDay : null; });
+  return out.sort((a, b) => b.old - a.old || b.cur - a.cur);
+}
+/* the choices: month starts, or an age in days */
+function ageChoices() {
+  const t = NOW(), out = []; for (let i = 0; i < 4; i++) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push([ymd(d), `Before 1 ${MONTHS[d.getMonth()]}`]); }
+  [30, 60, 90].forEach((n) => out.push([addDays(ymd(t), -n), `Older than ${n} days`]));
+  return out;
+}
+function ageingHtml() {
+  const F = (S.age = S.age || { before: ymd(new Date(NOW().getFullYear(), NOW().getMonth() - 1, 1)), pool: "own", all: false }), money = SEE_MONEY;
+  const rows = ageRows(F.before, F.pool), withOld = rows.filter((r) => r.old > 1e-6), show = F.all ? rows : withOld;
+  const sum = (L, k) => L.reduce((a, r) => a + (r[k] || 0), 0), old = sum(rows, "old"), cur = sum(rows, "cur"), oldV = sum(rows, "value"), curV = sum(rows, "curValue");
+  const st = { own: ageStart("own"), qc: ageStart("qc") }, early = (F.pool !== "qc" && st.own && F.before <= st.own) || (F.pool !== "own" && st.qc && F.before <= st.qc);
+  const startTxt = (r) => fmtDate(st[r.pool] || "") || "the records";
+  const when = (r, d) => (d ? fmtDate(d) : `before ${startTxt(r)}`);
+  const chips = ageChoices().map(([v, l]) => `<button class="chip" data-act="ageF" data-f="before" data-v="${v}" aria-pressed="${F.before === v}">${l}</button>`).join("");
+  const tile = (label, value, unit, sub, cls) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value"${cls ? ` style="color:var(--${cls})"` : ""}>${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="tile-sub">${sub}</div></div>`;
+  const row = (r) => {
+    const pctOld = r.cur > 0 ? r.old / r.cur : 0, lay = r.layers.filter((x) => x.cr > 1e-6).map((x) => `${nf(x.cr, 1)} from ${when(r, x.d)}`).join(" · ");
+    return `<button class="row" data-act="${r.pool === "own" ? "productSheet" : "ageQcSheet"}" data-sap="${esc(r.sap)}"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(r.name))}${F.pool === "all" ? ` <span class="pill plain" style="height:20px;font-size:11px">${r.pool === "qc" ? "Quick commerce" : "SahiReach"}</span>` : ""}</div><div class="row-sub clip">${r.trop && r.trop !== "TBD" ? esc(r.trop) + " · " : ""}${lay}</div>${r.old > 1e-6 ? `<div class="row-sub">${r.days != null ? `Sells ${nf(r.perDay, 2)} crates a day · the old stock lasts <b>${r.days < 1 ? "under a day" : nf(Math.ceil(r.days)) + " days"}</b> at that pace` : `<span style="color:var(--bad)">No sales in the last 4 weeks</span>`}</div>` : ""}</span>
+      <span class="age-nums"><span><b class="num" style="${r.old > 1e-6 ? "color:var(--warn)" : ""}">${nf(r.old, 1)}</b><small>old</small></span><span><b class="num">${nf(r.cur, 1)}</b><small>held</small></span><span class="age-bar" title="${pct(pctOld, 0)} old"><i style="width:${(pctOld * 100).toFixed(0)}%"></i></span></span>${ic("chevR", "sm chev")}</button>`;
+  };
+  return `<div class="stack gap-16">
+    <div class="ac-filters"><div class="chips" style="margin:0">${chips}</div><span class="hstack gap-8"><input class="input sm" type="date" data-in="ageDate" value="${esc(F.before)}" aria-label="Received before" style="width:160px"><button class="btn btn-secondary btn-sm" data-act="ageExcel">${ic("doc", "sm")} Excel</button></span></div>
+    <div class="chips" style="margin:0">${[["own", "SahiReach stock"], ["qc", "Quick commerce stock"], ["all", "Both"]].map(([v, l]) => `<button class="chip" data-act="ageF" data-f="pool" data-v="${v}" aria-pressed="${F.pool === v}">${l}</button>`).join("")}</div>
+    <div class="tiles tiles-4">
+      ${tile(`Received before ${fmtDate(F.before)}`, nf(old, 1), "crates", `${cur > 0 ? pct(old / cur, 0) : "0%"} of the stock held${money && oldV ? " · " + rs(oldV) + " at cost" : ""}`, old > 0.05 ? "warn" : "")}
+      ${tile("Total stock held", nf(cur, 1), "crates", `${rows.length} product${rows.length === 1 ? "" : "s"}${money && curV ? " · " + rs(curV) + " at cost" : ""}`)}
+      ${tile("Products with old stock", nf(withOld.length), "", withOld.length ? `Most: ${esc(shortName(withOld[0].name))} (${nf(withOld[0].old, 1)} crates)` : "None")}
+      ${tile("Old stock not selling", nf(withOld.filter((r) => !(r.perDay > 0)).length), "", "No sales in the last 4 weeks", withOld.some((r) => !(r.perDay > 0)) ? "bad" : "")}
+    </div>
+    ${early ? `<div class="banner info">${ic("info", "sm")}<span>The tool's stock receipts start on ${fmtDate(st[F.pool === "qc" ? "qc" : "own"])}. Stock from before then cannot be dated, so with an earlier date all of it counts as old.</span></div>` : ""}
+    <div><div class="group-label"><span>${F.all ? "Every product in stock" : "Products holding stock from before " + fmtDate(F.before)} · ${show.length}</span><button class="btn-plain" style="height:auto" data-act="ageF" data-f="all" data-v="${F.all ? "" : "1"}">${F.all ? "Only those with old stock" : "Show every product"}</button></div>
+      ${show.length ? `<div class="group">${show.map(row).join("")}</div>` : `<div class="group"><div class="empty"><div class="big">Nothing that old</div>All the stock held came in on or after ${fmtDate(F.before)}.</div></div>`}</div>
+    <div class="row-sub">Oldest stock is taken to go out first (as Tropicana issues it): stock held now is matched to the latest receipts, and whatever is left is older. Crates; held = current stock at Tropicana, including crates reserved for orders not yet dispatched.</div>
+  </div>`;
+}
+ACT.ageF = (el) => { const F = (S.age = S.age || {}); F[el.dataset.f] = el.dataset.f === "all" ? !!el.dataset.v : el.dataset.v; render(); };
+IN.ageDate = (el) => { if (el.value) { S.age.before = el.value; render(); } };
+/* a quick commerce product: its stock by when it came in */
+ACT.ageQcSheet = (el) => {
+  const F = S.age || {}, r = ageRows(F.before || ymd(NOW()), "qc").find((x) => x.sap === el.dataset.sap); if (!r) return; const st = ageStart("qc");
+  openSheet(esc(shortName(r.name)), `<div class="card card-pad"><div class="row-sub">Quick commerce stock${r.trop ? " · " + esc(r.trop) : ""}</div><div class="kv" style="margin-top:12px"><div><div class="k">Held now</div><div class="v">${nf(r.cur, 1)} crates</div></div><div><div class="k">From before ${fmtDate(F.before)}</div><div class="v" style="color:var(--warn)">${nf(r.old, 1)} crates</div></div><div><div class="k">Sells per day</div><div class="v">${r.perDay ? nf(r.perDay, 2) + " crates" : "–"}</div></div></div></div>
+    <div><div class="group-label"><span>When it came in</span></div><div class="group">${r.layers.map((x) => `<div class="row"><span class="grow">${x.d ? fmtDate(x.d) + " " + x.d.slice(0, 4) : `Before ${fmtDate(st)} (before the tool's records)`}</span><span class="num">${nf(x.cr, 1)} crates</span></div>`).join("")}</div></div>`, `<button class="btn btn-primary" data-act="closeSheet">Done</button>`);
+};
+/* the product sheet shows the age of its stock too */
+function ageProductHtml(sap) {
+  const s = stockBySap[sap]; if (!s) return ""; const u = s.upc || 1, cur = stockSplit(s).cur; if (!(cur > 1e-9)) return "";
+  const L = ageLayers(ageReceipts().own[sap], cur), st = ageStart("own");
+  return `<div><div class="group-label"><span>Age of the stock held</span><span>oldest goes first</span></div><div class="group">${L.map((x) => `<div class="row"><span class="grow">${x.d ? `Came in ${fmtDate(x.d)} · ${daysBetween(x.d, ymd(NOW()))} days ago` : `From before ${fmtDate(st)} (before the tool's records)`}</span><span class="num">${nf(x.q / u, 1)} crates</span></div>`).join("")}</div></div>`;
+}
+ACT.ageExcel = async (el) => {
+  if (el) el.disabled = true;
+  try { await loadScriptOnce(XLSXS_SRC, () => !!(window.XLSX && window.XLSX.style_version)); } catch (e) { if (el) el.disabled = false; toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
+  if (el) el.disabled = false;
+  const X = window.XLSX, F = S.age, rows = ageRows(F.before, F.pool), money = SEE_MONEY, st = { own: ageStart("own"), qc: ageStart("qc") }, DEC = "#,##0.0", RS = '"₹"#,##0';
+  const old = rows.reduce((a, r) => a + r.old, 0), cur = rows.reduce((a, r) => a + r.cur, 0);
+  const head = [{ t: "Product" }, { t: "Stock" }, { t: "Tropicana code" }, { t: "Held now (crates)", r: 1, z: DEC }, { t: `Before ${dmyOf(F.before)} (crates)`, r: 1, z: DEC }, { t: "% old", r: 1, z: "0%" }, { t: "Oldest from" }, { t: "Sells per day (crates)", r: 1, z: "0.00" }, { t: "Days to clear old stock", r: 1, z: "#,##0" }].concat(money ? [{ t: "Old stock at cost", r: 1, z: RS }] : [], [{ t: "When it came in" }]);
+  const body = rows.map((r) => [r.name, r.pool === "qc" ? "Quick commerce" : "SahiReach", r.trop || "", r.cur, r.old > 1e-6 ? { v: r.old, color: IL.warn, bold: true } : 0, r.cur ? r.old / r.cur : 0, r.oldest ? dmyOf(r.oldest) : `before ${dmyOf(st[r.pool])}`, r.perDay || "", r.days != null && r.old > 1e-6 ? Math.ceil(r.days) : r.old > 1e-6 ? "no sales" : ""].concat(money ? [r.value || 0] : [], [r.layers.map((x) => `${(Math.round(x.cr * 10) / 10)} from ${x.d ? dmyOf(x.d) : "before " + dmyOf(st[r.pool])}`).join("; ")]));
+  const L = ilLedgerRows("Stock ageing", `${CO.name || "SahiReach LLP"} · stock received before ${dmyOf(F.before)} · ${F.pool === "qc" ? "quick commerce stock" : F.pool === "all" ? "SahiReach and quick commerce stock" : "SahiReach stock"} · oldest stock taken to go out first · as of ${dmyOf(ymd(NOW()))}`, [["Old stock (crates)", old, DEC, IL.warn], ["Stock held (crates)", cur, DEC], ["Share old", cur ? old / cur : 0, "0%"], ["Products with old stock", rows.filter((r) => r.old > 1e-6).length, "#,##0"]], head, body, ["Total", "", "", cur, old, cur ? old / cur : 0, "", "", ""].concat(money ? [rows.reduce((a, r) => a + (r.value || 0), 0)] : [], [""]));
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ilSheet(X, L.rows, [44, 16, 14, 14, 16, 9, 14, 14, 14].concat(money ? [16] : [], [60]), L.merges), "Stock ageing");
+  X.writeFile(wb, `SahiReach stock ageing before ${dmyOf(F.before)}.xlsx`, { compression: true, cellStyles: true }); logActivity("Stock ageing downloaded", dmyOf(F.before), "Excel"); toast("Stock ageing downloaded", "doc");
+};
+
 /* ===== TOD & NOTES ===== */
 function todState() {
   const by = {}; let total = 0;
@@ -4763,8 +4867,8 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
-const VIEW_INS = new Set("stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
+const VIEW_ACTS = new Set("ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_INS = new Set("ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
 const viewOK = (el) => CAN_EDIT || (el.dataset.act ? VIEW_ACTS.has(el.dataset.act) || acOK(el.dataset.act) : VIEW_INS.has(el.dataset.in) || acOK(el.dataset.in));
