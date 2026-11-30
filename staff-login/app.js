@@ -3016,6 +3016,88 @@ function qcLinkSet(q, o) {
 IN.qcLink = (el) => { qcLinkSet(el.dataset.q, el.value); toast(el.value ? "Linked" : "Link removed", "check"); if (S.route === "quick") render(); };
 ACT.qcLinkUse = (el) => { qcLinkSet(el.dataset.q, el.dataset.o); ACT.qcLinkSheet(); if (S.route === "quick") render(); toast("Linked", "check"); };
 
+/* ===== QUICK COMMERCE STOCK RETURNED TO HANGYO =====
+   Quick commerce stock is Hangyo's own, only kept with SahiReach. When some of it goes back (near expiry, damaged, excess,
+   or Hangyo asks for it) the crates come off the Quick commerce stock and the return is kept as a record with Hangyo's
+   reference. It is not a sale, not a purchase and not in the books: it only moves stock. The stock statement, the item
+   ledger and the Activity log show it, and it can be cancelled (the crates come back). */
+const QR_REASONS = ["Near expiry / expired", "Damaged", "Melted / cold chain issue", "Excess stock", "Hangyo asked for it", "Other"];
+const qrActive = () => (D.qcReturns || []).filter((r) => r.status !== "Cancelled");
+const qrCr = (r) => (r.lines || []).reduce((a, l) => a + (+l.crates || 0), 0);
+const qrR = (n) => Math.round(n * 10000) / 10000;
+ACT.qrStart = () => { S.qr = { date: ymd(NOW()), ref: "", reason: QR_REASONS[0], note: "", q: "", lines: [], confirm: false }; qrOpen(); };
+function qrOpen() { openSheet("Return quick commerce stock to Hangyo", qrBody(), qrFoot()); }
+function qrResHtml(q) {
+  if (!q || q.length < 2) return "";
+  const t = q.toLowerCase().split(/\s+/).filter(Boolean), have = new Set(S.qr.lines.map((l) => l.sap));
+  const res = D.qcStock.filter((s) => !have.has(s.sap) && t.every((w) => `${s.name} ${s.trop || ""} ${s.sap}`.toLowerCase().includes(w))).slice(0, 8);
+  return `<div class="results">${res.length ? res.map((s) => { const x = qcSplit(s); return `<button class="res" data-act="qrAdd" data-sap="${esc(s.sap)}"><span class="grow"><div class="row-title clip">${esc(s.name)}</div><div class="row-sub">${nf(x.cur, 1)} crates here now${x.res > 1e-9 ? ` · ${nf(x.avail, 1)} free after what is reserved` : ""}</div></span>${ic("plus", "sm dim")}</button>`; }).join("") : `<div class="empty" style="padding:12px">No quick commerce product matches “${esc(q)}”.</div>`}</div>`;
+}
+function qrLineSub(l) {
+  const s = qcBySap[l.sap] || {}, x = s.sap ? qcSplit(s) : { cur: l.cur, avail: l.cur }, over = l.crates > x.cur + 1e-9, warn = !over && l.crates > x.avail + 1e-9;
+  return `${nf(x.cur, 1)} crates here${s.ppc ? ` · ${nf(l.crates * s.ppc)} pieces` : ""}${over ? ` · <span style="color:var(--bad);font-weight:600">more than is here</span>` : warn ? ` · <span style="color:var(--warn);font-weight:600">part of this is reserved for orders or a pick list</span>` : ""}`;
+}
+function qrTotals() { const L = S.qr.lines.filter((l) => l.crates > 0); return { n: L.length, crates: L.reduce((a, l) => a + l.crates, 0), over: L.filter((l) => l.crates > ((qcBySap[l.sap] || {}).crates || 0) + 1e-9).length }; }
+function qrBody() {
+  const R = S.qr;
+  return `<div class="card card-pad"><div class="form-grid">
+      <div class="field"><label class="label" for="qr-date">Date returned</label><input class="input" id="qr-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(R.date)}" data-in="qrField" data-f="date"></div>
+      <div class="field"><label class="label" for="qr-ref">Hangyo reference (credit note, challan or gate pass)</label><input class="input" id="qr-ref" placeholder="Optional" value="${esc(R.ref)}" data-in="qrField" data-f="ref"></div>
+      <div class="field"><label class="label" for="qr-reason">Reason</label><select class="select" id="qr-reason" data-in="qrField" data-f="reason">${QR_REASONS.map((x) => `<option ${x === R.reason ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>
+      <div class="field"><label class="label" for="qr-note">Note</label><input class="input" id="qr-note" placeholder="Optional" value="${esc(R.note)}" data-in="qrField" data-f="note"></div></div>
+    <div class="row-sub" style="margin-top:10px">This stock belongs to Hangyo. A return only takes it off your quick commerce stock. It is not a sale or a purchase and is not in your books.</div></div>
+    <div class="stack gap-10"><div class="search">${ic("search", "sm")}<input class="input" id="qr-q" type="search" placeholder="Add a quick commerce product" value="${esc(R.q)}" data-in="qrQ" autocomplete="off"></div><div id="qr-results">${qrResHtml(R.q)}</div>
+    <div class="group">${R.lines.length ? R.lines.map((l, i) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub"><span id="qr-l-${i}">${qrLineSub(l)}</span></div></span><span class="row-end"><input class="input sm num-in" style="width:80px" type="number" min="0" step="any" value="${l.crates}" id="qr-c-${i}" data-in="qrCrates" data-i="${i}" aria-label="Crates"><span class="muted" style="font-size:13px">crates</span><button class="icon-btn" data-act="qrRm" data-i="${i}" aria-label="Remove">${ic("trash", "sm")}</button></span></div>`).join("") : `<div class="empty">Search for the product going back and add it, then enter the crates.</div>`}</div></div>`;
+}
+const qrFoot = () => `<button class="btn btn-primary" data-act="qrSave">${ic("check", "sm")} Check and save</button>`;
+const qrRefresh = () => { S.qr.confirm = false; part("sheet-body", qrBody()); part("sheet-foot", qrFoot()); };
+IN.qrField = (el) => { S.qr[el.dataset.f] = el.value; if (S.qr.confirm) { S.qr.confirm = false; part("sheet-foot", qrFoot()); } };
+IN.qrQ = (el) => { S.qr.q = el.value; part("qr-results", qrResHtml(el.value)); };
+IN.qrCrates = (el) => { const i = +el.dataset.i, l = S.qr.lines[i]; l.crates = Math.max(0, +el.value || 0); part("qr-l-" + i, qrLineSub(l)); if (S.qr.confirm) { S.qr.confirm = false; part("sheet-foot", qrFoot()); } };
+ACT.qrAdd = (el) => { const s = qcBySap[el.dataset.sap]; if (!s) return; S.qr.lines.push({ sap: s.sap, name: s.name, cur: s.crates || 0, crates: 1 }); S.qr.q = ""; qrRefresh(); };
+ACT.qrRm = (el) => { S.qr.lines.splice(+el.dataset.i, 1); qrRefresh(); };
+ACT.qrSave = (el) => {
+  const R = S.qr, L = R.lines.filter((l) => l.crates > 0), T = qrTotals();
+  if (!L.length) { toast("Add at least one product with crates", "info"); return; }
+  if (!R.date || R.date > ymd(NOW())) { toast("Choose the date it was returned (not in the future)", "info"); return; }
+  if (T.over) { toast("A product has more crates than are here. Correct the crates first.", "alert"); return; }
+  if (!(el && el.dataset && el.dataset.sure === "1")) {
+    R.confirm = true;
+    part("sheet-foot", `<div class="confirm" style="width:100%;flex-wrap:wrap;background:var(--tint-soft);color:var(--tint)"><span class="grow" style="min-width:200px"><b>Return ${nf(T.crates, 2)} crates to Hangyo?</b><br><span class="row-sub">${T.n} product${T.n > 1 ? "s" : ""} come off the quick commerce stock${R.ref ? " · " + esc(R.ref) : ""}</span></span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="qrBack">Go back</button><button class="btn btn-sm btn-primary" data-act="qrSave" data-sure="1">${ic("check", "sm")} Yes, return it</button></span></div>`);
+    return;
+  }
+  const now = NOW(), base = "QR-" + stamp(now); let id = base, j = 1; while ((D.qcReturns || []).some((x) => x.id === id)) id = base + "-" + ++j;
+  const lines = L.map((l) => { const s = qcBySap[l.sap]; s.crates = qrR((s.crates || 0) - l.crates); s.move = `${id}: −${nf(l.crates, 2)} crates returned to Hangyo`; return { sap: l.sap, product: s.name, crates: l.crates, ppc: s.ppc || null }; });
+  D.qcReturns = D.qcReturns || []; D.qcReturns.unshift({ id, time: iso(now), date: R.date, ref: (R.ref || "").trim(), reason: R.reason, note: (R.note || "").trim(), status: "Active", by: ME.name, lines });
+  logActivity("Quick commerce stock returned to Hangyo", id, `${lines.length} line${lines.length > 1 ? "s" : ""}, ${nf(T.crates, 2)} crates${R.ref ? " · " + R.ref : ""} · ${R.reason}`);
+  closeSheet(); S.stockTab = "qc"; render(); toast("Returned to Hangyo and taken off the quick commerce stock");
+};
+ACT.qrBack = () => { S.qr.confirm = false; part("sheet-foot", qrFoot()); };
+/* a saved return: details, and cancel it (the crates come back) */
+ACT.qrView = (el) => {
+  const r = (D.qcReturns || []).find((x) => x.id === el.dataset.id); if (!r) return;
+  const live = r.status !== "Cancelled";
+  openSheet("Returned to Hangyo" + (r.ref ? " · " + esc(r.ref) : ""), `<div class="card card-pad"><div class="kv"><div><div class="k">Date returned</div><div class="v">${fmtDate(r.date)}</div></div><div><div class="k">Reason</div><div class="v">${esc(r.reason || "–")}</div></div><div><div class="k">Crates</div><div class="v num">${nf(qrCr(r), 2)}</div></div><div><div class="k">Status</div><div class="v">${live ? "Returned" : "Cancelled"}</div></div></div>${r.note ? `<div class="row-sub" style="margin-top:10px">${esc(r.note)}</div>` : ""}<div class="row-sub mono" style="margin-top:12px">${esc(r.id)} · saved ${fmtDT(r.time)}${r.by ? " by " + esc(r.by) : ""}</div></div>
+    <div><div class="group-label"><span>${r.lines.length} product${r.lines.length > 1 ? "s" : ""}</span><span>${nf(qrCr(r), 2)} crates</span></div><div class="group">${r.lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates${l.ppc ? ` · ${nf(l.crates * l.ppc)} pieces` : ""}</div></span></div>`).join("")}</div></div>
+    <div class="row-sub">This is Hangyo's stock, so the return is not a sale or a purchase and is not in your books.</div>`,
+    live && CAN_EDIT ? `<button class="btn btn-secondary" data-act="qrCancel" data-id="${esc(r.id)}">Cancel this return</button>` : "");
+};
+ACT.qrCancel = (el) => {
+  const r = (D.qcReturns || []).find((x) => x.id === el.dataset.id); if (!r || r.status === "Cancelled" || !CAN_EDIT) return;
+  if (el.dataset.sure !== "1") { part("sheet-foot", `<div class="confirm" style="width:100%;flex-wrap:wrap"><span class="grow" style="min-width:200px"><b>Cancel this return?</b><br><span class="row-sub">${nf(qrCr(r), 2)} crates go back onto the quick commerce stock.</span></span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="qrView" data-id="${esc(r.id)}">No</button><button class="btn btn-sm btn-danger" data-act="qrCancel" data-id="${esc(r.id)}" data-sure="1">Yes, cancel it</button></span></div>`); return; }
+  r.lines.forEach((l) => { const s = qcBySap[l.sap]; if (s) { s.crates = qrR((s.crates || 0) + l.crates); s.move = `${r.id}: +${nf(l.crates, 2)} crates (return cancelled)`; } });
+  r.status = "Cancelled"; r.cancelledOn = iso(NOW());
+  logActivity("Quick commerce return cancelled", r.id, `${nf(qrCr(r), 2)} crates back on the quick commerce stock`);
+  closeSheet(); render(); toast("Return cancelled, the crates are back");
+};
+/* the Quick commerce tab: returns so far, and the button */
+function qcReturnedHtml() {
+  const L = (D.qcReturns || []).slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1)).slice(0, 10), all = qrActive();
+  if (!L.length && !CAN_EDIT) return "";
+  return `<div><div class="group-label"><span>Returned to Hangyo${all.length ? " · " + nf(all.reduce((a, r) => a + qrCr(r), 0), 1) + " crates in all" : ""}</span>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="qrStart">${ic("plus", "sm")} Return stock to Hangyo</button>` : `<span>latest ${L.length}</span>`}</div>
+    ${L.length ? `<div class="group">${L.map((r) => `<button class="row" data-act="qrView" data-id="${esc(r.id)}"><span class="grow"><div class="row-title clip">${r.ref ? esc(r.ref) : "Returned to Hangyo"}${r.status === "Cancelled" ? ` <span class="pill plain" style="height:20px;font-size:11px">Cancelled</span>` : ""}</div><div class="row-sub">${fmtDate(r.date)} · ${r.lines.length} line${r.lines.length > 1 ? "s" : ""} · ${nf(qrCr(r), 1)} crates · ${esc(r.reason || "")}</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div>` : `<div class="group"><div class="empty">Nothing returned yet. Stock that goes back to Hangyo is recorded here.</div></div>`}</div>`;
+}
+
 /* ===== STOCK ===== */
 const cratesOf = (s) => (s.upc ? s.ea / s.upc : s.crates || 0);
 function stockRows() {
@@ -3048,7 +3130,7 @@ VIEWS.stock = () => {
   const cats = ["All", "In stock", "Below reorder", "Out of stock", ...Array.from(new Set(own.map((s) => s.cat).filter(Boolean))).sort()];
   const tab = S.stockTab;
   const body = tab === "own" ? `<div class="hstack gap-12 wrap"><div class="search">${ic("search", "sm")}<input class="input" id="stock-q" type="search" placeholder="Search by name, SAP or Tropicana code" value="${esc(S.stockQ)}" data-in="stockQ" autocomplete="off"></div></div><div class="chips">${cats.map((c) => `<button class="chip" data-act="stockCat" data-cat="${esc(c)}" aria-pressed="${S.stockCat === c}">${esc(c)}</button>`).join("")}</div><div id="stock-grid">${ownStockGrid()}</div>`
-    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}`
+    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}${qcReturnedHtml()}`
     : tab === "damaged" ? `<div class="group"><div class="empty"><div class="big">No damaged stock</div>Returns marked Damaged wait here until you send them back to Hangyo or claim them.</div></div>`
     : tab === "slow" ? slowHtml()
     : tab === "ageing" ? ageingHtml()
@@ -3705,7 +3787,7 @@ const stkAt = (at) => String(at || "").replace("~", "");
 function stkMoves(from, to) {
   const own = {}, qc = {}, inR = (t) => !!t && t >= from && t < to;
   const O = (sap) => (own[sap] = own[sap] || { recv: 0, ret: 0, fromQC: 0, sold: 0, toPlat: 0, pret: 0 });
-  const Q = (sap) => (qc[sap] = qc[sap] || { recv: 0, back: 0, sw: 0, zp: 0, dist: 0 });
+  const Q = (sap) => (qc[sap] = qc[sap] || { recv: 0, back: 0, sw: 0, zp: 0, dist: 0, rtn: 0 });
   D.purchases.forEach((p) => { if (!p.sap || !inR(p.time)) return; if (/QC/i.test(p.pool || "")) { if (qcBySap[p.sap]) Q(p.sap).recv += +p.crates || 0; } else if (p.ea) O(p.sap).recv += +p.ea || 0; });
   D.orders.forEach((o) => { if (o.status !== "Dispatched" || !inR(o.dispatched)) return; (linesByOrder[o.id] || []).forEach((l) => { if (l.sap && l.ea) O(l.sap).sold -= l.ea; }); });
   (D.notes || []).forEach((n) => { if (n.status === "Cancelled" || !Array.isArray(n.lines) || !inR(n.time)) return; n.lines.forEach((l) => { if (!l.stocked || !l.sap) return; if (l.stocked > 0) O(l.sap).ret += l.stocked; else O(l.sap).pret += l.stocked; }); });
@@ -3717,6 +3799,7 @@ function stkMoves(from, to) {
       else if (t.kind === "credit") { O(l.sap).toPlat -= l.crates * u; Q(l.qcSap || l.sap)[/zepto/i.test(t.ref || "") ? "zp" : "sw"] += l.crates; /* sent from SahiReach stock, not from quick commerce stock */ }
     });
   });
+  (D.qcReturns || []).forEach((r) => { if (r.status === "Cancelled" || !inR(r.time)) return; (r.lines || []).forEach((l) => { if (l.sap && qcBySap[l.sap]) Q(l.sap).rtn -= +l.crates || 0; }); }); /* quick commerce stock returned to Hangyo */
   D.qcPOs.forEach((p) => {
     const L = qcLinesByPO[p.po] || [];
     L.forEach((l) => (l.backs || []).forEach((b) => { if (inR(b.time)) Q(l.sap).back += b.crates || 0; }));
@@ -3858,16 +3941,16 @@ function stkMonthSheets(m, pool) {
     sheets.push({ name: "GT movement " + short, aoa, cols: [14, 46, 11, 16, 8, 10, 10, 10, 12, 11, 12, 10, 11, 10, 10, 11, 12, 11, 14, 14] });
   }
   if (pool !== "gt") {
-    const head = ["Tropicana Code", "Product", "SAP code", "Category", "Pieces per crate", "Opening (crates)", "Received from Hangyo", "Came back good (GRN)", "Delivered to Swiggy", "Delivered to Zepto", "Used for distributor orders", "Stock corrections", "Closing (crates)", "SS rate / box", "Opening value at SS rate", "Closing value at SS rate"];
+    const head = ["Tropicana Code", "Product", "SAP code", "Category", "Pieces per crate", "Opening (crates)", "Received from Hangyo", "Came back good (GRN)", "Delivered to Swiggy", "Delivered to Zepto", "Used for distributor orders", "Returned to Hangyo", "Stock corrections", "Closing (crates)", "SS rate / box", "Opening value at SS rate", "Closing value at SS rate"];
     const aoa = [[`QUICK COMMERCE STOCK STATEMENT · Swiggy and Zepto · ${name}${R.cur ? " so far" : ""} (01-${m.slice(5, 7)}-${m.slice(0, 4)} to ${R.toTxt})`], [openTxt + " " + closeTxt], ["All quantities in crates. Opening + received + came back − delivered − used for distributors ± corrections = closing. Deliveries count when they are marked delivered."], [], head];
-    const K = ["recv", "back", "sw", "zp", "dist"], tot = { open: 0, close: 0, corr: 0, ov: 0, cv: 0 }; K.forEach((k) => (tot[k] = 0));
+    const K = ["recv", "back", "sw", "zp", "dist", "rtn"], tot = { open: 0, close: 0, corr: 0, ov: 0, cv: 0 }; K.forEach((k) => (tot[k] = 0));
     R.qc.forEach((r) => {
       const q = qcBySap[r.sap] || {}, u = q.upc || r.i.upc, ss = stkSS(r.sap);
       tot.open += r.open; tot.close += r.close; tot.corr += r.corr; K.forEach((k) => (tot[k] += r.M[k] || 0)); if (ss != null && u) { tot.ov += r.open * u * ss; tot.cv += r.close * u * ss; }
       aoa.push([q.trop || r.i.trop, r.i.name, r.sap, q.cat || r.i.cat, q.ppc || r.i.ppc || null, stkR2(r.open)].concat(K.map((k) => stkR2(r.M[k] || 0)), [stkR2(r.corr), stkR2(r.close), ss != null ? stkR2(ss) : null, ss != null && u ? stkR2(r.open * u * ss) : null, ss != null && u ? stkR2(r.close * u * ss) : null]));
     });
     aoa.push(["", "TOTAL", "", "", "", stkR2(tot.open)].concat(K.map((k) => stkR2(tot[k])), [stkR2(tot.corr), stkR2(tot.close), "", stkR2(tot.ov), stkR2(tot.cv)]));
-    sheets.push({ name: "QC movement " + short, aoa, cols: [16, 46, 11, 16, 8, 10, 10, 10, 10, 10, 12, 11, 10, 11, 14, 14] });
+    sheets.push({ name: "QC movement " + short, aoa, cols: [16, 46, 11, 16, 8, 10, 10, 10, 10, 10, 12, 11, 11, 10, 11, 14, 14] });
   }
   const label = pool === "gt" ? "GT stock movement" : pool === "qc" ? "quick commerce stock movement" : "stock movement (GT and quick commerce)";
   return { file: `SahiReach ${label} ${name}${R.cur ? " so far" : ""}.xlsx`, sheets, R };
@@ -4187,6 +4270,7 @@ function itemMoves(sap) {
     });
   });
   (D.notes || []).forEach((n) => { if (n.status !== "Active" || !Array.isArray(n.lines)) return; n.lines.forEach((l) => { if (l.sap !== sap) return; const k = ntKind(n.type), back = l.stocked > 0, outH = l.stocked < 0; own.push({ d: ilDay(n.date || n.time), type: k === "preturn" ? "Return to Hangyo (debit note)" : "Sales return (credit note)", ref: n.no || n.id, party: n.party, inn: back ? l.stocked : 0, out: outH ? -l.stocked : 0, rate: l.rate, note: k === "return" ? `${l.cond || "Good"}${back ? ", back in stock" : ", not back in stock"}` : "" }); }); });
+  (D.qcReturns || []).forEach((r) => { if (r.status === "Cancelled") return; (r.lines || []).forEach((l) => { if (l.sap === sap) qc.push({ d: ilDay(r.date || r.time), type: "Returned to Hangyo", ref: r.ref || r.id, party: "Hangyo", inn: 0, out: +l.crates || 0, note: r.reason || "" }); }); });
   (D.transfers || []).forEach((t) => (t.lines || []).forEach((l) => {
     if (l.sap !== sap) return; const d = ilDay(t.time);
     if (t.kind === "purchase") { own.push({ d, type: "From quick commerce stock", ref: t.id, party: t.ref || "", inn: l.crates * u, out: 0, note: t.docNo ? "Purchase invoice " + t.docNo : "Purchase invoice pending" }); qc.push({ d, type: "Used for distributor orders", ref: t.id, party: t.ref || "", inn: 0, out: l.crates }); }
@@ -4962,7 +5046,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
@@ -5932,7 +6016,7 @@ function undoApply(root, ops) {
   return clash;
 }
 /* ---------- words for the changes ---------- */
-const AREA = { orders: "Orders", orderLines: "Order lines", oos: "Missed sales", tod: "TOD", stock: "Stock", qcStock: "Quick commerce stock", qcPOs: "Quick commerce POs", qcLines: "Quick commerce PO lines", qcPick: "Quick commerce settings", qcPickLocks: "Sent QC pick lists", distributors: "Distributors", catalog: "Products", prices: "Prices", special: "Special prices", company: "Company details", purchases: "Stock received", hpo: "Hangyo orders", hpoLog: "Hangyo orders", repl: "Replenishment plan", logistics: "Logistics", transfers: "Credit notes / purchase invoices", notes: "Notes", pickSent: "Pick lists", slow: "Slow movers", orderAliases: "Order name matches", dash: "Dashboard", meta: "Settings" };
+const AREA = { orders: "Orders", orderLines: "Order lines", oos: "Missed sales", tod: "TOD", stock: "Stock", qcStock: "Quick commerce stock", qcReturns: "Quick commerce returns", qcPOs: "Quick commerce POs", qcLines: "Quick commerce PO lines", qcPick: "Quick commerce settings", qcPickLocks: "Sent QC pick lists", distributors: "Distributors", catalog: "Products", prices: "Prices", special: "Special prices", company: "Company details", purchases: "Stock received", hpo: "Hangyo orders", hpoLog: "Hangyo orders", repl: "Replenishment plan", logistics: "Logistics", transfers: "Credit notes / purchase invoices", notes: "Notes", pickSent: "Pick lists", slow: "Slow movers", orderAliases: "Order name matches", dash: "Dashboard", meta: "Settings" };
 const areaOf = (op) => AREA[op.p[0]] || String(op.p[0] || "Data").replace(/^\w/, (c) => c.toUpperCase());
 const opAreas = (ops) => [...new Set(ops.map(areaOf))];
 const itemName = (el) => (el && typeof el === "object" ? (el.dist ? el.dist + (el.id ? " " + el.id : "") : el.name || el.product || el.po || el.id || "") : "");
@@ -6055,7 +6139,7 @@ ACT.actUndoYes = async (el) => {
    copy is also emailed to the system admin: an Excel workbook and the backup file that restores the tool.
    Here the admin sees every copy, downloads it as Excel or as a backup file, makes one now, or restores one. */
 const BK_KIND = { hourly: "Hourly", daily: "Nightly", monthly: "Monthly", manual: "Made by hand", before_restore: "Before a restore", before_upload: "Before a file upload" };
-const BK_SHEETS = [["orders", "Orders"], ["orderLines", "Order lines"], ["oos", "Missed sales"], ["stock", "Stock"], ["purchases", "Stock received"], ["hpoLog", "Hangyo orders"], ["qcStock", "QC stock"], ["qcPOs", "QC POs"], ["qcLines", "QC PO lines"], ["transfers", "Credit notes & PIs"], ["distributors", "Distributors"], ["catalog", "Products"], ["notes", "Credit & debit notes"], ["salesBefore", "Sales before the tool"], ["activity", "Activity log"]];
+const BK_SHEETS = [["orders", "Orders"], ["orderLines", "Order lines"], ["oos", "Missed sales"], ["stock", "Stock"], ["purchases", "Stock received"], ["hpoLog", "Hangyo orders"], ["qcStock", "QC stock"], ["qcPOs", "QC POs"], ["qcLines", "QC PO lines"], ["transfers", "Credit notes & PIs"], ["qcReturns", "QC returns to Hangyo"], ["distributors", "Distributors"], ["catalog", "Products"], ["notes", "Credit & debit notes"], ["salesBefore", "Sales before the tool"], ["activity", "Activity log"]];
 /* the same workbook as the nightly email: every list, one sheet each */
 function backupSheets(data, takenAt, version) {
   const cellOf = (v) => (v == null ? null : typeof v === "object" ? JSON.stringify(v).slice(0, 30000) : typeof v === "string" ? v.slice(0, 30000) : v);
