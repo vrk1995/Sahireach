@@ -236,7 +236,7 @@ const CH_LABEL = { gt: "Distributors", swiggy: "Swiggy", zepto: "Zepto" };
 
 /* cost of one box at the SS rate, else the average Hangyo purchase rate, else the stock sheet cost */
 const avgBuy = {};
-(function () { const t = {}; D.purchases.forEach((p) => { if (p.supplier !== "Hangyo" || !p.sap || !(p.ea > 0) || !(p.rate > 0)) return; const a = (t[p.sap] = t[p.sap] || [0, 0]); a[0] += p.rate * p.ea; a[1] += p.ea; }); Object.keys(t).forEach((k) => { avgBuy[k] = t[k][0] / t[k][1]; }); })();
+(function () { const t = {}; D.purchases.forEach((p) => { if (p.supplier !== "Hangyo" || /QC/i.test(p.pool || "") || !p.sap || !(p.ea > 0) || !(p.rate > 0)) return; const a = (t[p.sap] = t[p.sap] || [0, 0]); a[0] += p.rate * p.ea; a[1] += p.ea; }); Object.keys(t).forEach((k) => { avgBuy[k] = t[k][0] / t[k][1]; }); })();
 function unitCost(sap) { const p = D.prices[sap]; if (p && p[0] != null) return p[0]; if (avgBuy[sap] != null) return avgBuy[sap]; const s = stockBySap[sap]; return s && s.cost != null ? s.cost : null; }
 const districtOf = (n) => (distByKey[key(n)] || {}).district || "Other";
 
@@ -343,7 +343,7 @@ function monthsSeries(facts) {
   facts.forEach((f) => { const k = f.date.slice(0, 7); if (m[k] && chMatch(f, S.dash.ch, S.dash.district)) m[k][f.ch] += f.value; });
   return Object.values(m).map((x) => ({ ...x, net: x.gt + x.swiggy + x.zepto, label: MONTH_LONG[+x.k.slice(5) - 1].slice(0, 3) + (x.k === ymd(now).slice(0, 7) ? "*" : "") }));
 }
-function purchasesIn(from, to) { let own = 0, qc = 0; D.purchases.forEach((p) => { const d = String(p.invDate || p.time || "").slice(0, 10); /* by invoice date */ if (p.supplier !== "Hangyo" || d < from || d > to) return; if (/QC/i.test(p.pool || "")) qc += p.value || 0; else own += p.value || 0; }); return { own, qc, total: own + qc }; }
+function purchasesIn(from, to) { let own = 0, qc = 0; D.purchases.forEach((p) => { const d = String(p.invDate || p.time || "").slice(0, 10); /* by invoice date */ if (p.supplier !== "Hangyo" || d < from || d > to || /QC/i.test(p.pool || "")) return; /* quick commerce stock is Hangyo's own, not bought */ own += p.value || 0; }); return { own, qc, total: own + qc }; }
 function stockValue() {
   let own = 0, qc = 0; const cats = {};
   D.stock.forEach((s) => { const uc = unitCost(s.sap), v = (s.ea || 0) * (uc || 0); own += v; if (v) cats[s.cat || "Other"] = (cats[s.cat || "Other"] || 0) + v; });
@@ -3048,7 +3048,7 @@ VIEWS.stock = () => {
   const cats = ["All", "In stock", "Below reorder", "Out of stock", ...Array.from(new Set(own.map((s) => s.cat).filter(Boolean))).sort()];
   const tab = S.stockTab;
   const body = tab === "own" ? `<div class="hstack gap-12 wrap"><div class="search">${ic("search", "sm")}<input class="input" id="stock-q" type="search" placeholder="Search by name, SAP or Tropicana code" value="${esc(S.stockQ)}" data-in="stockQ" autocomplete="off"></div></div><div class="chips">${cats.map((c) => `<button class="chip" data-act="stockCat" data-cat="${esc(c)}" aria-pressed="${S.stockCat === c}">${esc(c)}</button>`).join("")}</div><div id="stock-grid">${ownStockGrid()}</div>`
-    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, QC purchases add to it.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}`
+    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}`
     : tab === "damaged" ? `<div class="group"><div class="empty"><div class="big">No damaged stock</div>Returns marked Damaged wait here until you send them back to Hangyo or claim them.</div></div>`
     : tab === "slow" ? slowHtml()
     : tab === "ageing" ? ageingHtml()
@@ -3077,9 +3077,9 @@ ACT.productSheet = (el) => {
     ${recent.length ? `<div><div class="group-label"><span>Latest orders with it</span></div><div class="group">${recent.map((l) => { const o = orderById(l.id) || {}; return `<div class="row"><span class="grow"><div class="row-title clip">${esc(o.dist || "")}</div><div class="row-sub">${fmtDate(o.time)}</div></span><span class="row-end"><span class="row-value">${nf(l.crates, 2)} crates</span></span></div>`; }).join("")}</div></div>` : ""}`, `<button class="btn btn-secondary" data-act="itemExcel" data-sap="${esc(sap)}">${ic("doc", "sm")} Item ledger (Excel)</button><button class="btn btn-secondary" data-act="productEdit" data-sap="${esc(sap)}">${ic("pencil", "sm")} Edit product and prices</button>`);
 };
 ACT.purchaseSheet = (el) => {
-  const lines = D.purchases.filter((p) => p.id === el.dataset.id), g = lines[0];
-  openSheet(g.inv ? "Invoice " + esc(g.inv) : esc(g.supplier), `<div class="card card-pad"><div class="kv"><div><div class="k">Supplier</div><div class="v">${esc(g.supplier)}</div></div><div><div class="k">Invoice date</div><div class="v">${fmtDate(g.invDate)}</div></div><div><div class="k">Added to</div><div class="v">${esc(g.pool)}</div></div>${SEE_MONEY ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs2(lines.reduce((a, l) => a + (l.value || 0), 0))}</div></div>` : ""}</div><div class="row-sub mono" style="margin-top:12px">${esc(g.id)} · saved ${fmtDT(g.time)}</div></div>
-    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${SEE_MONEY ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${SEE_MONEY ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`, peFoot(g.id));
+  const lines = D.purchases.filter((p) => p.id === el.dataset.id), g = lines[0], qcp = /QC/i.test(g.pool || ""), money = SEE_MONEY && !qcp; /* quick commerce stock is Hangyo's own: no price, not a purchase */
+  openSheet(qcp ? "Quick commerce stock received" + (g.inv ? " · " + esc(g.inv) : "") : g.inv ? "Invoice " + esc(g.inv) : esc(g.supplier), `<div class="card card-pad"><div class="kv"><div><div class="k">Supplier</div><div class="v">${esc(g.supplier)}</div></div><div><div class="k">Invoice date</div><div class="v">${fmtDate(g.invDate)}</div></div><div><div class="k">Added to</div><div class="v">${esc(g.pool)}</div></div>${money ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs2(lines.reduce((a, l) => a + (l.value || 0), 0))}</div></div>` : ""}</div><div class="row-sub mono" style="margin-top:12px">${esc(g.id)} · saved ${fmtDT(g.time)}</div></div>
+    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${money ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${money ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div>${qcp ? `<div class="row-sub" style="margin-top:8px">This stock belongs to Hangyo and is only kept with you, so it is not a purchase and is not in your books.</div>` : ""}</div>`, peFoot(g.id));
 };
 /* the price per box used for a received line: the invoice's own rate when the file had one, else your SS rate */
 const recvRate = (l) => (l.fileRate != null ? l.fileRate : ssRate(l.sap) != null ? ssRate(l.sap) : (stockBySap[l.sap] || {}).cost != null ? stockBySap[l.sap].cost : null);
@@ -3091,21 +3091,23 @@ function recvTotals() {
 function recvSumHtml() {
   const T = recvTotals(), un = (S.recv.unmatched || []).length;
   if (!S.recv.lines.length) return "";
-  return `<div class="card card-pad recv-sum"><div class="kv"><div><div class="k">Products</div><div class="v num">${T.n}</div></div><div><div class="k">Total crates</div><div class="v num">${nf(T.crates, 2)}</div></div><div><div class="k">Total boxes</div><div class="v num">${nf(T.boxes)}</div></div>${SEE_MONEY ? `<div><div class="k">Purchase value, excl. GST</div><div class="v num">${rs2(T.value)}</div></div>` : ""}</div>
-    ${SEE_MONEY && T.noRate ? `<div class="row-sub" style="margin-top:10px;color:var(--warn)">${T.noRate} product${T.noRate > 1 ? "s have" : " has"} no price yet, so ${T.noRate > 1 ? "they are" : "it is"} not in the value.</div>` : ""}${un ? `<div class="row-sub" style="margin-top:10px;color:var(--warn)">${un} line${un > 1 ? "s" : ""} from the file ${un > 1 ? "are" : "is"} not added yet (see above).</div>` : ""}</div>`;
+  return `<div class="card card-pad recv-sum"><div class="kv"><div><div class="k">Products</div><div class="v num">${T.n}</div></div><div><div class="k">Total crates</div><div class="v num">${nf(T.crates, 2)}</div></div><div><div class="k">Total boxes</div><div class="v num">${nf(T.boxes)}</div></div>${SEE_MONEY && !recvQC() ? `<div><div class="k">Purchase value, excl. GST</div><div class="v num">${rs2(T.value)}</div></div>` : ""}</div>
+    ${SEE_MONEY && !recvQC() && T.noRate ? `<div class="row-sub" style="margin-top:10px;color:var(--warn)">${T.noRate} product${T.noRate > 1 ? "s have" : " has"} no price yet, so ${T.noRate > 1 ? "they are" : "it is"} not in the value.</div>` : ""}${un ? `<div class="row-sub" style="margin-top:10px;color:var(--warn)">${un} line${un > 1 ? "s" : ""} from the file ${un > 1 ? "are" : "is"} not added yet (see above).</div>` : ""}</div>`;
 }
 function recvResHtml(q) {
   if (!q || q.length < 2) return "";
   const res = searchProducts(q, 8);
   return `<div class="results">${res.map((x) => x.st ? `<button class="res" data-act="recvAdd" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">${nf(x.crates, 1)} crates in stock now</div></span>${ic("plus", "sm dim")}</button>` : `<button class="res" data-act="recvNewProd" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">In the Hangyo list, not one of your products yet · tap to start stocking it</div></span>${ic("plus", "sm dim")}</button>`).join("")}<button class="res" data-act="recvNewProd" data-q="${esc(q)}"><span class="grow"><div class="row-title clip">Add a new product “${esc(q)}”</div><div class="row-sub">Not in the list? Type its details from the invoice</div></span>${ic("plus", "sm dim")}</button></div>`;
 }
+const recvQC = () => !!S.recv && /QC/i.test(S.recv.pool || ""); /* quick commerce stock is Hangyo's: no price, not a purchase */
 function recvLineSub(l) {
+  if (recvQC()) return `${l.upc} boxes per crate · ${nf(recvBoxes(l))} boxes`;
   const r = recvRate(l), ss = ssRate(l.sap), diff = SEE_MONEY && l.fileRate != null && ss != null && Math.abs(l.fileRate - ss) > Math.max(0.5, ss * 0.01);
   return `${l.upc} boxes per crate · ${nf(recvBoxes(l))} boxes${SEE_MONEY ? ` · ${r != null ? `${rs2(r)} per box${l.fileRate != null ? " (invoice)" : ""} = <b>${rs2(recvBoxes(l) * r)}</b>` : `<span style="color:var(--warn)">no price yet</span>`}${diff ? ` <span class="pill warn" style="height:20px;font-size:11.5px">your SS rate is ${rs2(ss)}</span>` : ""}` : ""}`;
 }
 function receiveBody() {
   const R = S.recv;
-  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="rc-inv">Hangyo invoice number</label><input class="input" id="rc-inv" placeholder="SI0018712" value="${esc(R.inv)}" data-in="recvField" data-f="inv"></div><div class="field"><label class="label" for="rc-date">Invoice date</label><input class="input" id="rc-date" type="date" value="${esc(R.date || iso(NOW()).slice(0, 10))}" data-in="recvField" data-f="date"></div><div class="field full"><label class="label">Add stock to</label>${`<div class="seg"><button data-act="recvPool" data-v="Own Stock" aria-pressed="${R.pool === "Own Stock"}">Own stock</button><button data-act="recvPool" data-v="QC Stock" aria-pressed="${R.pool === "QC Stock"}">Quick commerce stock</button></div>`}</div></div></div>
+  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="rc-inv">Hangyo invoice number</label><input class="input" id="rc-inv" placeholder="SI0018712" value="${esc(R.inv)}" data-in="recvField" data-f="inv"></div><div class="field"><label class="label" for="rc-date">Invoice date</label><input class="input" id="rc-date" type="date" value="${esc(R.date || iso(NOW()).slice(0, 10))}" data-in="recvField" data-f="date"></div><div class="field full"><label class="label">Add stock to</label>${`<div class="seg"><button data-act="recvPool" data-v="Own Stock" aria-pressed="${R.pool === "Own Stock"}">Own stock</button><button data-act="recvPool" data-v="QC Stock" aria-pressed="${R.pool === "QC Stock"}">Quick commerce stock</button></div>`}${recvQC() ? `<div class="row-sub" style="margin-top:8px">Quick commerce stock belongs to Hangyo and is only kept with you. It is not a purchase, so it has no price and is not counted in purchases or your books.</div>` : ""}</div></div></div>
     ${dropZone({ input: "rc-file", dataIn: "recvFile", accept: ".xlsx,.xls,.csv", title: "Have Hangyo's invoice as Excel?", sub: "Every line is added for you to check. Products are matched by SAP code first, then by name." })}
     <div id="rc-up-msg">${recvUpMsg()}</div>
     <div class="stack gap-10"><div class="search">${ic("search", "sm")}<input class="input" id="rc-q" type="search" placeholder="Add a product from the invoice" value="${esc(R.q)}" data-in="recvQ" autocomplete="off"></div><div id="rc-results">${recvResHtml(R.q)}</div>
@@ -3127,13 +3129,13 @@ ACT.recvSave = (el) => {
   if (!(el && el.dataset && el.dataset.sure === "1")) {
     /* show the totals to double-check before anything changes */
     const T = recvTotals(), un = (R.unmatched || []).length; R.confirm = true;
-    part("sheet-foot", `<div class="confirm" style="width:100%;flex-wrap:wrap;background:var(--tint-soft);color:var(--tint)"><span class="grow" style="min-width:200px"><b>Add ${nf(T.crates, 2)} crates (${nf(T.boxes)} boxes)${SEE_MONEY ? ` worth ${rs2(T.value)}` : ""} to ${R.pool === "Own Stock" ? "own stock" : "quick commerce stock"}?</b><br><span class="row-sub">${T.n} product${T.n > 1 ? "s" : ""}${R.inv ? " · invoice " + esc(R.inv) : ""}${un ? ` · <span style="color:var(--warn)">${un} line${un > 1 ? "s" : ""} from the file left out</span>` : ""}</span></span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="recvBack">Go back</button><button class="btn btn-sm btn-primary" data-act="recvSave" data-sure="1">${ic("check", "sm")} Confirm and save</button></span></div>`);
+    part("sheet-foot", `<div class="confirm" style="width:100%;flex-wrap:wrap;background:var(--tint-soft);color:var(--tint)"><span class="grow" style="min-width:200px"><b>Add ${nf(T.crates, 2)} crates (${nf(T.boxes)} boxes)${SEE_MONEY && !recvQC() ? ` worth ${rs2(T.value)}` : ""} to ${R.pool === "Own Stock" ? "own stock" : "quick commerce stock"}?</b><br><span class="row-sub">${T.n} product${T.n > 1 ? "s" : ""}${R.inv ? " · invoice " + esc(R.inv) : ""}${un ? ` · <span style="color:var(--warn)">${un} line${un > 1 ? "s" : ""} from the file left out</span>` : ""}</span></span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="recvBack">Go back</button><button class="btn btn-sm btn-primary" data-act="recvSave" data-sure="1">${ic("check", "sm")} Confirm and save</button></span></div>`);
     return;
   }
   const now = NOW(), id = "PUR-" + stamp(now), invDate = R.date ? R.date + "T00:00" : iso(now);
-  lines.forEach((l) => { const s = stockBySap[l.sap], rate = recvRate(l) || 0, ea = recvBoxes(l); if (R.pool === "Own Stock") { s.ea += ea; s.crates = s.ea / s.upc; s.move = `${id}: +${nf(ea)} boxes`; } else if (qcBySap[l.sap]) { qcBySap[l.sap].crates += l.crates; } D.purchases.push({ time: iso(now), id, inv: R.inv, invDate, supplier: "Hangyo", pool: R.pool, product: l.name, sap: l.sap, unit: l.boxes != null ? "EA (Box)" : "Crate", qty: l.boxes != null ? l.boxes : l.crates, ea, crates: l.crates, batch: l.batch || "", rate, value: ea * rate, isNew: "No" }); });
+  lines.forEach((l) => { const s = stockBySap[l.sap], rate = R.pool === "Own Stock" ? recvRate(l) || 0 : 0, ea = recvBoxes(l); if (R.pool === "Own Stock") { s.ea += ea; s.crates = s.ea / s.upc; s.move = `${id}: +${nf(ea)} boxes`; } else if (qcBySap[l.sap]) { qcBySap[l.sap].crates += l.crates; } D.purchases.push({ time: iso(now), id, inv: R.inv, invDate, supplier: "Hangyo", pool: R.pool, product: l.name, sap: l.sap, unit: l.boxes != null ? "EA (Box)" : "Crate", qty: l.boxes != null ? l.boxes : l.crates, ea, crates: l.crates, batch: l.batch || "", rate, value: ea * rate, isNew: "No" }); });
   lines.forEach((l) => { let left = l.crates * l.upc; D.hpoLog.filter((h) => h.sap === l.sap && (R.pool === "Own Stock" ? /own/i.test(h.pool) : /QC/i.test(h.pool)) && (h.status === "Open" || h.status === "Part received")).sort((a, b) => (a.placed > b.placed ? 1 : -1)).forEach((h) => { if (left <= 0) return; const want = Math.max(0, (h.boxes || h.crates * h.upc) - (h.received || 0)), take = Math.min(want, left); h.received = (h.received || 0) + take; left -= take; h.toCome = Math.max(0, h.crates - h.received / (h.upc || 1)); h.status = h.toCome > 1e-9 ? "Part received" : "Received"; h.changed = iso(now); h.receivedOn = iso(now); h.purchases = ((h.purchases ? h.purchases + ", " : "") + id); }); });
-  logActivity("Purchase saved", id, `${lines.length} lines into ${R.pool}`); closeSheet(); S.stockTab = "purchases"; render(); toast("Stock received and added"); setTimeout(() => { if (pendingBack().length) ACT.pendingBackSheet({ dataset: { next: 1 } }); else if (backInStock().length) ACT.backInStock(); }, 450);
+  logActivity(R.pool === "Own Stock" ? "Purchase saved" : "Quick commerce stock received", id, `${lines.length} lines into ${R.pool}`); closeSheet(); S.stockTab = R.pool === "Own Stock" ? "purchases" : "qc"; render(); toast(R.pool === "Own Stock" ? "Stock received and added" : "Quick commerce stock received"); setTimeout(() => { if (pendingBack().length) ACT.pendingBackSheet({ dataset: { next: 1 } }); else if (backInStock().length) ACT.backInStock(); }, 450);
 };
 
 /* ===== REPLENISHMENT ===== */
@@ -3660,7 +3662,7 @@ function stockBookSheets() {
   const qs = { c: 0, r: 0, a: 0, o: 0 };
   qc.forEach((s) => { const x = qcSplit(s); qs.c += x.cur; qs.r += x.res; qs.a += x.avail; qs.o += s.openCrates || 0; qcA.push([s.trop || "", s.name, s.sap, s.ppc || null, r2(x.cur), r2(x.res), r2(x.avail), s.openCrates ? r2(s.openCrates) : 0, s.free != null ? r2(s.free) : null, r2(s.swPrice || s.swiggy), r2(s.zpPrice || s.zepto), s.move || ""]); });
   qcA.push(["", "TOTAL", "", "", r2(qs.c), r2(qs.r), r2(qs.a), r2(qs.o), "", "", "", ""]);
-  const pur = D.purchases.slice().sort((a, b) => (a.time < b.time ? 1 : -1));
+  const pur = D.purchases.filter((p) => !/QC/i.test(p.pool || "")).sort((a, b) => (a.time < b.time ? 1 : -1));
   const purA = [["PURCHASES (stock received)"], [],
     ["Saved on", "Purchase", "Invoice", "Invoice date", "Supplier", "Into", "Product", "SAP code", "Batch", "Crates", "Boxes", "Cost per box", "Value at cost"]];
   pur.forEach((p) => purA.push([dmyOf(p.time), p.id, p.inv || "", dmyOf(p.invDate), p.supplier || "", p.pool || "", p.product, p.sap || "", p.batch || "", r2(p.crates), p.ea != null ? r2(p.ea) : null, p.rate != null ? r2(p.rate) : null, p.value != null ? r2(p.value) : null]));
@@ -4175,7 +4177,7 @@ const XLSXS_SRC = (HOST && HOST.xlsxStyleSrc) || "https://cdn.jsdelivr.net/npm/x
 const ilDay = (s) => String(s || "").slice(0, 10);
 function itemMoves(sap) {
   const st = stockBySap[sap], u = (st && st.upc) || (catBySap[sap] || {}).upc || 1, own = [], qc = [], pend = [];
-  D.purchases.forEach((p) => { if (p.sap !== sap) return; const d = ilDay(p.invDate || p.time); if (/QC/i.test(p.pool || "")) qc.push({ d, type: "Purchase", ref: p.inv || p.id, party: p.supplier || "Hangyo", inn: +p.crates || 0, out: 0, rate: p.rate, note: p.batch ? "Batch " + p.batch : "" }); else own.push({ d, type: "Purchase", ref: p.inv || p.id, party: p.supplier || "Hangyo", inn: +p.ea || 0, out: 0, rate: p.rate, note: p.batch ? "Batch " + p.batch : "" }); });
+  D.purchases.forEach((p) => { if (p.sap !== sap) return; const d = ilDay(p.invDate || p.time); if (/QC/i.test(p.pool || "")) qc.push({ d, type: "Received", ref: p.inv || p.id, party: p.supplier || "Hangyo", inn: +p.crates || 0, out: 0, rate: p.rate, note: p.batch ? "Batch " + p.batch : "" }); else own.push({ d, type: "Purchase", ref: p.inv || p.id, party: p.supplier || "Hangyo", inn: +p.ea || 0, out: 0, rate: p.rate, note: p.batch ? "Batch " + p.batch : "" }); });
   D.orders.forEach((o) => {
     if (o.status === "Cancelled") return;
     (linesByOrder[o.id] || []).forEach((l) => {
@@ -4400,8 +4402,10 @@ ACT.hpoPdf = async (el) => {
    The Stock → Purchases tab is the full report (period, SahiReach / quick commerce, figures, months, invoices,
    products, ordered vs received, Excel); the dashboard carries a purchases strip for the dashboard's period. */
 const purDate = (p) => String(p.invDate || p.time || "").slice(0, 10);
-const purIsBuy = (p) => p.supplier === "Hangyo";
-const purPoolOK = (p, pool) => pool === "all" || (pool === "qc" ? /QC/i.test(p.pool || "") : !/QC/i.test(p.pool || ""));
+/* quick commerce stock is Hangyo's own, only kept with us: receiving it is never a purchase */
+const purIsQC = (p) => /QC/i.test(p.pool || "");
+const purIsBuy = (p) => p.supplier === "Hangyo" && !purIsQC(p);
+const purPoolOK = (p) => !purIsQC(p);
 function purInvoices(from, to, pool, all) {
   const g = {};
   D.purchases.forEach((p) => {
@@ -4421,7 +4425,7 @@ const purLast = () => D.purchases.filter(purIsBuy).reduce((a, p) => (purDate(p) 
 const purMonths = (n, pool) => { const out = [], t = NOW(); for (let i = n - 1; i >= 0; i--) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1), from = ymd(d), to = ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0)), s = purStats(from, to, pool || "all"); out.push({ k: from.slice(0, 7), label: MONTH_LONG[d.getMonth()].slice(0, 3), from, to, ...s }); } return out; };
 /* POs placed with Hangyo in the period: how much of what was ordered has come in */
 function purOrdered(from, to, pool) {
-  const L = D.hpoLog.filter((l) => { const d = String(l.placed || "").slice(0, 10); return d >= from && d <= to && (pool === "all" || (pool === "qc" ? /QC/i.test(l.pool || "") : !/QC/i.test(l.pool || ""))); });
+  const L = D.hpoLog.filter((l) => { const d = String(l.placed || "").slice(0, 10); return d >= from && d <= to && !/QC/i.test(l.pool || ""); });
   const ord = L.reduce((a, l) => a + (l.boxes || (l.crates || 0) * (l.upc || 0)), 0), got = L.reduce((a, l) => a + Math.min(l.received || 0, l.boxes || (l.crates || 0) * (l.upc || 0)), 0);
   return { pos: new Set(L.map((l) => l.po)).size, lines: L.length, ordered: ord, received: got, fill: ord > 0 ? got / ord : null, open: L.filter((l) => l.status === "Open" || l.status === "Part received").length };
 }
@@ -4461,9 +4465,9 @@ function purchasesHtml() {
   const byMonth = {}; cur.inv.forEach((x) => (byMonth[x.date.slice(0, 7)] = byMonth[x.date.slice(0, 7)] || []).push(x));
   const tile = (label, value, unit, sub, delta, cls) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value"${cls ? ` style="color:var(--${cls})"` : ""}>${value}${unit ? `<small>${unit}</small>` : ""}</div>${delta ? deltaChip(delta) : ""}<div class="tile-sub">${sub}</div></div>`;
   return `<div class="stack gap-16">
-    <div class="pur-filters"><div class="pur-chips"><div class="chips" style="margin:0">${chips("preset", [["month", "This month"], ["lastMonth", "Last month"], ["3m", "Last 3 months"], ["fy", "This financial year"], ["all", "All time"]], F.preset)}</div><div class="chips" style="margin:0">${chips("pool", [["all", "All stock"], ["own", "SahiReach"], ["qc", "Quick commerce"]], F.pool)}</div></div><button class="btn btn-secondary btn-sm" data-act="purExcel">${ic("doc", "sm")} Download Excel</button></div>
+    <div class="pur-filters"><div class="pur-chips"><div class="chips" style="margin:0">${chips("preset", [["month", "This month"], ["lastMonth", "Last month"], ["3m", "Last 3 months"], ["fy", "This financial year"], ["all", "All time"]], F.preset)}</div></div><button class="btn btn-secondary btn-sm" data-act="purExcel">${ic("doc", "sm")} Download Excel</button></div>
     <div class="tiles tiles-4">
-      ${money ? tile(`Purchases · ${R.label}`, lakhS(cur.value), "L", `Excl. GST${F.pool === "all" ? ` · SahiReach ₹${lakh(cur.own)} L · QC ₹${lakh(cur.qc)} L` : ""}`, prev ? chgTxt(cur.value, prev.value, R.cmp) : "") : ""}
+      ${money ? tile(`Purchases · ${R.label}`, lakhS(cur.value), "L", "Excl. GST", prev ? chgTxt(cur.value, prev.value, R.cmp) : "") : ""}
       ${tile("Crates received", nf(cur.crates, 0), "", `${nf(cur.boxes)} boxes · ${cur.lines} invoice lines`, prev ? chgTxt(cur.crates, prev.crates, R.cmp) : "")}
       ${tile("Invoices", nf(cur.n), "", cur.n ? `${money ? "Avg " + rs(cur.value / cur.n) + " · " : ""}${cur.last ? "latest " + fmtDate(cur.last) : ""}` : "None in this period", "")}
       ${tile("Last purchase", last ? fmtDate(last) : "–", "", last ? daysAgo(last) : "No purchases yet", "", last && (toDate(ymd(NOW())) - toDate(last)) / 864e5 > 10 ? "warn" : "")}
@@ -4471,11 +4475,11 @@ function purchasesHtml() {
     </div>
     ${money ? `<div class="banner ${O.pos ? "info" : "plain"}" style="${O.pos ? "" : "background:var(--fill-2);color:var(--ink-2)"}">${ic("truck", "sm")}<span>${O.pos ? `<b>Ordered vs received:</b> ${O.pos} Hangyo PO${O.pos > 1 ? "s" : ""} placed in this period, ${pct(O.fill || 0, 0)} of the boxes ordered have come in${O.open ? ` · ${O.open} line${O.open === 1 ? "" : "s"} still to come` : ""}.` : "No Hangyo POs were placed in this period."}</span></div>` : ""}
     <div class="grid-2">
-      ${chartCard("purMonths", "Purchases by month", money ? "₹ lakh, excl. GST · last 6 months" : "Crates received · last 6 months", `<span><i style="background:var(--s-gt)"></i>SahiReach</span><span><i style="background:var(--s-swiggy)"></i>Quick commerce</span>`, purBars(months), `<div class="table-wrap"><table class="t"><thead><tr><th>Month</th><th class="r">Invoices</th><th class="r">Crates</th>${money ? `<th class="r">Value</th>` : ""}</tr></thead><tbody>${months.map((x) => `<tr><td>${esc(x.label)} ${x.k.slice(0, 4)}</td><td class="r">${x.n}</td><td class="r">${nf(x.crates)}</td>${money ? `<td class="r">${rs(x.value)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`)}
+      ${chartCard("purMonths", "Purchases by month", money ? "₹ lakh, excl. GST · last 6 months" : "Crates received · last 6 months", `<span><i style="background:var(--s-gt)"></i>Bought from Hangyo</span>`, purBars(months), `<div class="table-wrap"><table class="t"><thead><tr><th>Month</th><th class="r">Invoices</th><th class="r">Crates</th>${money ? `<th class="r">Value</th>` : ""}</tr></thead><tbody>${months.map((x) => `<tr><td>${esc(x.label)} ${x.k.slice(0, 4)}</td><td class="r">${x.n}</td><td class="r">${nf(x.crates)}</td>${money ? `<td class="r">${rs(x.value)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`)}
       <div class="card"><div class="card-head"><div><div class="card-title">What was bought</div><div class="card-sub">${esc(R.label)} · by product</div></div></div><div class="card-pad" style="padding-top:6px">${prods.length ? `<div class="table-wrap" style="max-height:330px;overflow:auto"><table class="t"><thead><tr><th>Product</th><th class="r">Times</th><th class="r">Crates</th>${money ? `<th class="r">Value</th><th class="r">Rate / box</th>` : ""}<th class="r">Last</th></tr></thead><tbody>${prods.map((r) => `<tr><td>${esc(shortName(r.name))}</td><td class="r">${r.n}</td><td class="r">${nf(r.crates, 1)}</td>${money ? `<td class="r">${rs(r.value)}</td><td class="r">${r.boxes ? rs2(r.value / r.boxes) : "–"}</td>` : ""}<td class="r">${fmtDate(r.last)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nothing bought in this period.</div>`}</div></div>
     </div>
     <div><div class="group-label"><span>Every purchase · ${esc(R.label)}</span><span>${cur.n}</span></div>
-      ${cur.n ? Object.keys(byMonth).sort().reverse().map((mk) => { const L = byMonth[mk], mv = L.reduce((a, x) => a + x.value, 0), mc = L.reduce((a, x) => a + x.crates, 0); return `<div class="pur-month"><div class="pur-month-head"><span>${MONTH_LONG[+mk.slice(5) - 1]} ${mk.slice(0, 4)}</span><span>${L.length} invoice${L.length > 1 ? "s" : ""} · ${nf(mc)} crates${money ? " · " + rs(mv) : ""}</span></div><div class="group">${L.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="pur-date"><b>${toDate(x.date).getDate()}</b><span>${MONTHS[toDate(x.date).getMonth()]}</span></span><span class="grow"><div class="row-title clip">${x.inv ? "Invoice " + esc(x.inv) : "Hangyo purchase"}</div><div class="row-sub clip">${x.pool === "qc" ? `<span class="pill plain" style="height:20px;font-size:11px">Quick commerce</span> ` : ""}${x.lines.length} line${x.lines.length > 1 ? "s" : ""} · ${nf(x.crates, 1)} crates${x.entered && x.entered.slice(0, 10) !== x.date ? ` · entered ${fmtDate(x.entered)}` : ""}</div></span><span class="row-end"><span style="text-align:right">${money ? `<div class="row-value">${rs(x.value)}</div>` : `<div class="row-value">${nf(x.crates, 1)} cr</div>`}</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`; }).join("") : `<div class="group"><div class="empty"><div class="big">No purchases in this period</div>Received stock appears here by its invoice date.</div></div>`}</div>
+      ${cur.n ? Object.keys(byMonth).sort().reverse().map((mk) => { const L = byMonth[mk], mv = L.reduce((a, x) => a + x.value, 0), mc = L.reduce((a, x) => a + x.crates, 0); return `<div class="pur-month"><div class="pur-month-head"><span>${MONTH_LONG[+mk.slice(5) - 1]} ${mk.slice(0, 4)}</span><span>${L.length} invoice${L.length > 1 ? "s" : ""} · ${nf(mc)} crates${money ? " · " + rs(mv) : ""}</span></div><div class="group">${L.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="pur-date"><b>${toDate(x.date).getDate()}</b><span>${MONTHS[toDate(x.date).getMonth()]}</span></span><span class="grow"><div class="row-title clip">${x.inv ? "Invoice " + esc(x.inv) : "Hangyo purchase"}</div><div class="row-sub clip">${x.pool === "qc" ? `<span class="pill plain" style="height:20px;font-size:11px">Quick commerce</span> ` : ""}${x.lines.length} line${x.lines.length > 1 ? "s" : ""} · ${nf(x.crates, 1)} crates${x.entered && x.entered.slice(0, 10) !== x.date ? ` · entered ${fmtDate(x.entered)}` : ""}</div></span><span class="row-end"><span style="text-align:right">${money ? `<div class="row-value">${rs(x.value)}</div>` : `<div class="row-value">${nf(x.crates, 1)} cr</div>`}</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`; }).join("") : `<div class="group"><div class="empty"><div class="big">No purchases in this period</div>Stock bought from Hangyo appears here by its invoice date. Quick commerce stock is Hangyo's own, so it is not a purchase.</div></div>`}</div>
     ${other.length ? `<div><div class="group-label"><span>Other stock received (not a Hangyo purchase)</span><span>${other.length}</span></div><div class="group">${other.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="grow"><div class="row-title clip">${esc(x.supplier)}${x.inv ? " · " + esc(x.inv) : ""}</div><div class="row-sub">${fmtDate(x.date)} · ${nf(x.crates, 1)} crates</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>` : ""}
   </div>`;
 }
@@ -4484,23 +4488,24 @@ ACT.purF = (el) => { S.pur = S.pur || { preset: "month", pool: "all" }; S.pur[el
 /* ---------- dashboard: a purchases strip for the dashboard's period ---------- */
 function purBand(R, cmp) {
   if (S.dash && S.dash.district !== "all") return "";
-  const pool = S.dash && S.dash.ch === "gt" ? "own" : S.dash && ["qc", "swiggy", "zepto"].includes(S.dash.ch) ? "qc" : "all";
+  if (S.dash && ["qc", "swiggy", "zepto"].includes(S.dash.ch)) return ""; /* quick commerce stock is not bought */
+  const pool = S.dash && S.dash.ch === "gt" ? "own" : "all";
   const cur = purStats(R.from, R.to, pool), prev = R.pFrom ? purStats(R.pFrom, R.pTo, pool) : null, last = purLast(), money = SEE_MONEY;
   const d = prev ? (money ? chgTxt(cur.value, prev.value, cmp) : chgTxt(cur.crates, prev.crates, cmp)) : "";
   return `<button class="pur-band" data-act="drill" data-k="purchases">
-    <span class="pur-band-main"><span class="tile-label"><span>Purchases from Hangyo${pool !== "all" ? pool === "qc" ? " · quick commerce" : " · SahiReach" : ""}</span>${ic("chevR", "sm dim")}</span><span class="tile-value">${money ? `${lakhS(cur.value)}<small>L</small>` : `${nf(cur.crates)}<small>crates</small>`}</span>${d ? deltaChip(d) : ""}</span>
-    <span class="pur-band-stats"><span><b>${nf(cur.n)}</b> invoice${cur.n === 1 ? "" : "s"}</span><span><b>${nf(cur.crates)}</b> crates</span>${money && pool === "all" ? `<span>SahiReach <b>₹${lakh(cur.own)} L</b> · QC <b>₹${lakh(cur.qc)} L</b></span>` : ""}<span>Last purchase <b>${last ? fmtDate(last) : "–"}</b>${last ? " · " + daysAgo(last) : ""}</span></span>
+    <span class="pur-band-main"><span class="tile-label"><span>Purchases from Hangyo</span>${ic("chevR", "sm dim")}</span><span class="tile-value">${money ? `${lakhS(cur.value)}<small>L</small>` : `${nf(cur.crates)}<small>crates</small>`}</span>${d ? deltaChip(d) : ""}</span>
+    <span class="pur-band-stats"><span><b>${nf(cur.n)}</b> invoice${cur.n === 1 ? "" : "s"}</span><span><b>${nf(cur.crates)}</b> crates</span><span>Last purchase <b>${last ? fmtDate(last) : "–"}</b>${last ? " · " + daysAgo(last) : ""}</span></span>
     <span class="pur-band-chart">${purBars(purMonths(6, pool), { mini: true, w: 220, h: 64 })}</span>
   </button>`;
 }
 function purDrill(R) {
-  const pool = S.dash && S.dash.ch === "gt" ? "own" : S.dash && ["qc", "swiggy", "zepto"].includes(S.dash.ch) ? "qc" : "all", cur = purStats(R.from, R.to, pool), money = SEE_MONEY;
+  const pool = "all", cur = purStats(R.from, R.to, pool), money = SEE_MONEY;
   const g = {}; cur.inv.forEach((x) => x.lines.forEach((l) => { const r = (g[l.sap || l.product] = g[l.sap || l.product] || { n: l.product, v: 0, c: 0 }); r.v += +l.value || 0; r.c += +l.crates || 0; }));
   const tbl = (head, rows) => `<div class="table-wrap"><table class="t"><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i ? "r" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   return {
     title: "Purchases from Hangyo", big: money ? `₹${lakh(cur.value)}<small>lakh</small>` : `${nf(cur.crates)}<small>crates</small>`,
-    sub: `${cur.n} invoice${cur.n === 1 ? "" : "s"} · ${nf(cur.crates)} crates${money ? ` · SahiReach ₹${lakh(cur.own)} L · QC ₹${lakh(cur.qc)} L` : ""} · by invoice date`,
-    body: `${tbl(["Invoice", "Date", "Crates"].concat(money ? ["Value"] : []), cur.inv.map((x) => [`${x.inv ? esc(x.inv) : "Hangyo purchase"}${x.pool === "qc" ? `<div class="row-sub">Quick commerce</div>` : ""}`, fmtDate(x.date), nf(x.crates, 1)].concat(money ? [rs(x.value)] : [])))}
+    sub: `${cur.n} invoice${cur.n === 1 ? "" : "s"} · ${nf(cur.crates)} crates· by invoice date`,
+    body: `${tbl(["Invoice", "Date", "Crates"].concat(money ? ["Value"] : []), cur.inv.map((x) => [`${x.inv ? esc(x.inv) : "Hangyo purchase"}`, fmtDate(x.date), nf(x.crates, 1)].concat(money ? [rs(x.value)] : [])))}
       <div class="group-label" style="padding-bottom:0"><span>By product</span></div>${tbl(["Product", "Crates"].concat(money ? ["Value"] : []), Object.values(g).sort((a, b) => (money ? b.v - a.v : b.c - a.c)).map((r) => [esc(shortName(r.n)), nf(r.c, 1)].concat(money ? [rs(r.v)] : [])))}
       <button class="btn btn-secondary" style="margin-top:12px" data-act="purOpen">${ic("box", "sm")} Open the purchases report</button>`,
   };
@@ -4513,8 +4518,8 @@ ACT.purExcel = async (el) => {
   try { await loadScriptOnce(XLSXS_SRC, () => !!(window.XLSX && window.XLSX.style_version)); }
   catch (e) { if (el) el.disabled = false; toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
   const X = window.XLSX, F = S.pur || { preset: "month", pool: "all" }, R = purRange(F.preset), cur = purStats(R.from, R.to, F.pool), money = SEE_MONEY;
-  const NUM = "#,##0", DEC = "#,##0.00", RS = '"₹"#,##0.00', DATE = "dd-mmm-yyyy", poolTxt = F.pool === "all" ? "SahiReach and quick commerce" : F.pool === "qc" ? "quick commerce" : "SahiReach stock";
-  const sum = [["Invoices", cur.n, NUM], ["Crates received", cur.crates, DEC], ["Boxes received", cur.boxes, NUM], ["Last purchase", cur.last ? fmtDate(cur.last) : "–"]].concat(money ? [["Value excl. GST", cur.value, RS], ["SahiReach stock", cur.own, RS], ["Quick commerce", cur.qc, RS], ["Average per invoice", cur.n ? cur.value / cur.n : null, RS]] : []);
+  const NUM = "#,##0", DEC = "#,##0.00", RS = '"₹"#,##0.00', DATE = "dd-mmm-yyyy", poolTxt = "stock bought from Hangyo (quick commerce stock is Hangyo's own, not a purchase)";
+  const sum = [["Invoices", cur.n, NUM], ["Crates received", cur.crates, DEC], ["Boxes received", cur.boxes, NUM], ["Last purchase", cur.last ? fmtDate(cur.last) : "–"]].concat(money ? [["Value excl. GST", cur.value, RS], ["Average per invoice", cur.n ? cur.value / cur.n : null, RS]] : []);
   const head1 = [{ t: "Invoice date", z: DATE }, { t: "Invoice" }, { t: "Into" }, { t: "Lines", r: 1, z: NUM }, { t: "Crates", r: 1, z: DEC }, { t: "Boxes", r: 1, z: NUM }].concat(money ? [{ t: "Value excl. GST", r: 1, z: RS }] : [], [{ t: "Entered in the tool", z: DATE }, { t: "Reference" }]);
   const body1 = cur.inv.slice().reverse().map((x) => [{ v: ilSerial(x.date), t: "n" }, x.inv || "", x.pool === "qc" ? "Quick commerce" : "SahiReach stock", x.lines.length, x.crates, x.boxes].concat(money ? [x.value] : [], [x.entered ? { v: ilSerial(x.entered.slice(0, 10)), t: "n" } : "", x.id]));
   const foot1 = ["", "Total", "", cur.lines, cur.crates, cur.boxes].concat(money ? [cur.value] : [], ["", ""]);
@@ -4660,13 +4665,14 @@ function peBody() {
     <div id="pe-sum">${peSum()}</div>`;
 }
 function peLineSub(l) {
+  const qcp = /QC/i.test((D.purchases[l.i] || {}).pool || "");
   const cr = l.remove ? 0 : l.crates, was = l.crates0, ch = Math.abs(cr - was) > 1e-9;
-  return `${nf(cr * l.upc)} boxes${ch ? ` · <span style="color:var(--warn);font-weight:600">was ${nf(was, 2)} crates (${nf(was * l.upc)} boxes)</span>` : ""}${l.rate != null ? ` · ${rs2(cr * l.upc * l.rate)}` : ""}`;
+  return `${nf(cr * l.upc)} boxes${ch ? ` · <span style="color:var(--warn);font-weight:600">was ${nf(was, 2)} crates (${nf(was * l.upc)} boxes)</span>` : ""}${l.rate != null && !qcp ? ` · ${rs2(cr * l.upc * l.rate)}` : ""}`;
 }
 function peSum() {
   const d = peDiff(), P = S.pe; if (!d.any) return `<div class="row-sub">Change a quantity, remove a line, or fix the invoice details. Nothing changes until you save.</div>`;
   const low = P.lines.filter((l) => { const cr = l.remove ? 0 : l.crates; if (cr >= l.crates0 - 1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + (cr - l.crates0) * l.upc < -1e-9; });
-  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).` : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
+  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
 }
 function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? "Delete this entry" : "Save the correction"}</button>`; }
 const peRefresh = () => { part("pe-sum", peSum()); part("pe-foot", peFootHtml()); };
@@ -4711,6 +4717,14 @@ ACT.peSave = () => {
   logActivity(live.length ? "Purchase corrected" : "Purchase deleted", P.id, notes.join(" · "));
   S.pe = null; closeSheet(); render(); toast(live.length ? "Entry corrected, stock updated" : "Entry deleted, stock updated", "check");
 };
+
+/* quick commerce stock received from Hangyo: listed on the Quick commerce tab, never in Purchases (it is Hangyo's stock, not bought) */
+function qcReceivedHtml() {
+  const g = {}; D.purchases.forEach((p) => { if (!/QC/i.test(p.pool || "")) return; const x = (g[p.id] = g[p.id] || { id: p.id, inv: p.inv || "", d: String(p.invDate || p.time || "").slice(0, 10), lines: 0, crates: 0 }); x.lines++; x.crates += +p.crates || 0; });
+  const L = Object.values(g).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.id < b.id ? 1 : -1)).slice(0, 10);
+  if (!L.length) return "";
+  return `<div><div class="group-label"><span>Received from Hangyo · not a purchase</span><span>latest ${L.length}</span></div><div class="group">${L.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="grow"><div class="row-title clip">${x.inv && x.inv !== "Pending" ? "Invoice " + esc(x.inv) : "Quick commerce stock"}</div><div class="row-sub">${fmtDate(x.d)} · ${x.lines} line${x.lines > 1 ? "s" : ""} · ${nf(x.crates, 1)} crates</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>`;
+}
 
 /* ===== TOD & NOTES ===== */
 function todState() {
