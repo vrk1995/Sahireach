@@ -716,3 +716,28 @@ table.t .btn-plain:hover { color: var(--tint); }
 .age-bar { width: 60px; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; display: block; }
 .age-bar i { display: block; height: 100%; background: var(--warn); border-radius: 4px; }
 @media (max-width: 600px) { .age-bar { display: none; } .age-nums { gap: 10px; } }
+
+/* route plan */
+.rt-trips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.rt-trip { display: flex; flex-direction: column; gap: 10px; }
+.rt-veh { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+.rt-veh b { color: var(--ink); font-weight: 600; }
+.rt-bar { height: 6px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.rt-bar i { display: block; height: 100%; background: var(--tint); border-radius: 99px; transition: width .3s var(--ease); }
+.rt-bar.warn i { background: var(--warn); }
+.rt-path { display: flex; flex-direction: column; margin-top: 4px; }
+.rt-node { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; }
+.rt-node::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 2px; background: var(--hairline); }
+.rt-node:first-child::before { top: 20px; }
+.rt-node:last-child::before { bottom: calc(100% - 20px); }
+.rt-dot { position: relative; z-index: 1; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--tint); color: var(--on-tint); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.rt-dot.home { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 2px var(--hairline); }
+.rt-dot .ic { width: 14px; height: 14px; }
+.rt-head { display: flex; align-items: baseline; gap: 8px; min-height: 26px; padding-top: 3px; }
+.rt-head > .row-title { flex: 1; min-width: 0; }
+.rt-leg { flex: none; font-size: 12.5px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rt-ords { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.rt-ord { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 10px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.rt-ord:hover { background: var(--fill-2); }
+.rt-ord .clip { flex: 1; min-width: 0; font-weight: 600; }
+.rt-ord .dim { flex: none; font-variant-numeric: tabular-nums; }
