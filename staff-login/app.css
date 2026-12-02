@@ -741,3 +741,4 @@ table.t .btn-plain:hover { color: var(--tint); }
 .rt-ord:hover { background: var(--fill-2); }
 .rt-ord .clip { flex: 1; min-width: 0; font-weight: 600; }
 .rt-ord .dim { flex: none; font-variant-numeric: tabular-nums; }
+.chart .today-lbl { fill: var(--ink-3); font-weight: 600; font-size: 11px; }
