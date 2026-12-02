@@ -401,7 +401,7 @@ function recomputeRepl() {
   syncReplRows();
   const C = replCfg(), today = ymd(NOW()), rows = D.repl.rows, idx = {};
   rows.forEach((r) => { idx[r.sap] = r; Object.assign(r, { _d14: 0, _d28: 0, _d56: 0, _miss: 0, _ord: 0, _wk: [0, 0, 0, 0, 0, 0, 0, 0], _to: null, _f: 1, _main: false }); const st = stockBySap[r.sap]; if (st) { r.name = st.name; r.upc = st.upc; r.cat = st.cat; } });
-  rows.forEach((r) => { const t = r.same && idx[r.same]; if (t && t !== r && !t.same) { r._to = t; t._main = true; r._f = r.upc > 0 && t.upc > 0 ? r.upc / t.upc : 1; } });
+  rows.forEach((r) => { const t = r.same && idx[r.same]; if (t && t !== r && !t.same) { r._to = t; t._main = true; r._f = skuFactor(r.sap, t.sap); } }); /* converted by pieces a crate */
   const nowIso = iso(NOW()), seenMain = new Set();
   const ids = new Set();
   const add = (sap, date, q, ordKey) => {
@@ -459,8 +459,9 @@ function recomputeRepl() {
     /* stock available for sale: at Tropicana, less what is reserved for orders not yet dispatched and Swiggy / Zepto pick lists */
     const ownEA = (s) => { const st = stockBySap[s.sap]; return st ? stockSplit(st, PEND).avail : 0; }, ordEA = (s) => D.hpoLog.filter((l) => l.sap === s.sap && /own/i.test(l.pool) && (l.status === "Open" || l.status === "Part received")).reduce((a, l) => a + Math.max(0, (l.boxes || (l.crates || 0) * (l.upc || 0)) - (l.received || 0)), 0);
     const linked = rows.filter((x) => x._to === r), upc = r.upc || (stockBySap[r.sap] || {}).upc || 0;
-    r.stock = upc ? (ownEA(r) + linked.reduce((a, x) => a + ownEA(x), 0)) / upc : 0;
-    r.onOrder = upc ? (ordEA(r) + linked.reduce((a, x) => a + ordEA(x), 0)) / upc : 0;
+    const xu = (x) => x.upc || (stockBySap[x.sap] || {}).upc || upc; /* an old pack's boxes → its crates → crates of this one */
+    r.stock = upc ? ownEA(r) / upc + linked.reduce((a, x) => a + (ownEA(x) / xu(x)) * x._f, 0) : 0;
+    r.onOrder = upc ? ordEA(r) / upc + linked.reduce((a, x) => a + (ordEA(x) / xu(x)) * x._f, 0) : 0;
     const have = r.stock + r.onOrder, P = r.perDay, S2 = r.cls, noSS = S2 === "Push" || S2 === "Don't order" || S2 === "Same SKU" || P <= 0;
     const z = S2 === "Hero" ? C.zHero : S2 === "Core" ? C.zCore : S2 === "Tail" || S2 === "No sales" ? C.zTail : 0;
     r.days = P > 0 ? xr(have / P, 1) : null;
@@ -1405,7 +1406,7 @@ ACT.cancelOrderYes = (el) => { cancelOrder(el.dataset.id); closeSheet(); render(
 ACT.newOrder = () => { if (S.draft.editId) S.draft = newDraft(); closeSheet(); go("new-order"); };
 function searchProducts(q, limit = 30) {
   const words = key(q).split(" ").filter(Boolean);
-  const list = D.catalog.filter((c) => c.sap && words.every((w) => key(c.name).includes(w))).map((c) => { const st = stockBySap[c.sap], q = qcBySap[c.sap]; return { c, st, crates: st && st.upc ? st.ea / st.upc : null, qc: q ? Math.max(0, (q.crates || 0) - (typeof qcHeld === "function" ? qcHeld(c.sap).q : 0)) : 0 }; });
+  const ret = skuRetiredSet(), list = D.catalog.filter((c) => c.sap && !ret.has(c.sap) && words.every((w) => key(c.name).includes(w))).map((c) => { const st = stockBySap[c.sap], q = qcBySap[c.sap]; return { c, st, crates: st && st.upc ? st.ea / st.upc : null, qc: q ? Math.max(0, (q.crates || 0) - (typeof qcHeld === "function" ? qcHeld(c.sap).q : 0)) : 0 }; });
   list.sort((a, b) => (b.crates > 0) - (a.crates > 0) || (b.crates != null) - (a.crates != null) || (b.crates || 0) - (a.crates || 0) || a.c.name.localeCompare(b.c.name));
   return list.slice(0, limit);
 }
@@ -1482,7 +1483,7 @@ function lineCalcHtml(r, i) {
 function linesHtml(C) {
   if (!C.rows.length) return `<div class="empty"><div class="big">No products yet</div>Search above to add the first one. Products in stock come first.</div>`;
   return C.rows.map((r, i) => `<div class="line ${S.draft.flash === i ? "flash" : ""}" id="line-${i}"><span class="line-no">${i + 1}</span>
-    <div class="line-name"><span class="line-title">${esc(r.c.name || r.ln.name)}</span>${r.special != null ? ` <span class="pill plain tint" style="height:20px;font-size:11.5px">special</span>` : ""}</div>
+    <div class="line-name"><span class="line-title">${esc(r.c.name || r.ln.name)}</span>${r.special != null ? ` <span class="pill plain tint" style="height:20px;font-size:11.5px">special</span>` : ""}${skuLineNote(r.ln.sap, i)}</div>
     <button class="info-btn" data-act="lineInfo" data-i="${i}" data-info="${i}" aria-label="Stock and price details for ${esc(r.c.name || r.ln.name)}">i</button>
     <div class="line-qty"><div class="stepper sm"><button data-act="step" data-i="${i}" data-d="-1" aria-label="Less">${ic("minus", "sm")}</button><input id="qty-${i}" type="number" inputmode="decimal" step="any" min="0" value="${r.ln.qty}" data-in="qty" data-i="${i}" aria-label="Quantity"><button data-act="step" data-i="${i}" data-d="1" aria-label="More">${ic("plus", "sm")}</button></div>
       <select class="select sm unit-sel" id="unit-${i}" data-in="unit" data-i="${i}" aria-label="Unit">${Object.keys(UNIT_LABEL).map((u) => `<option value="${u}" ${u === r.ln.unit ? "selected" : ""}>${UNIT_LABEL[u]}</option>`).join("")}</select></div>
@@ -3130,8 +3131,8 @@ function qcReturnedHtml() {
 /* ===== STOCK ===== */
 const cratesOf = (s) => (s.upc ? s.ea / s.upc : s.crates || 0);
 function stockRows() {
-  const q = key(S.stockQ), cat = S.stockCat, P = pendingEA(), av = (s) => stockSplit(s, P).avail;
-  return D.stock.filter((s) => (cat === "All" || (cat === "In stock" ? av(s) > 1e-9 : cat === "Out of stock" ? av(s) <= 1e-9 : cat === "Below reorder" ? (replBySap[s.sap] || {}).belowRop : s.cat === cat)) && (!q || q.split(" ").every((w) => key(s.name + " " + s.trop + " " + s.sap).includes(w))));
+  const q = key(S.stockQ), cat = S.stockCat, P = pendingEA(), av = (s) => stockSplit(s, P).avail, ret = skuRetiredSet();
+  return D.stock.filter((s) => !ret.has(s.sap) && (cat === "All" || (cat === "In stock" ? av(s) > 1e-9 : cat === "Out of stock" ? av(s) <= 1e-9 : cat === "Below reorder" ? (replBySap[s.sap] || {}).belowRop : s.cat === cat)) && (!q || q.split(" ").every((w) => key(s.name + " " + s.trop + " " + s.sap).includes(w))));
 }
 function ownStockGrid() {
   const P = pendingEA(), X = {}; D.stock.forEach((s) => (X[s.sap] = stockSplit(s, P)));
@@ -3143,7 +3144,7 @@ function ownStockGrid() {
 function qcStockGrid() {
   const rows = D.qcStock.slice().sort((a, b) => (b.crates || 0) - (a.crates || 0));
   return `<div class="dg" style="--cols:minmax(0,2fr) 76px 80px 84px 96px 100px 100px 100px;--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span>Product</span><span class="r c-hide">Current</span><span class="r c-hide">Reserved</span><span class="r">Available</span><span class="r c-hide">On open POs</span><span class="r c-hide">Free after POs</span><span class="r c-hide">Swiggy / piece</span><span class="r c-hide">Zepto / piece</span></div>
-  ${rows.map((s) => `<div class="dg-row"><span><div class="strong clip">${esc(shortName(s.name))}</div><div class="row-sub clip">${esc(s.trop || "Not on the Tropicana ledger")} · ${s.ppc || "–"} pieces per crate${(() => { const x = qcSplit(s); return [x.held ? `${nf(x.held)} held for a sent pick list` : "", x.gt > 1e-9 ? `${nf(x.gt, 1)} promised to distributor orders` : ""].filter(Boolean).map((t) => ` · <span style="color:var(--tint);font-weight:600">${t}</span>`).join(""); })()}</div></span>${(() => { const x = qcSplit(s); return `<span class="r c-hide">${nf(x.cur, 1)}</span><span class="r c-hide" ${x.res > 1e-9 ? 'style="color:var(--warn);font-weight:600"' : ""}>${x.res > 1e-9 ? nf(x.res, 1) : `<span class="dim">–</span>`}</span><span class="r strong" ${!(x.avail > 1e-9) ? 'style="color:var(--bad)"' : ""}>${nf(x.avail, 1)}</span>`; })()}<span class="r c-hide">${s.openCrates ? nf(s.openCrates, 1) : `<span class="dim">–</span>`}</span><span class="r c-hide" ${s.free < 0 ? 'style="color:var(--bad);font-weight:600"' : ""}>${s.free != null ? nf(s.free, 1) : "–"}</span><span class="r c-hide">${s.swPrice ? rs2(s.swPrice) : `<span class="dim">–</span>`}</span><span class="r c-hide">${s.zpPrice ? rs2(s.zpPrice) : `<span class="dim">–</span>`}</span></div>`).join("")}</div>`;
+  ${rows.map((s) => `<button class="dg-row" data-act="qcProdSheet" data-sap="${esc(s.sap)}"><span><div class="strong clip">${esc(shortName(s.name))}</div><div class="row-sub clip">${esc(s.trop || "Not on the Tropicana ledger")} · ${s.ppc || "–"} pieces per crate${(() => { const x = qcSplit(s); return [x.held ? `${nf(x.held)} held for a sent pick list` : "", x.gt > 1e-9 ? `${nf(x.gt, 1)} promised to distributor orders` : ""].filter(Boolean).map((t) => ` · <span style="color:var(--tint);font-weight:600">${t}</span>`).join(""); })()}</div></span>${(() => { const x = qcSplit(s); return `<span class="r c-hide">${nf(x.cur, 1)}</span><span class="r c-hide" ${x.res > 1e-9 ? 'style="color:var(--warn);font-weight:600"' : ""}>${x.res > 1e-9 ? nf(x.res, 1) : `<span class="dim">–</span>`}</span><span class="r strong" ${!(x.avail > 1e-9) ? 'style="color:var(--bad)"' : ""}>${nf(x.avail, 1)}</span>`; })()}<span class="r c-hide">${s.openCrates ? nf(s.openCrates, 1) : `<span class="dim">–</span>`}</span><span class="r c-hide" ${s.free < 0 ? 'style="color:var(--bad);font-weight:600"' : ""}>${s.free != null ? nf(s.free, 1) : "–"}</span><span class="r c-hide">${s.swPrice ? rs2(s.swPrice) : `<span class="dim">–</span>`}</span><span class="r c-hide">${s.zpPrice ? rs2(s.zpPrice) : `<span class="dim">–</span>`}</span></button>`).join("")}</div>`;
 }
 function missedHtml() {
   const real = D.oos.filter((o) => typeof o.missed === "number" && o.missed > 0), agg = {};
@@ -3158,8 +3159,8 @@ VIEWS.stock = () => {
   const qcCr = D.qcStock.reduce((a, s) => a + (s.crates || 0), 0);
   const cats = ["All", "In stock", "Below reorder", "Out of stock", ...Array.from(new Set(own.map((s) => s.cat).filter(Boolean))).sort()];
   const tab = S.stockTab;
-  const body = tab === "own" ? `<div class="hstack gap-12 wrap"><div class="search">${ic("search", "sm")}<input class="input" id="stock-q" type="search" placeholder="Search by name, SAP or Tropicana code" value="${esc(S.stockQ)}" data-in="stockQ" autocomplete="off"></div></div><div class="chips">${cats.map((c) => `<button class="chip" data-act="stockCat" data-cat="${esc(c)}" aria-pressed="${S.stockCat === c}">${esc(c)}</button>`).join("")}</div><div id="stock-grid">${ownStockGrid()}</div>`
-    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase.</span></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}${qcReturnedHtml()}`
+  const body = tab === "own" ? `<div class="hstack gap-12 wrap"><div class="search">${ic("search", "sm")}<input class="input" id="stock-q" type="search" placeholder="Search by name, SAP or Tropicana code" value="${esc(S.stockQ)}" data-in="stockQ" autocomplete="off"></div>${skuStockBtn()}</div><div class="chips">${cats.map((c) => `<button class="chip" data-act="stockCat" data-cat="${esc(c)}" aria-pressed="${S.stockCat === c}">${esc(c)}</button>`).join("")}</div><div id="stock-grid">${ownStockGrid()}</div>`
+    : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase. Tap a product for its history.</span></div><div class="hstack gap-8 wrap"><button class="btn btn-secondary btn-sm" data-act="qcStockDl">${ic("doc", "sm")} Stock statement</button></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}${qcReturnedHtml()}`
     : tab === "damaged" ? `<div class="group"><div class="empty"><div class="big">No damaged stock</div>Returns marked Damaged wait here until you send them back to Hangyo or claim them.</div></div>`
     : tab === "slow" ? slowHtml()
     : tab === "ageing" ? ageingHtml()
@@ -3183,7 +3184,9 @@ ACT.productSheet = (el) => {
     <div><div class="group-label"><span>Price per box</span></div><div class="card card-pad"><div class="kv"><div><div class="k">MRP</div><div class="v num">${rs2(s.mrp)}</div></div>${SEE_MONEY ? `<div><div class="k">Your cost (SS rate)</div><div class="v num">${rs2(s.cost)}</div></div>` : ""}<div><div class="k">Selling price</div><div class="v num">${rs2(s.price)}</div></div>${D.special.prices[s.sap] != null ? `<div><div class="k">Special price</div><div class="v num" style="color:var(--tint)">${rs2(D.special.prices[s.sap])}</div></div>` : ""}${SEE_MONEY ? `<div><div class="k">Margin</div><div class="v num">${rs2(s.margin)}${s.price ? ` <span class="muted" style="font-weight:500">(${pct(s.margin / s.price, 1)})</span>` : ""}</div></div>` : ""}</div></div></div>
     ${r.sap ? `<div><div class="group-label"><span>Replenishment</span></div><div class="card card-pad"><div class="kv"><div><div class="k">Sells per day</div><div class="v num">${nf(r.perDay, 2)} crates</div></div><div><div class="k">Days of stock</div><div class="v num">${r.perDay > 0 ? (Math.max(0, cr) / r.perDay).toFixed(1) : "–"}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)} crates</div></div><div><div class="k">Target stock</div><div class="v num">${nf(r.target, 1)} crates</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)} crates</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)} crates</div></div></div></div></div>` : ""}
     ${(() => { const w = slowRows().find((x) => x.sap === sap); return w ? `<button class="banner warn" style="text-align:left;width:100%" data-act="slowSheet" data-sap="${esc(sap)}">${ic("info", "sm")}<span><b>Slow moving.</b> ${w.still ? "No sales in the last 4 weeks." : "Stock lasts " + coverTxt(w) + " at the current pace."} Push about ${nf(w.push, 1)} crates. Tap to see who bought it before.</span></button>` : ""; })()}
+    ${skuProductBanner(sap)}
     ${ageProductHtml(sap)}
+    <div><div class="group-label"><span>Stock history</span><span>newest first · boxes</span></div>${stkHistHtml(itemMoves(sap).own, X.cur, "boxes", 12)}</div>
     ${s.move ? `<div class="banner info">${ic("clock", "sm")}<span><b>Last movement.</b> ${esc(s.move)}</span></div>` : ""}
     ${recent.length ? `<div><div class="group-label"><span>Latest orders with it</span></div><div class="group">${recent.map((l) => { const o = orderById(l.id) || {}; return `<div class="row"><span class="grow"><div class="row-title clip">${esc(o.dist || "")}</div><div class="row-sub">${fmtDate(o.time)}</div></span><span class="row-end"><span class="row-value">${nf(l.crates, 2)} crates</span></span></div>`; }).join("")}</div></div>` : ""}`, `<button class="btn btn-secondary" data-act="itemExcel" data-sap="${esc(sap)}">${ic("doc", "sm")} Item ledger (Excel)</button><button class="btn btn-secondary" data-act="productEdit" data-sap="${esc(sap)}">${ic("pencil", "sm")} Edit product and prices</button>`);
 };
@@ -3278,10 +3281,10 @@ function changesHtml() {
     </div>${D.repl.over ? `<div class="banner warn" style="margin-top:10px">${ic("alert", "sm")}<span>Your crates are ${nf(D.repl.over)} more than the room on the truck, and nothing else could be reduced.</span></div>` : ""}</div>`;
 }
 function replRows() {
-  const f = S.replFilter;
-  return D.repl.rows.filter((r) => f === "All" || (f === "On this truck" ? r.final > 0 : f === "Changed" ? !!r.delta : f === "Below reorder" ? r.belowRop : r.cls === f)).sort((a, b) => (b.final || 0) - (a.final || 0) || (b.perDay || 0) - (a.perDay || 0));
+  const f = S.replFilter, ret = skuRetiredSet();
+  return D.repl.rows.filter((r) => !ret.has(r.sap)).filter((r) => f === "All" || (f === "On this truck" ? r.final > 0 : f === "Changed" ? !!r.delta : f === "Below reorder" ? r.belowRop : r.cls === f)).sort((a, b) => (b.final || 0) - (a.final || 0) || (b.perDay || 0) - (a.perDay || 0));
 }
-function replCount(f) { return D.repl.rows.filter((r) => (f === "On this truck" ? r.final > 0 : f === "Changed" ? !!r.delta : f === "Below reorder" ? r.belowRop : r.cls === f)).length; }
+function replCount(f) { const ret = skuRetiredSet(); return D.repl.rows.filter((r) => !ret.has(r.sap) && (f === "On this truck" ? r.final > 0 : f === "Changed" ? !!r.delta : f === "Below reorder" ? r.belowRop : r.cls === f)).length; }
 function replGrid() {
   const rows = replRows();
   if (!rows.length) return `<div class="group"><div class="empty">No products in this group.</div></div>`;
@@ -3302,20 +3305,18 @@ function sameField(r) {
   return `<div class="field" style="margin-top:12px"><label class="label" for="rsame-${esc(r.sap)}">Same product as (old pack or old code → the one you order now)</label><select class="select sm" id="rsame-${esc(r.sap)}" data-in="replSame" data-sap="${esc(r.sap)}"><option value="">Not linked: ordered on its own</option>${sameTargets(r).map((x) => `<option value="${esc(x.sap)}" ${r.same === x.sap ? "selected" : ""}>${esc(x.name)} · ${esc(x.sap)}</option>`).join("")}</select><div class="row-sub" style="margin-top:5px">When linked, its sales, missed sales, stock and stock on order count in the chosen product (converted by crate size), and it is not ordered itself.</div></div>`;
 }
 function setSame(r, target) {
-  if (!target) { const was = r.same; r.same = null; if (was) logActivity("Products unlinked", r.sap, shortName(r.name)); return true; }
+  if (!target) { const was = r.same; r.same = null; if (was) { logActivity("Products unlinked", r.sap, shortName(r.name)); recomputeRepl(); } return true; }
   const t = replBySap[target];
   if (!t || t === r) { toast("Pick a different product", "alert"); return false; }
   if (t.same) { toast(`${shortName(t.name)} is itself linked to another product. Link to the one you order.`, "alert"); return false; }
   if (D.repl.rows.some((x) => x.same === r.sap)) { toast(`Other products count in ${shortName(r.name)}. Unlink them first.`, "alert"); return false; }
-  r.same = target; r.yours = null; logActivity("Products linked", r.sap, `${shortName(r.name)} now counts as ${shortName(t.name)}`); return true;
+  r.same = target; r.yours = null; logActivity("Products linked", r.sap, `${shortName(r.name)} now counts as ${shortName(t.name)}`); recomputeRepl(); return true;
 }
 IN.replSame = (el) => { const r = replBySap[el.dataset.sap]; if (setSame(r, el.value)) { render(); toast(el.value ? `Linked: counts as ${shortName(replBySap[el.value].name)}` : "Unlinked, ordered on its own again", "repeat"); } else el.value = r.same || ""; };
 function linksHtml() {
-  const links = D.repl.rows.filter((r) => r.same && replBySap[r.same]);
-  return `<div class="sec-head"><div><div class="section-title">Linked products</div><div class="section-sub">An old pack or old code that is now the same product as another one.</div></div><button class="btn btn-secondary" data-act="linkAsk">${ic("plus", "sm")} Link two products</button></div>
-    <div class="group">${links.length ? links.map((r) => { const t = replBySap[r.same], f = r.upc > 0 && t.upc > 0 ? r.upc / t.upc : 1; return `<div class="row"><span class="attn-ic info" style="width:30px;height:30px">${ic("repeat", "sm")}</span><span class="grow"><div class="row-title">${esc(shortName(r.name))} <span class="dim">→</span> ${esc(shortName(t.name))}</div><div class="row-sub">${esc(r.sap)} counts as ${esc(t.sap)}${Math.abs(f - 1) > 1e-6 ? ` · 1 crate = ${nf(f, 2)} of its crates (${r.upc} vs ${t.upc} boxes)` : ""}</div></span><span class="row-end"><button class="btn btn-sm btn-secondary" data-act="unlink" data-sap="${esc(r.sap)}">Unlink</button></span></div>`; }).join("") : `<div class="empty">No products are linked.</div>`}</div>`;
+  return `<div class="sec-head"><div><div class="section-title">Old and new packs</div><div class="section-sub">An old pack or old code that is being replaced by another product.</div></div><button class="btn btn-secondary" data-act="linkAsk">${ic("plus", "sm")} Link two products</button></div><div class="stack gap-16">${packsHtml()}</div>`;
 }
-ACT.unlink = (el) => { setSame(replBySap[el.dataset.sap], null); render(); toast("Unlinked", "repeat"); };
+ACT.unlink = (el) => { if (!CAN_EDIT) return; setSame(replBySap[el.dataset.sap], null); if ($("#packs-body")) part("packs-body", packsHtml()); render(); toast("Unlinked", "repeat"); };
 ACT.linkAsk = () => {
   const opts = (list) => list.map((x) => `<option value="${esc(x.sap)}">${esc(x.name)} · ${esc(x.sap)}</option>`).join("");
   const rows = D.repl.rows.slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -4850,6 +4851,124 @@ function qcReceivedHtml() {
   return `<div><div class="group-label"><span>Received from Hangyo · not a purchase</span><span>latest ${L.length}</span></div><div class="group">${L.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="grow"><div class="row-title clip">${x.inv && x.inv !== "Pending" ? "Invoice " + esc(x.inv) : "Quick commerce stock"}</div><div class="row-sub">${fmtDate(x.d)} · ${x.lines} line${x.lines > 1 ? "s" : ""} · ${nf(x.crates, 1)} crates</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>`;
 }
 
+/* ===== OLD AND NEW PACKS: link an old pack to the new one, sell the old first, retire it when it is gone =====
+   When Hangyo changes a pack (Vanilla Cup 12 x 50 ml → 18 x 50 ml) or a code, the old product is linked to the new
+   one (the replenishment "same product as" link). While the old pack still has stock it stays on sale and order
+   entry nudges to sell it first; it is never ordered again, and its sales count in the new pack's forecast,
+   converted by pieces per crate. Once nothing of it is left (no stock at Tropicana or in quick commerce, no order
+   waiting for it, nothing still to come on a Hangyo PO) it is retired: it leaves order entry, the stock list and the
+   truck plan. Its history stays in every report. The tool also spots likely pairs by name for you to confirm. */
+function skuNew(sap) { const r = replBySap[sap]; return r && r.same && r.same !== sap && replBySap[r.same] ? r.same : null; }
+function skuOlds(sap) { return D.repl.rows.filter((x) => x.same === sap).map((x) => x.sap); }
+function skuPcs(sap) { const s = stockBySap[sap], c = catBySap[sap] || {}, r = replBySap[sap] || {}, upc = (s && s.upc) || c.upc || r.upc || 0, ppe = (s && s.ppe) || c.ppe || 0; return upc > 0 && ppe > 0 ? upc * ppe : 0; }
+/* one crate of the old pack = this many crates of the new one (by pieces; by boxes when pieces are not known) */
+function skuFactor(o, n) { const a = skuPcs(o), b = skuPcs(n); if (a && b) return a / b; const ro = replBySap[o] || stockBySap[o] || {}, rn = replBySap[n] || stockBySap[n] || {}; return ro.upc > 0 && rn.upc > 0 ? ro.upc / rn.upc : 1; }
+/* what is still left of a pack: own stock (boxes), quick commerce stock (crates), boxes waiting on orders, boxes still to come from Hangyo */
+function skuLeft(sap, P) {
+  const s = stockBySap[sap], q = qcBySap[sap], pend = (P || pendingEA())[sap] || 0;
+  const toCome = D.hpoLog.filter((l) => l.sap === sap && (l.status === "Open" || l.status === "Part received")).reduce((a, l) => a + Math.max(0, (l.boxes || (l.crates || 0) * (l.upc || 0)) - (l.received || 0)), 0);
+  return { own: s ? Math.max(0, s.ea || 0) : 0, crates: s && s.upc ? Math.max(0, s.ea || 0) / s.upc : 0, qc: q ? Math.max(0, q.crates || 0) : 0, pend, toCome };
+}
+function skuRetiredSet() {
+  const P = pendingEA(), out = new Set();
+  D.repl.rows.forEach((r) => { if (!skuNew(r.sap)) return; const L = skuLeft(r.sap, P); if (L.own <= 1e-9 && L.qc <= 1e-9 && L.pend <= 1e-9 && L.toCome <= 1e-9) out.add(r.sap); });
+  return out;
+}
+const skuRetired = (sap) => skuRetiredSet().has(sap);
+/* ---------- likely pairs, by name ---------- */
+const skuBase = (n) => key(String(n || "").replace(/\(\s*new\s*\)/gi, " ").replace(/^\s*(new\s*mrp|np|new|pre\.?)\s*[-:]?\s*/i, "").replace(/\([^)]*\)/g, " ").replace(/\bf\.?\s?d\.?(?=\W|$)/gi, " ").replace(/\bmrp\s*[-]?\s*\d+/gi, " ").replace(/[^a-z0-9 ]/gi, " "));
+function skuPieceMl(n) { const m = String(n || "").match(/(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(ml|l\b|ltr|litre|liter|litres)/i); if (!m) return null; let v = +m[2]; if (!/^ml/i.test(m[3])) v *= 1000; return v; }
+const skuIsNewName = (n) => /^\s*(new\b|np\b)|\(\s*new\s*\)/i.test(String(n || ""));
+function skuFirstIn(sap) { let m = ""; D.purchases.forEach((p) => { if (p.sap !== sap) return; const d = String(p.invDate || p.time || "").slice(0, 10); if (d && (!m || d < m)) m = d; }); return m; }
+function skuSuggest() {
+  const ign = new Set(D.skuIgnore || []), linked = new Set(), out = [];
+  D.repl.rows.forEach((r) => { if (r.same) { linked.add(r.sap); linked.add(r.same); } });
+  const L = D.stock.filter((s) => !linked.has(s.sap)).map((s) => ({ s, b: skuBase(s.name), ml: skuPieceMl(s.name) })).filter((x) => x.b.length >= 4);
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j]; if (a.b !== b.b) continue;
+    if (a.ml && b.ml ? a.ml / b.ml < 0.6 || a.ml / b.ml > 1.67 : !!a.ml !== !!b.ml) continue;
+    let o = a, n = b; const na = skuIsNewName(a.s.name), nb = skuIsNewName(b.s.name);
+    if (na && !nb) { o = b; n = a; } else if (na === nb) { const fa = skuFirstIn(a.s.sap), fb = skuFirstIn(b.s.sap); if ((fa && fb && fa > fb) || (!(fa && fb) && +a.s.sap > +b.s.sap)) { o = b; n = a; } }
+    if (ign.has(o.s.sap + "|" + n.s.sap)) continue;
+    out.push({ old: o.s.sap, nw: n.s.sap });
+  }
+  return out;
+}
+/* ---------- the sheet: likely pairs, linked packs and their state ---------- */
+const skuPcsTxt = (sap) => { const s = stockBySap[sap] || catBySap[sap] || {}, p = skuPcs(sap); return p ? `${nf(p)} pieces a crate` : `${s.upc || "?"} boxes a crate`; };
+function packsHtml() {
+  const sug = skuSuggest(), links = D.repl.rows.filter((r) => skuNew(r.sap)), P = pendingEA(), ret = skuRetiredSet(), nm = (sap) => esc(shortName((stockBySap[sap] || replBySap[sap] || catBySap[sap] || { name: sap }).name));
+  const row = (o, n, extra, actions) => `<div class="row"><span class="attn-ic ${extra.cls || "info"}" style="width:30px;height:30px">${ic("repeat", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title">${nm(o)} <span class="dim">→</span> ${nm(n)}</div><div class="row-sub">${extra.sub}</div></span>${actions ? `<span class="row-end hstack gap-8">${actions}</span>` : ""}</div>`;
+  return `${sug.length ? `<div><div class="group-label"><span>Look like an old and a new pack</span><span>${sug.length}</span></div><div class="group">${sug.map((x) => row(x.old, x.nw, { cls: "warn", sub: `Same product, ${skuPcsTxt(x.old)} vs ${skuPcsTxt(x.nw)}. Link if the first one is being replaced.` }, CAN_EDIT ? `<button class="btn btn-sm btn-secondary" data-act="skuNo" data-o="${esc(x.old)}" data-n="${esc(x.nw)}">Not the same</button><button class="btn btn-sm btn-primary" data-act="skuLink" data-o="${esc(x.old)}" data-n="${esc(x.nw)}">Link</button>` : "")).join("")}</div></div>` : ""}
+    <div><div class="group-label"><span>Linked: old pack → new pack</span><span>${links.length}</span></div><div class="group">${links.length ? links.map((r) => {
+      const n = skuNew(r.sap), L = skuLeft(r.sap, P), f = skuFactor(r.sap, n), gone = ret.has(r.sap);
+      const left = [L.crates > 1e-9 ? `${nf(L.crates, 1)} crates in stock` : "", L.qc > 1e-9 ? `${nf(L.qc, 1)} crates in quick commerce` : "", L.pend > 1e-9 ? "on orders waiting to go" : "", L.toCome > 1e-9 ? "still to come on a Hangyo PO" : ""].filter(Boolean).join(", ");
+      return row(r.sap, n, { cls: gone ? "good" : "info", sub: `${gone ? "<b>Retired</b>: sold out, no longer offered" : `<b>Selling the old pack first</b>: ${left}. Retires by itself when it is gone`}${Math.abs(f - 1) > 1e-6 ? ` · 1 old crate = ${nf(f, 2)} new crates (${skuPcsTxt(r.sap)} vs ${skuPcsTxt(n)})` : ""}` }, CAN_EDIT ? `<button class="btn btn-sm btn-secondary" data-act="unlink" data-sap="${esc(r.sap)}">Unlink</button>` : "");
+    }).join("") : `<div class="empty">No packs are linked yet.</div>`}</div></div>
+    <div class="row-sub">An old pack keeps selling until it runs out and is never ordered again. Its sales count in the new pack's forecast, converted by pieces a crate. Once nothing of it is left it is retired: it leaves order entry, the stock list and the truck plan, and its history stays in every report.</div>`;
+}
+ACT.packsSheet = () => openSheet("Old and new packs", `<div id="packs-body" class="stack gap-16">${packsHtml()}</div>`, CAN_EDIT ? `<button class="btn btn-secondary" data-act="closeSheet">Close</button><button class="btn btn-primary" data-act="linkAsk">${ic("plus", "sm")} Link two products</button>` : `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`);
+const packsRefresh = () => { if ($("#packs-body")) part("packs-body", packsHtml()); render(); };
+ACT.skuLink = (el) => { if (!CAN_EDIT) return; const r = replBySap[el.dataset.o]; if (r && setSame(r, el.dataset.n)) { packsRefresh(); toast(`Linked: ${shortName(r.name)} sells out, then retires`, "repeat"); } };
+ACT.skuNo = (el) => { if (!CAN_EDIT) return; D.skuIgnore = (D.skuIgnore || []).concat(el.dataset.o + "|" + el.dataset.n); packsRefresh(); toast("Noted: not the same product"); };
+/* ---------- in order entry: sell the old pack first ---------- */
+function skuLineNote(sap, i) {
+  const olds = skuOlds(sap), P = pendingEA(), ret = skuRetiredSet(), live = olds.filter((o) => !ret.has(o)).map((o) => ({ o, st: stockBySap[o] })).filter((x) => x.st && x.st.upc && stockSplit(x.st, P).avail >= x.st.upc - 1e-9);
+  if (live.length) { const x = live[0], av = stockSplit(x.st, P).avail / x.st.upc; return `<div class="row-sub" style="color:var(--warn);font-weight:600">Old pack ${esc(shortName(x.st.name))} still has ${nf(av, 1)} crates.${CAN_EDIT ? ` <button class="btn-plain" style="height:auto;padding:0;font-size:inherit;font-weight:600;color:var(--tint)" data-act="skuSwap" data-i="${i}" data-sap="${esc(x.o)}">Use the old pack</button>` : ""}</div>`; }
+  const n = skuNew(sap); if (n) return `<div class="row-sub">Old pack: sell this first, then ${esc(shortName((stockBySap[n] || catBySap[n] || {}).name || n))}</div>`;
+  return "";
+}
+ACT.skuSwap = (el) => {
+  const i = +el.dataset.i, ln = S.draft.lines[i], o = el.dataset.sap, st = stockBySap[o]; if (!ln || !st) return;
+  const f = skuFactor(o, ln.sap), crNew = ln.unit === "Crate" ? +ln.qty || 0 : null;
+  const ex = S.draft.lines.find((l, k) => k !== i && l.sap === o);
+  const qty = crNew != null ? Math.max(1, Math.round(crNew / f)) : +ln.qty || 1; /* the same number of pieces, in old crates */
+  if (ex) { ex.qty = (+ex.qty || 0) + qty; S.draft.lines.splice(i, 1); } else Object.assign(ln, { sap: o, name: st.name, qty });
+  render(); toast(`Switched to the old pack: ${shortName(st.name)}`);
+};
+
+/* the product sheet says when a product is an old pack or replaces one */
+function skuProductBanner(sap) {
+  const n = skuNew(sap), olds = skuOlds(sap), nm = (x) => esc(shortName((stockBySap[x] || catBySap[x] || {}).name || x));
+  if (n) return `<button class="banner info" style="text-align:left;width:100%" data-act="packsSheet">${ic("repeat", "sm")}<span><b>Old pack, being replaced</b> by ${nm(n)}. Sell this first; it is not ordered again and retires once it is gone.</span></button>`;
+  if (olds.length) return `<button class="banner info" style="text-align:left;width:100%" data-act="packsSheet">${ic("repeat", "sm")}<span><b>Replaces</b> ${olds.map(nm).join(", ")}. Their sales count in its forecast.</span></button>`;
+  return "";
+}
+/* the stock list: the way in, with what needs checking */
+function skuStockBtn() {
+  const n = skuSuggest().length, r = skuRetiredSet().size;
+  return `<button class="btn btn-secondary btn-sm" data-act="packsSheet">${ic("repeat", "sm")} Old &amp; new packs${n ? ` <span class="pill warn" style="height:20px;font-size:11px">${n} to check</span>` : r ? ` <span class="dim" style="font-weight:500">· ${r} retired</span>` : ""}</button>`;
+}
+
+/* ===== QUICK COMMERCE PRODUCT: its stock, where it is, and every movement, like a SahiReach product =====
+   Tapping a product on Stock → Quick commerce opens this: current / reserved / available crates, pieces a crate,
+   the platforms' prices, the age of the stock held, and its history (received from Hangyo, delivered to Swiggy and
+   Zepto, came back at GRN, used for distributor orders, returned to Hangyo) with a running balance. The same item
+   ledger Excel as SahiReach stock downloads from here, and the stock statement (as on a date, or a month's
+   movement) opens set to quick commerce stock. */
+/* the history on screen: newest first, with the balance after each movement (worked back from today's stock) */
+function stkHistHtml(moves, cur, unit, limit) {
+  const list = moves.slice(), n = limit || 12; let bal = cur; const rows = [];
+  for (let i = list.length - 1; i >= 0 && rows.length < n; i--) { const m = list[i]; rows.push({ m, bal }); bal -= m.inn - m.out; }
+  if (!rows.length) return `<div class="group"><div class="empty">No movements recorded yet.</div></div>`;
+  const q = (v) => (unit === "boxes" ? nf(v) : nf(v, 2));
+  return `<div class="group">${rows.map(({ m, bal: b }) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(m.type)}</div><div class="row-sub clip">${fmtDate(m.d)}${m.ref ? " · " + esc(m.ref) : ""}${m.party ? " · " + esc(shortOf(m.party)) : ""}${m.note ? " · " + esc(m.note) : ""}</div></span><span class="row-end" style="text-align:right"><span><div class="num" style="font-weight:600;color:${m.inn > 0 ? "var(--good)" : "var(--bad)"}">${m.inn > 0 ? "+" + q(m.inn) : "−" + q(m.out)}</div><div class="row-sub num">${q(b)} ${unit}</div></span></span></div>`).join("")}</div>${moves.length > n ? `<div class="row-sub" style="margin-top:6px">Latest ${n} of ${moves.length} movements. The item ledger has all of them.</div>` : ""}`;
+}
+ACT.qcProdSheet = (el) => {
+  const sap = el.dataset.sap, q = qcBySap[sap]; if (!q) return;
+  const x = qcSplit(q), M = itemMoves(sap), own = stockBySap[typeof ownSapFor === "function" ? ownSapFor(sap) : sap], L = ageLayers(ageReceipts().qc[sap], Math.max(0, q.crates || 0)), st = ageStart("qc");
+  const lastDel = D.qcPOs.filter((p) => p.status === "Delivered" && (qcLinesByPO[p.po] || []).some((l) => l.sap === sap && l.delivered > 0)).sort((a, b) => (a.deliveredOn < b.deliveredOn ? 1 : -1))[0];
+  openSheet(esc(shortName(q.name)), `<div class="card card-pad"><div class="section-title" style="font-size:19px">${esc(q.name)}</div><div class="row-sub">Quick commerce stock · Swiggy and Zepto</div><div class="hstack gap-8 wrap" style="margin-top:10px"><span class="pill plain mono">SAP ${esc(sap)}</span>${q.trop ? `<span class="pill plain mono">${esc(q.trop)}</span>` : `<span class="pill plain">Not on the Tropicana ledger</span>`}${q.swCode ? `<span class="pill plain mono">Swiggy ${esc(q.swCode)}</span>` : ""}${q.zpCode ? `<span class="pill plain mono">Zepto ${esc(q.zpCode)}</span>` : ""}</div>
+      <div class="divider" style="margin:16px 0"></div><div class="kv"><div><div class="k">Current stock</div><div class="v num">${nf(x.cur, 2)} crates</div><div class="row-sub">${q.ppc ? nf(x.cur * q.ppc) + " pieces" : "At Tropicana"}</div></div><div><div class="k">Reserved</div><div class="v num" ${x.res > 1e-9 ? 'style="color:var(--warn)"' : ""}>${nf(x.res, 2)} crates</div><div class="row-sub">${[x.held ? nf(x.held, 1) + " on a sent pick list" : "", x.gt > 1e-9 ? nf(x.gt, 1) + " promised to distributor orders" : ""].filter(Boolean).join(" · ") || "Nothing held"}</div></div><div><div class="k">Available</div><div class="v num" style="color:${x.avail > 1e-9 ? "var(--good)" : "var(--bad)"}">${nf(x.avail, 2)} crates</div></div><div><div class="k">Pieces a crate</div><div class="v num">${q.ppc || "–"}</div></div><div><div class="k">On open POs</div><div class="v num">${q.openCrates ? nf(q.openCrates, 1) + " crates" : "–"}</div></div><div><div class="k">Sells per day</div><div class="v num">${q.perDay ? nf(q.perDay, 2) + " crates" : "–"}</div></div>${q.swPrice ? `<div><div class="k">Swiggy price / piece</div><div class="v num">${rs2(q.swPrice)}</div></div>` : ""}${q.zpPrice ? `<div><div class="k">Zepto price / piece</div><div class="v num">${rs2(q.zpPrice)}</div></div>` : ""}</div>
+      ${own ? `<div class="row-sub" style="margin-top:12px">Also stocked as SahiReach stock: ${esc(shortName(own.name))}, ${nf(stockSplit(own).cr.avail, 1)} crates available.</div>` : ""}${lastDel ? `<div class="row-sub" style="margin-top:6px">Last delivered ${fmtDate(lastDel.deliveredOn)} to ${esc(lastDel.platform)} (PO ${esc(lastDel.po)}).</div>` : ""}</div>
+    ${L.length ? `<div><div class="group-label"><span>Age of the stock held</span><span>oldest goes first</span></div><div class="group">${L.map((y) => `<div class="row"><span class="grow">${y.d ? `Came in ${fmtDate(y.d)} · ${daysBetween(y.d, ymd(NOW()))} days ago` : `From before ${fmtDate(st)} (before the tool's records)`}</span><span class="num">${nf(y.q, 1)} crates</span></div>`).join("")}</div></div>` : ""}
+    ${q.move ? `<div class="banner info">${ic("clock", "sm")}<span><b>Last movement.</b> ${esc(q.move)}</span></div>` : ""}
+    <div><div class="group-label"><span>Stock history</span><span>newest first · crates</span></div>${stkHistHtml(M.qc, x.cur, "crates", 15)}</div>`,
+    `<button class="btn btn-secondary" data-act="qcStockDl">${ic("doc", "sm")} Stock statement</button><button class="btn btn-primary" data-act="itemExcel" data-sap="${esc(sap)}">${ic("doc", "sm")} Item ledger (Excel)</button>`);
+};
+/* the stock statement, set to quick commerce stock */
+ACT.qcStockDl = () => { S.stk = Object.assign(S.stk || { d: ymd(NOW()), m: null }, { pool: "qc" }); ACT.stockExcel(); };
+
 /* ===== TOD & NOTES ===== */
 function todState() {
   const by = {}; let total = 0;
@@ -4951,7 +5070,7 @@ function activityHtml() {
 VIEWS.setup = () => {
   const tab = S.setupTab, searchable = tab === "distributors" || tab === "products";
   return `<div class="page">
-    <div class="page-head"><div><h1 class="title">Setup</h1><div class="subtitle">Distributors, products and prices, company details, and a record of everything that was changed.</div></div>${tab === "distributors" ? `<div class="head-actions"><button class="btn btn-primary" data-act="distEdit">${ic("plus", "sm")} Add distributor</button></div>` : tab === "products" ? `<div class="head-actions"><button class="btn btn-primary" data-act="productEdit">${ic("plus", "sm")} Add product</button></div>` : ""}</div>
+    <div class="page-head"><div><h1 class="title">Setup</h1><div class="subtitle">Distributors, products and prices, company details, and a record of everything that was changed.</div></div>${tab === "distributors" ? `<div class="head-actions"><button class="btn btn-primary" data-act="distEdit">${ic("plus", "sm")} Add distributor</button></div>` : tab === "products" ? `<div class="head-actions"><button class="btn btn-secondary" data-act="packsSheet">${ic("repeat", "sm")} Old &amp; new packs</button><button class="btn btn-primary" data-act="productEdit">${ic("plus", "sm")} Add product</button></div>` : ""}</div>
     <div class="hstack gap-12 wrap">${seg("setupTab", tab, [["distributors", "Distributors", D.distributors.length], ["products", "Products & prices"], ["special", "Special prices"], ["settings", "Company & QC"], ["activity", "Activity log"]])}${searchable ? `<div class="search">${ic("search", "sm")}<input class="input" id="setup-q" type="search" placeholder="${tab === "distributors" ? "Search distributors" : "Search products, codes or categories"}" value="${esc(S.setupQ)}" data-in="setupQ" autocomplete="off"></div>` : ""}</div>
     <div id="setup-body">${tab === "distributors" ? distGrid() : tab === "products" ? catalogGrid() : tab === "special" ? specialHtml() : tab === "settings" ? settingsHtml() : activityBody()}</div></div>`;
 };
@@ -5086,7 +5205,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
