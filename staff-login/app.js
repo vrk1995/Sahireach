@@ -3463,67 +3463,78 @@ ACT.poSheet = (el) => {
 
 /* ===== SLOW-MOVING STOCK (own stock to push) ===== */
 const SLOW_STEPS = [30, 45, 60, 90];
+const SLOW_AGES = [15, 30, 45, 60];
 const slowCfg = () => (D.slow = D.slow || { days: 45 });
-/* Every own-stock product that is sitting: no sales in 4 weeks, or more stock than sells in the chosen number of days. */
-function slowRows() {
-  const days = +slowCfg().days || 45, today = ymd(NOW()), d28 = ymd(new Date(NOW() - 27 * 864e5)), d90 = ymd(new Date(NOW() - 89 * 864e5));
+const slowAge = () => +(D.slow && D.slow.age) || 30;
+/* Own stock that is really sitting. Stock is judged by how long it has been held, not just by how fast it sells:
+   - the stock held now is dated from its receipts (Tropicana sends the oldest first, so what is left is the latest
+     receipts): a product only counts as slow once its oldest stock has been held longer than the chosen age;
+   - its pace is the last 4 weeks' sales, or the sales since it first arrived if that was less than 4 weeks ago, so a
+     product that just came in is not measured against weeks it was not here;
+   - slow = held longer than the age AND (no sales in that time, or more stock than sells in the chosen days).
+   Products that first arrived less than that age ago are listed apart as new, with how they are selling so far; products
+   restocked recently (all their stock newer than the age) are not sitting, so they are not listed. */
+function slowAll() {
+  const days = +slowCfg().days || 45, age = slowAge(), today = ymd(NOW()), d28 = addDays(today, -27), d90 = addDays(today, -89), start = ageStart("own") || d90;
   const facts = salesFacts().filter((f) => f.ch === "gt" && f.sap && f.crates > 0 && (f.kind === "order" || f.kind === "vyapar") && f.date <= today);
-  const by = {};
+  const by = {}, R = ageReceipts();
   facts.forEach((f) => {
-    const a = (by[f.sap] = by[f.sap] || { s28: 0, last: "", buyers: {} });
-    if (f.date >= d28) a.s28 += f.crates;
-    if (f.date > a.last) a.last = f.date;
+    const a = (by[f.sap] = by[f.sap] || { sales: [], last: "", buyers: {} });
+    a.sales.push(f); if (f.date > a.last) a.last = f.date;
     if (f.date >= d90 && f.dist) { const b = (a.buyers[f.dist] = a.buyers[f.dist] || { name: f.dist, crates: 0, last: "" }); b.crates += f.crates; if (f.date > b.last) b.last = f.date; }
   });
   const recv = {}; D.purchases.forEach((p) => { if (p.pool === "Own Stock" && p.sap && (p.ea || 0) > 0) { const d = (p.invDate || p.time || "").slice(0, 10); if (d > (recv[p.sap] || "")) recv[p.sap] = d; } });
-  const out = [];
+  const slow = [], fresh = [];
   D.stock.forEach((s) => {
     const cr = cratesOf(s); if (!(cr > 0)) return;
-    const a = by[s.sap] || { s28: 0, last: "", buyers: {} }, rate = a.s28 / 28, cover = rate > 0 ? cr / rate : null;
-    const still = !(a.s28 > 0);
-    if (!still && cover <= days) return;
-    const keep = rate * days, extra = Math.max(0, cr - keep), ea = s.ea || 0, cost = s.cost || 0;
-    out.push({
-      sap: s.sap, name: s.name, trop: s.trop, cat: s.cat, upc: s.upc, crates: cr, ea, value: ea * cost, s28: a.s28, rate, cover, still,
-      last: a.last || null, since: a.last ? daysBetween(a.last, today) : null, recv: recv[s.sap] || null,
-      push: still ? cr : extra, pushValue: (still ? ea : Math.round(extra * (s.upc || 0))) * cost,
-      buyers: Object.values(a.buyers).sort((x, y) => y.crates - x.crates),
-      cls: (replBySap[s.sap] || {}).cls, onTruck: (replBySap[s.sap] || {}).final || 0,
-    });
+    const u = s.upc || 1, rec = R.own[s.sap] || [], first = rec.length ? rec[rec.length - 1].d : null, L = ageLayers(rec, Math.max(0, s.ea || 0));
+    const oldest = L.length ? L[0].d || start : first || start, held = daysBetween(oldest, today), since = first && first > d28 ? first : d28, win = Math.max(1, daysBetween(since, today) + 1);
+    const a = by[s.sap] || { sales: [], last: "", buyers: {} }, sold = a.sales.filter((f) => f.date >= since).reduce((x, f) => x + f.crates, 0), rate = sold / win, cover = rate > 0 ? cr / rate : null;
+    const aged = L.filter((x) => (x.d || start) <= addDays(today, -age)).reduce((x, l) => x + l.q, 0) / u, ea = s.ea || 0, cost = s.cost || 0;
+    const base = { sap: s.sap, name: s.name, trop: s.trop, cat: s.cat, upc: s.upc, crates: cr, ea, value: ea * cost, s28: sold, win, rate, cover, oldest, held, aged, first, isNew: !!(first && daysBetween(first, today) < age),
+      last: a.last || null, since: a.last ? daysBetween(a.last, today) : null, recv: recv[s.sap] || null, buyers: Object.values(a.buyers).sort((x, y) => y.crates - x.crates), cls: (replBySap[s.sap] || {}).cls, onTruck: (replBySap[s.sap] || {}).final || 0 };
+    if (held < age) { if (base.isNew) fresh.push(base); return; } /* restocked recently: its stock is not old yet, so it is not sitting */
+    const still = !(sold > 0); if (!still && cover <= days) return;
+    const extra = Math.max(0, cr - rate * days), push = still ? cr : extra;
+    slow.push(Object.assign(base, { still, push, pushValue: Math.round(push * u) * cost }));
   });
-  return out.sort((x, y) => (y.still - x.still) || y.pushValue - x.pushValue);
+  return { slow: slow.sort((x, y) => (y.still - x.still) || y.pushValue - x.pushValue || y.held - x.held), fresh: fresh.sort((x, y) => (x.first || "") < (y.first || "") ? 1 : -1), days, age };
 }
+function slowRows() { return slowAll().slow; }
 const slowSum = (rows) => ({ n: rows.length, crates: rows.reduce((a, r) => a + r.push, 0), value: rows.reduce((a, r) => a + r.value, 0), pushValue: rows.reduce((a, r) => a + r.pushValue, 0), still: rows.filter((r) => r.still).length });
 const coverTxt = (r) => (r.still ? "No sales" : r.cover >= 365 ? "1 year+" : nf(r.cover, 0) + " days");
 const lastTxt = (r) => (r.last ? (r.since === 0 ? "today" : r.since === 1 ? "yesterday" : r.since + " days ago") : "not since 1 Sep");
+const heldTxt = (r) => `${r.held} day${r.held === 1 ? "" : "s"}`;
 function slowHtml() {
-  const rows = slowRows(), T = slowSum(rows), days = +slowCfg().days || 45;
-  const head = `<div class="banner info">${ic("info", "sm")}<span>Own stock that is sitting: products with <b>no sales in the last 4 weeks</b>, or more crates than you sell in <b>${days} days</b> at the last 4 weeks' pace. "To push" is the stock above ${days} days of sales. Tap a product to see who bought it before.</span></div>
-  <div class="hstack between wrap gap-12"><div class="hstack gap-8 wrap"><span class="row-sub">Slow means more than</span><div class="chips" style="margin:0">${SLOW_STEPS.map((d) => `<button class="chip" data-act="slowDays" data-d="${d}" aria-pressed="${days === d}">${d} days</button>`).join("")}</div></div>${rows.length ? `<button class="btn btn-sm btn-secondary" data-act="slowExcel">${ic("doc", "sm")} Download Excel</button>` : ""}</div>`;
-  if (!rows.length) return head + `<div class="group"><div class="empty"><div class="big">Nothing is sitting</div>Every product in stock sells through within ${days} days.</div></div>`;
-  const tiles = `<div class="tiles"><div class="tile"><div class="tile-label">Slow-moving products</div><div class="tile-value">${T.n}</div><div class="tile-sub">${T.still} with no sales in 4 weeks</div></div><div class="tile"><div class="tile-label">Crates to push</div><div class="tile-value">${nf(T.crates, 0)}<small>crates</small></div><div class="tile-sub">Above ${days} days of sales</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Money tied up</div><div class="tile-value">₹${lakh(T.value)}<small>L</small></div><div class="tile-sub">All their stock, at the SS rate</div></div><div class="tile"><div class="tile-label">Of which to push</div><div class="tile-value">₹${lakh(T.pushValue)}<small>L</small></div><div class="tile-sub">The extra stock, at the SS rate</div></div>` : ""}</div>`;
-  const grid = `<div class="dg" style="--cols:minmax(0,2fr) 80px 90px 100px 110px 90px${SEE_MONEY ? " 110px" : ""};--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span>Product</span><span class="r">In stock</span><span class="r c-hide">Sold, 4 wks</span><span class="r c-hide">Lasts</span><span class="c-hide">Last sold</span><span class="r">To push</span>${SEE_MONEY ? `<span class="r c-hide">Tied up</span>` : ""}</div>
-  ${rows.map((r) => `<button class="dg-row" data-act="slowSheet" data-sap="${esc(r.sap)}"><span><div class="strong clip">${esc(shortName(r.name))}</div><div class="row-sub clip">${r.buyers.length ? "Bought by " + esc(r.buyers.slice(0, 2).map((b) => shortOf(b.name)).join(", ")) + (r.buyers.length > 2 ? ` +${r.buyers.length - 2}` : "") : "No one has bought it in 90 days"}${r.onTruck > 0 ? ` · <span style="color:var(--warn);font-weight:600">${nf(r.onTruck)} more on the next truck</span>` : ""}</div></span><span class="r num">${nf(r.crates, 1)}</span><span class="r c-hide num">${r.s28 ? nf(r.s28, 1) : `<span class="dim">0</span>`}</span><span class="r c-hide">${r.still ? `<span class="pill bad">No sales</span>` : `<span class="num" style="color:${r.cover > days * 2 ? "var(--bad)" : "var(--warn)"};font-weight:600">${coverTxt(r)}</span>`}</span><span class="c-hide row-sub">${lastTxt(r)}</span><span class="r strong num">${nf(r.push, 1)}</span>${SEE_MONEY ? `<span class="r c-hide num">${rs(r.value)}</span>` : ""}</button>`).join("")}</div>`;
-  return head + tiles + grid;
+  const A = slowAll(), rows = A.slow, T = slowSum(rows), days = A.days, age = A.age;
+  const head = `<div class="banner info">${ic("info", "sm")}<span>Own stock that is <b>really sitting</b>: stock held for <b>more than ${age} days</b> that has had <b>no sales</b>, or would take <b>more than ${days} days</b> to sell at its pace. Pace is the last 4 weeks, or since it arrived if that is sooner, so new products are not counted as slow. Tap a product to see who bought it before.</span></div>
+  <div class="hstack between wrap gap-12"><div class="stack gap-8"><div class="hstack gap-8 wrap"><span class="row-sub" style="min-width:150px">Held for more than</span><div class="chips" style="margin:0">${SLOW_AGES.map((d) => `<button class="chip" data-act="slowAge" data-d="${d}" aria-pressed="${age === d}">${d} days</button>`).join("")}</div></div><div class="hstack gap-8 wrap"><span class="row-sub" style="min-width:150px">and takes longer to sell than</span><div class="chips" style="margin:0">${SLOW_STEPS.map((d) => `<button class="chip" data-act="slowDays" data-d="${d}" aria-pressed="${days === d}">${d} days</button>`).join("")}</div></div></div>${rows.length ? `<button class="btn btn-sm btn-secondary" data-act="slowExcel">${ic("doc", "sm")} Download Excel</button>` : ""}</div>`;
+  const freshHtml = A.fresh.length ? `<div><div class="group-label"><span>New products · first arrived in the last ${age} days, too early to judge</span><span>${A.fresh.length}</span></div><div class="group">${A.fresh.map((r) => `<button class="row" data-act="productSheet" data-sap="${esc(r.sap)}"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(r.name))}</div><div class="row-sub clip">First arrived ${fmtDate(r.first)} · ${r.s28 > 0 ? `sold ${nf(r.s28, 1)} crates in ${r.win} day${r.win === 1 ? "" : "s"}${r.cover != null ? ", lasts about " + coverTxt(r) : ""}` : `no sales yet in ${r.win} day${r.win === 1 ? "" : "s"}`}</div></span><span class="row-end"><span class="row-value">${nf(r.crates, 1)} cr</span></span></button>`).join("")}</div></div>` : "";
+  if (!rows.length) return head + `<div class="group"><div class="empty"><div class="big">Nothing is sitting</div>No stock held for more than ${age} days is selling slower than ${days} days.</div></div>` + freshHtml;
+  const tiles = `<div class="tiles"><div class="tile"><div class="tile-label">Slow-moving products</div><div class="tile-value">${T.n}</div><div class="tile-sub">${T.still} with no sales since they were held</div></div><div class="tile"><div class="tile-label">Crates to push</div><div class="tile-value">${nf(T.crates, 0)}<small>crates</small></div><div class="tile-sub">Above ${days} days of sales</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Money tied up</div><div class="tile-value">₹${lakh(T.value)}<small>L</small></div><div class="tile-sub">All their stock, at the SS rate</div></div><div class="tile"><div class="tile-label">Of which to push</div><div class="tile-value">₹${lakh(T.pushValue)}<small>L</small></div><div class="tile-sub">The extra stock, at the SS rate</div></div>` : ""}</div>`;
+  const grid = `<div class="dg" style="--cols:minmax(0,2fr) 80px 104px 90px 96px 100px 84px${SEE_MONEY ? " 104px" : ""};--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span>Product</span><span class="r">In stock</span><span class="c-hide">Oldest stock</span><span class="r c-hide">Sold</span><span class="r c-hide">Lasts</span><span class="c-hide">Last sold</span><span class="r">To push</span>${SEE_MONEY ? `<span class="r c-hide">Tied up</span>` : ""}</div>
+  ${rows.map((r) => `<button class="dg-row" data-act="slowSheet" data-sap="${esc(r.sap)}"><span><div class="strong clip">${esc(shortName(r.name))}</div><div class="row-sub clip">${r.aged > 0.05 ? `<span style="color:${r.held > age * 2 ? "var(--bad)" : "var(--warn)"};font-weight:600">${nf(r.aged, 1)} cr held over ${age} days</span> · ` : ""}${r.buyers.length ? "Bought by " + esc(r.buyers.slice(0, 2).map((b) => shortOf(b.name)).join(", ")) + (r.buyers.length > 2 ? ` +${r.buyers.length - 2}` : "") : "No one has bought it in 90 days"}${r.onTruck > 0 ? ` · <span style="color:var(--warn);font-weight:600">${nf(r.onTruck)} more on the next truck</span>` : ""}</div></span><span class="r num">${nf(r.crates, 1)}</span><span class="c-hide"><div class="num" style="font-weight:600;color:${r.held > age * 2 ? "var(--bad)" : "var(--ink)"}">${heldTxt(r)}</div><div class="row-sub">since ${fmtDate(r.oldest)}</div></span><span class="r c-hide num">${r.s28 ? nf(r.s28, 1) : `<span class="dim">0</span>`}<div class="row-sub">${r.win < 28 ? r.win + " days" : "4 wks"}</div></span><span class="r c-hide">${r.still ? `<span class="pill bad">No sales</span>` : `<span class="num" style="color:${r.cover > days * 2 ? "var(--bad)" : "var(--warn)"};font-weight:600">${coverTxt(r)}</span>`}</span><span class="c-hide row-sub">${lastTxt(r)}</span><span class="r strong num">${nf(r.push, 1)}</span>${SEE_MONEY ? `<span class="r c-hide num">${rs(r.value)}</span>` : ""}</button>`).join("")}</div>`;
+  return head + tiles + grid + freshHtml;
 }
+ACT.slowAge = (el) => { slowCfg().age = +el.dataset.d; render(); };
 ACT.slowDays = (el) => { slowCfg().days = +el.dataset.d; render(); };
 ACT.slowList = () => { S.stockTab = "slow"; go("stock"); };
 ACT.slowSheet = (el) => {
   const r = slowRows().find((x) => x.sap === el.dataset.sap); if (!r) return ACT.productSheet(el);
   const days = +slowCfg().days || 45;
   openSheet(esc(shortName(r.name)), `<div class="card card-pad"><div class="section-title" style="font-size:19px">${esc(r.name)}</div><div class="row-sub">${esc(r.cat || "")} · ${esc(r.trop || "No Tropicana code")}</div>
-      <div class="divider" style="margin:16px 0"></div><div class="kv"><div><div class="k">In stock</div><div class="v num">${nf(r.crates, 1)} crates · ${nf(r.ea)} boxes</div></div><div><div class="k">Sold, last 4 weeks</div><div class="v num">${nf(r.s28, 1)} crates</div></div><div><div class="k">Stock lasts</div><div class="v">${coverTxt(r)}</div></div><div><div class="k">Last sold</div><div class="v">${r.last ? fmtDate(r.last) + " · " + lastTxt(r) : "Not since 1 Sep"}</div></div><div><div class="k">Last received</div><div class="v">${r.recv ? fmtDate(r.recv) : "–"}</div></div>${SEE_MONEY ? `<div><div class="k">Tied up (SS rate)</div><div class="v num">${rs(r.value)}</div></div>` : ""}</div></div>
-    <div class="banner warn">${ic("info", "sm")}<span><b>Push about ${nf(r.push, 1)} crates</b>${SEE_MONEY ? ` (${rs(r.pushValue)})` : ""}. ${r.still ? "Nothing has sold in 4 weeks, so all of it is extra." : `That is the stock above ${days} days of sales at the current pace.`}${r.onTruck > 0 ? ` The truck plan still has ${nf(r.onTruck)} more crates of it. Set its order rule to "Don't order" in Replenishment if you want to stop.` : ""}</span></div>
+      <div class="divider" style="margin:16px 0"></div><div class="kv"><div><div class="k">In stock</div><div class="v num">${nf(r.crates, 1)} crates · ${nf(r.ea)} boxes</div></div><div><div class="k">Sold, ${r.win < 28 ? "last " + r.win + " days (since it arrived)" : "last 4 weeks"}</div><div class="v num">${nf(r.s28, 1)} crates</div></div><div><div class="k">Stock lasts</div><div class="v">${coverTxt(r)}</div></div><div><div class="k">Last sold</div><div class="v">${r.last ? fmtDate(r.last) + " · " + lastTxt(r) : "Not since 1 Sep"}</div></div><div><div class="k">Oldest stock</div><div class="v">${fmtDate(r.oldest)} · ${heldTxt(r)} held</div></div><div><div class="k">Held over ${slowAge()} days</div><div class="v num">${nf(r.aged, 1)} crates</div></div><div><div class="k">Last received</div><div class="v">${r.recv ? fmtDate(r.recv) : "–"}</div></div>${SEE_MONEY ? `<div><div class="k">Tied up (SS rate)</div><div class="v num">${rs(r.value)}</div></div>` : ""}</div></div>
+    <div class="banner warn">${ic("info", "sm")}<span><b>Push about ${nf(r.push, 1)} crates</b>${SEE_MONEY ? ` (${rs(r.pushValue)})` : ""}. ${r.still ? `Nothing has sold in ${r.win < 28 ? r.win + " days" : "4 weeks"}, and its oldest stock has been held ${heldTxt(r)}, so all of it is extra.` : `That is the stock above ${days} days of sales at the current pace.`}${r.onTruck > 0 ? ` The truck plan still has ${nf(r.onTruck)} more crates of it. Set its order rule to "Don't order" in Replenishment if you want to stop.` : ""}</span></div>
     <div><div class="group-label"><span>Who to offer it to</span><span>Last 90 days</span></div><div class="group">${r.buyers.length ? r.buyers.slice(0, 8).map((b) => { const d = distByKey[key(b.name)] || {}; return `<div class="row"><span class="avatar soft">${esc(initials(b.name))}</span><span class="grow"><div class="row-title clip">${esc(b.name)}</div><div class="row-sub">${esc(d.district || "")}${d.phone ? " · " + esc(d.phone) : ""} · last bought ${fmtDate(b.last)}</div></span><span class="row-end"><span class="row-value">${nf(b.crates, 1)} crate${b.crates === 1 ? "" : "s"}</span></span></div>`; }).join("") : `<div class="empty">No distributor bought it in the last 90 days. Try your biggest buyers in the same range.</div>`}</div></div>`,
     `<button class="btn btn-secondary" data-act="productSheet" data-sap="${esc(r.sap)}">${ic("box", "sm")} Product details</button>`);
 };
 ACT.slowExcel = async (el) => {
   const rows = slowRows(), days = +slowCfg().days || 45, now = NOW(), stamp = `${pad2(now.getDate())}-${pad2(now.getMonth() + 1)}-${now.getFullYear()}`;
-  const aoa = [[`SLOW-MOVING STOCK TO PUSH  (SahiReach LLP) · ${stamp}`], [`No sales in the last 4 weeks, or more than ${days} days of stock at the last 4 weeks' pace`], [],
-    ["Tropicana Code", "SKU", "Category", "Crates in stock", "Boxes", "Sold last 4 weeks (crates)", "Stock lasts (days)", "Last sold", "Crates to push", "Value tied up (SS rate)", "Value to push (SS rate)", "Bought in last 90 days by"]];
-  rows.forEach((r) => aoa.push([r.trop || "", r.name, r.cat || "", +r.crates.toFixed(2), r.ea, +r.s28.toFixed(2), r.still ? "No sales" : Math.round(r.cover), r.last ? fmtDate(r.last) : "Not since 1 Sep", +r.push.toFixed(2), Math.round(r.value), Math.round(r.pushValue), r.buyers.map((b) => `${shortOf(b.name)} (${nf(b.crates, 1)})`).join(", ")]));
-  const T = slowSum(rows); aoa.push(["", "TOTAL", "", +rows.reduce((a, r) => a + r.crates, 0).toFixed(2), "", "", "", "", +T.crates.toFixed(2), Math.round(T.value), Math.round(T.pushValue), ""]);
-  if (await downloadXlsx(el, aoa, [14, 46, 16, 10, 8, 12, 12, 13, 10, 14, 14, 60], `SahiReach slow-moving stock ${stamp}.xlsx`, "Slow moving", [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }])) {
+  const aoa = [[`SLOW-MOVING STOCK TO PUSH  (SahiReach LLP) · ${stamp}`], [`Stock held more than ${slowAge()} days with no sales, or more than ${days} days of stock at its pace (last 4 weeks, or since it arrived)`], [],
+    ["Tropicana Code", "SKU", "Category", "Crates in stock", "Boxes", "Sold last 4 weeks (crates)", "Stock lasts (days)", "Oldest stock received", "Days held", "Last sold", "Crates to push", "Value tied up (SS rate)", "Value to push (SS rate)", "Bought in last 90 days by"]];
+  rows.forEach((r) => aoa.push([r.trop || "", r.name, r.cat || "", +r.crates.toFixed(2), r.ea, +r.s28.toFixed(2), r.still ? "No sales" : Math.round(r.cover), fmtDate(r.oldest), r.held, r.last ? fmtDate(r.last) : "Not since 1 Sep", +r.push.toFixed(2), Math.round(r.value), Math.round(r.pushValue), r.buyers.map((b) => `${shortOf(b.name)} (${nf(b.crates, 1)})`).join(", ")]));
+  const T = slowSum(rows); aoa.push(["", "TOTAL", "", +rows.reduce((a, r) => a + r.crates, 0).toFixed(2), "", "", "", "", "", "", +T.crates.toFixed(2), Math.round(T.value), Math.round(T.pushValue), ""]);
+  if (await downloadXlsx(el, aoa, [14, 46, 16, 10, 8, 12, 12, 14, 9, 13, 10, 14, 14, 60], `SahiReach slow-moving stock ${stamp}.xlsx`, "Slow moving", [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }])) {
     logActivity("Slow-moving list downloaded", `${rows.length} products`, "Excel"); toast("Slow-moving list downloaded", "doc");
   }
 };
@@ -5075,7 +5086,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
@@ -8122,9 +8133,11 @@ const rtNearPlace = (p) => { let best = null, bd = 1e9; KL_PLACES.forEach(([n, d
 /* "9.98, 76.29", a Google Maps link (…@9.98,76.29… or …?q=9.98,76.29 or …!3d9.98!4d76.29) */
 function rtParsePin(s) {
   s = String(s || "").trim(); if (!s) return null;
-  if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(s)) return { short: true };
-  const num = "(-?\\d{1,2}\\.\\d+)", pats = [new RegExp("!3d" + num + "!4d" + num.replace("{1,2}", "{1,3}")), new RegExp("@" + num + ",\\s*" + num.replace("{1,2}", "{1,3}")), new RegExp("[?&](?:q|query|ll|destination|daddr)=" + num + "(?:,|%2C)\\s*" + num.replace("{1,2}", "{1,3}"), "i"), new RegExp("^\\s*" + num + "\\s*[, ]\\s*" + num.replace("{1,2}", "{1,3}") + "\\s*$")];
-  for (const re of pats) { const m = s.match(re); if (m) { const lat = +m[1], lng = +m[2]; if (lat > 6 && lat < 37 && lng > 68 && lng < 98) return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 }; return { bad: true }; } }
+  const num = "(-?\\d{1,2}\\.\\d+)", lng = num.replace("{1,2}", "{1,3}"), sep = "(?:,|%2C)(?:\\+|%20|\\s)*", pats = [new RegExp("!3d" + num + "!4d" + lng), new RegExp("@" + num + ",\\s*" + lng), new RegExp("/(?:search|place|dir)/" + num + sep + lng, "i"), new RegExp("[?&](?:q|query|ll|sll|destination|daddr|center|coordinate)=(?:loc:)?" + num + sep + lng, "i"), new RegExp("^\\s*" + num + "\\s*[, ]\\s*" + lng + "\\s*$")];
+  let t = s; try { t = decodeURIComponent(s); } catch (e) { /* keep */ }
+  for (const re of pats) for (const x of [s, t]) { const m = x.match(re); if (m) { const lat = +m[1], lg = +m[2]; if (lat > 6 && lat < 37 && lg > 68 && lg < 98) return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lg * 1e6) / 1e6 }; return { bad: true }; } }
+  /* a share link (maps.app.goo.gl/...) or a place link without numbers: it has to be opened to find the pin */
+  if (/https?:\/\/\S*(maps\.app\.goo\.gl|goo\.gl|g\.co|google\.[a-z.]+\/maps|maps\.google\.|maps\.apple)/i.test(s)) return { link: true, short: /goo\.gl|g\.co\//i.test(s) };
   return null;
 }
 const rtMapsUrl = (p) => `https://www.google.com/maps?q=${p.lat},${p.lng}`;
@@ -8141,10 +8154,12 @@ ACT.locEdit = (el) => {
   openSheet(depot ? "Where trips start" : cur ? "Edit delivery location" : "Add delivery location", locBody(), locFoot());
 };
 function locPreview() {
-  const L = S.loc, p = rtParsePin(L.pin);
-  if (L.pin && p && p.short) return `<div class="banner warn">${ic("alert", "sm")}<span>That is a short Google Maps link, which cannot be read here. In Google Maps, press and hold on the spot until a red pin drops. Copy the numbers shown at the top (like 9.98160, 76.29990) and paste them here.</span></div>`;
-  if (L.pin && (!p || p.bad)) return `<div class="banner warn">${ic("alert", "sm")}<span>That does not look like a Google Maps link or coordinates. Paste something like <b>9.98160, 76.29990</b>.</span></div>`;
-  if (p) { const n = rtNearPlace(p); return `<div class="banner good">${ic("check", "sm")}<span><b>Pin found.</b> ${nf(n.km, 1)} km from ${esc(n.name)} (${esc(n.district)}). <a href="${esc(rtMapsUrl(p))}" target="_blank" rel="noopener">Check it in Google Maps</a></span></div>`; }
+  const L = S.loc, p = rtParsePin(L.pin), how = `In Google Maps, press and hold on the spot until a red pin drops, then copy the numbers shown (like 9.98160, 76.29990) and paste them here. Or tap <b>Share</b> on that dropped pin and paste the link.`;
+  if (L.look === "busy") return `<div class="banner info">${ic("clock", "sm")}<span>Reading the link from Google Maps…</span></div>`;
+  if (L.look && L.look.err) return `<div class="banner warn">${ic("alert", "sm")}<span>${L.look.code === "no_pin" ? `This link ${L.look.name ? `names <b>${esc(L.look.name)}</b> but` : ""} does not carry the exact pin (shared place links sometimes do not).` : esc(L.look.err)} ${how}</span></div>`;
+  if (L.pin && p && p.link) return `<div class="banner warn">${ic("alert", "sm")}<span>${HOST && HOST.mapLink ? "This link will be read when you stop typing." : "Links can only be read in the signed-in tool."} ${how}</span></div>`;
+  if (L.pin && (!p || p.bad)) return `<div class="banner warn">${ic("alert", "sm")}<span>That does not look like a Google Maps link or coordinates. ${how}</span></div>`;
+  if (p) { const n = rtNearPlace(p); return `<div class="banner good">${ic("check", "sm")}<span><b>Pin found${L.look && L.look.ok ? " from your link" : ""}.</b> ${L.look && L.look.name ? esc(L.look.name) + " · " : ""}${nf(n.km, 1)} km from ${esc(n.name)} (${esc(n.district)}). <a href="${esc(rtMapsUrl(p))}" target="_blank" rel="noopener">Check it in Google Maps</a></span></div>`; }
   if (L.place) return `<div class="banner info">${ic("info", "sm")}<span>Using the centre of ${esc(L.place)} for now. A pin from Google Maps makes the route more exact.</span></div>`;
   return "";
 }
@@ -8152,7 +8167,7 @@ function locBody() {
   const L = S.loc, d = L.dist ? distByKey[key(L.dist)] : null;
   return `<div id="form-err"></div><div class="card card-pad"><div class="form-grid">
       <div class="field full"><label class="label" for="lc-name">${L.depot ? "Name" : "Name of this location"}</label><input class="input" id="lc-name" value="${esc(L.name)}" placeholder="${L.depot ? "e.g. Tropicana cold store" : "e.g. Main godown, Kollam branch"}" data-in="locF" data-f="name" autocomplete="off"></div>
-      <div class="field full"><label class="label" for="lc-pin">Pin from Google Maps</label><input class="input" id="lc-pin" value="${esc(L.pin)}" placeholder="Paste a Google Maps link or coordinates" data-in="locF" data-f="pin" autocomplete="off" inputmode="text"><div class="row-sub" style="margin-top:6px">In Google Maps, press and hold on the ${L.depot ? "cold store" : "delivery spot"}, then copy the coordinates shown at the top and paste them here.</div></div>
+      <div class="field full"><label class="label" for="lc-pin">Pin from Google Maps</label><input class="input" id="lc-pin" value="${esc(L.pin)}" placeholder="Paste a Google Maps link, or coordinates" data-in="locF" data-f="pin" autocomplete="off" inputmode="text"><div class="row-sub" style="margin-top:6px">In Google Maps, tap <b>Share</b> on the ${L.depot ? "cold store" : "place or a dropped pin"} and paste the link here, or press and hold the spot and paste the coordinates shown.</div></div>
       <div class="field"><label class="label" for="lc-place">Or the nearest town</label><input class="input" id="lc-place" list="lc-place-list" value="${esc(L.place)}" placeholder="Start typing a town" data-in="locF" data-f="place" autocomplete="off"><datalist id="lc-place-list">${KL_PLACES.map((p) => `<option value="${esc(p[0])}">${esc(p[1])}</option>`).join("")}</datalist></div>
       <div class="field"><label class="label" for="lc-district">District</label><input class="input" id="lc-district" list="lc-district-list" value="${esc(L.district)}" placeholder="e.g. Kollam" data-in="locF" data-f="district" autocomplete="off"><datalist id="lc-district-list">${[...new Set(KL_PLACES.map((p) => p[1]).concat(D.distributors.map((x) => x.district).filter(Boolean)))].sort().map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
     </div><div id="lc-prev" style="margin-top:14px">${locPreview()}</div></div>
@@ -8162,13 +8177,30 @@ const locFoot = () => `${S.loc.id && !S.loc.depot ? `<button class="btn btn-seco
 IN.locF = (el) => {
   const L = S.loc; L[el.dataset.f] = el.value;
   if (el.dataset.f === "place") { const p = KL_PLACES.find((x) => key(x[0]) === key(el.value)); if (p && !L.district) { L.district = p[1]; const di = $("#lc-district"); if (di) di.value = p[1]; } }
-  if (el.dataset.f === "pin") { const p = rtParsePin(el.value); if (p && p.lat != null) { const n = rtNearPlace(p); if (n && n.km < 25 && !L.district) { L.district = n.district; const di = $("#lc-district"); if (di) di.value = n.district; } } }
+  if (el.dataset.f === "pin") { L.look = null; const p = rtParsePin(el.value); if (p && p.link && HOST && HOST.mapLink) rtReadLink(el.value); if (p && p.lat != null) { const n = rtNearPlace(p); if (n && n.km < 25 && !L.district) { L.district = n.district; const di = $("#lc-district"); if (di) di.value = n.district; } } }
   if (el.dataset.f !== "name" && el.dataset.f !== "district") part("lc-prev", locPreview());
 };
+/* a share link: ask the backend to open it and read the pin (after a short pause, so pasting is enough) */
+function rtReadLink(url) {
+  clearTimeout(rtReadLink.t);
+  rtReadLink.t = setTimeout(async () => {
+    const L = S.loc; if (!L || L.pin !== url) return;
+    L.look = "busy"; part("lc-prev", locPreview());
+    let r; try { r = await HOST.mapLink(url); } catch (e) { r = { error: (e && e.message) || "The link could not be read.", code: "failed" }; }
+    if (!S.loc || S.loc !== L || L.pin !== url) return;
+    if (r && r.lat != null) {
+      L.pin = `${r.lat}, ${r.lng}`; L.look = { ok: true, name: r.name || null }; const pi = $("#lc-pin"); if (pi) pi.value = L.pin;
+      const n = rtNearPlace(r); if (n && n.km < 25 && !L.district) { L.district = n.district; const di = $("#lc-district"); if (di) di.value = n.district; }
+      if (r.name && !(L.name || "").trim()) { L.name = r.name.split(",")[0]; const ni = $("#lc-name"); if (ni) ni.value = L.name; }
+    } else L.look = { err: (r && r.error) || "The link could not be read.", code: r && r.code, name: r && r.name };
+    part("lc-prev", locPreview());
+  }, 450);
+}
 ACT.locSave = () => {
   const L = S.loc; if (!L || !CAN_EDIT) return;
   const p = rtParsePin(L.pin), town = KL_PLACES.find((x) => key(x[0]) === key(L.place));
-  if (L.pin && (!p || p.short || p.bad)) return formErr("The pin could not be read. Paste coordinates like 9.98160, 76.29990, or clear it and pick a town.");
+  if (L.look === "busy") return formErr("Still reading the link. Try again in a moment.");
+  if (L.pin && (!p || p.link || p.bad)) return formErr("The pin could not be read from that. Paste coordinates like 9.98160, 76.29990 (press and hold the spot in Google Maps to see them), or clear it and pick a town.");
   if (!p && !town) return formErr(L.place ? `“${L.place}” is not in the town list. Pick one from the list, or paste a pin from Google Maps.` : "Paste a pin from Google Maps, or pick the nearest town.");
   const at = p ? { lat: p.lat, lng: p.lng, approx: false, place: rtNearPlace(p).name } : { lat: town[2], lng: town[3], approx: true, place: town[0] };
   const loc = Object.assign({ id: L.id || "L" + Date.now().toString(36), name: (L.name || "").trim() || (L.depot ? "Cold store" : "Main"), district: (L.district || "").trim() || (rtNearPlace(at) || {}).district || "" }, at);

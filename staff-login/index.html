@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/staff-login/app.css?v=7cd4c0bc3f">
+<link rel="stylesheet" href="/staff-login/app.css?v=57d5a86537">
 <style>
 /* Sign-in screen. Everything behind it (the tool and its data) only arrives after sign-in. */
 .app[hidden], .tabbar[hidden] { display: none !important; }
@@ -231,6 +231,7 @@
       setActive: function (id, on) { return authed("/rest/v1/rpc/staff_set_active", { p_user: id, p_active: !!on }); },
       sendEmail: function (m) { return authed("/functions/v1/send-email", m); },
       readOrder: function (m) { return authed("/functions/v1/read-order", m); },
+      mapLink: function (url) { return authed("/functions/v1/map-link", { url: url }); },
       team: function () { return authed("/rest/v1/staff?select=name,role&active=is.true&order=created_at", null, "GET"); },
       uploadWorkspace: async function (file) {
         var obj;
@@ -241,7 +242,7 @@
     };
     /* the screens' code comes from this site (it holds no business data); the data came from the database above */
     await new Promise(function (ok, bad) {
-      var s = document.createElement("script"); s.src = "/staff-login/app.js?v=7cd4c0bc3f";
+      var s = document.createElement("script"); s.src = "/staff-login/app.js?v=57d5a86537";
       s.onload = function () { $("gate").remove(); $("app").hidden = false; $("tabbar").hidden = false; ok(); };
       s.onerror = function () { bad(new Error("Could not load the tool. Check your internet connection and try again.")); };
       document.body.appendChild(s);
