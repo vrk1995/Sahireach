@@ -4769,7 +4769,7 @@ ACT.ageExcel = async (el) => {
    corrected value depends on. The change is in the Activity log, where the system admin can undo it. */
 const peCan = () => CAN_EDIT && SEE_MONEY;
 const peOwn = (pool) => !/QC/i.test(pool || "");
-const peFoot = (id) => (peCan() ? `<button class="btn btn-secondary" data-act="peStart" data-id="${esc(id)}">${ic("pencil", "sm")} Correct this entry</button>` : "");
+const peFoot = (id) => { if (!peCan()) return ""; const g = D.purchases.find((p) => p.id === id) || {}, qcAble = peOwn(g.pool) && D.purchases.some((p) => p.id === id && pcQcFor(p.sap)); return `${qcAble ? `<button class="btn btn-secondary" data-act="pcStart" data-id="${esc(id)}">${ic("bolt", "sm")} It came from quick commerce stock</button>` : ""}<button class="btn btn-secondary" data-act="peStart" data-id="${esc(id)}">${ic("pencil", "sm")} Correct this entry</button>`; };
 ACT.peStart = (el) => {
   const id = el.dataset.id, idx = []; D.purchases.forEach((p, i) => { if (p.id === id) idx.push(i); }); if (!idx.length) return;
   const g = D.purchases[idx[0]];
@@ -4850,6 +4850,57 @@ function qcReceivedHtml() {
   if (!L.length) return "";
   return `<div><div class="group-label"><span>Received from Hangyo · not a purchase</span><span>latest ${L.length}</span></div><div class="group">${L.map((x) => `<button class="row" data-act="purchaseSheet" data-id="${esc(x.id)}"><span class="grow"><div class="row-title clip">${x.inv && x.inv !== "Pending" ? "Invoice " + esc(x.inv) : "Quick commerce stock"}</div><div class="row-sub">${fmtDate(x.d)} · ${x.lines} line${x.lines > 1 ? "s" : ""} · ${nf(x.crates, 1)} crates</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>`;
 }
+
+/* ---------- an own-stock purchase that was really quick commerce stock used for a distributor ----------
+   Before distributor orders could take stock from quick commerce stock, a crate taken from Swiggy / Zepto stock was
+   sometimes entered as a new purchase into SahiReach stock. This turns such an entry into what happened: quick
+   commerce stock used for distributor orders, settled by Hangyo's purchase invoice. SahiReach stock does not change
+   (the crate did come into it); quick commerce stock goes down by those crates; the purchase entry is replaced by
+   the "quick commerce stock used" record (with the invoice, or pending until it is entered), so the books show the
+   invoice once; opening stock recorded after the entry is corrected too, and it is all in the Activity log. */
+function pcQcFor(sap) { if (qcBySap[sap]) return qcBySap[sap]; return D.qcStock.find((q) => ownSapFor(q.sap) === sap) || null; }
+ACT.pcStart = (el) => {
+  if (!peCan()) return; const id = el.dataset.id, L = D.purchases.filter((p) => p.id === id && peOwn(p.pool)); if (!L.length) return;
+  const g = L[0], val = L.reduce((a, p) => a + (+p.value || 0), 0);
+  S.pc = { id, no: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), amount: Math.round(val * 100) / 100 };
+  openSheet("It came from quick commerce stock", pcBody(), `<button class="btn btn-secondary" data-act="purchaseSheet" data-id="${esc(id)}">Cancel</button><button class="btn btn-primary" data-act="pcSave">${ic("check", "sm")} Change it</button>`);
+};
+function pcBody() {
+  const P = S.pc, L = D.purchases.filter((p) => p.id === P.id), g = L[0];
+  const rows = L.map((p) => { const q = pcQcFor(p.sap), have = q ? q.crates || 0 : 0, short = !q || have < (+p.crates || 0) - 1e-9; return `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(p.product))}</div><div class="row-sub">${nf(p.crates, 2)} crate${+p.crates === 1 ? "" : "s"} · quick commerce stock ${q ? `${nf(have, 2)} → <b>${nf(have - (+p.crates || 0), 2)}</b> crates` : "none for this product"}${short ? ` · <span style="color:var(--bad);font-weight:600">not enough in quick commerce stock</span>` : ""}</div></span></div>`; }).join("");
+  return `<div class="banner info">${ic("info", "sm")}<span>Use this when the stock in this entry was taken from Swiggy / Zepto stock for a distributor, not received from Hangyo. <b>SahiReach stock stays as it is</b>, quick commerce stock goes down by these crates, and the purchase becomes the purchase invoice Hangyo raised for the stock used.</span></div>
+    <div><div class="group-label"><span>Entry ${esc(P.id)} · ${fmtDate(g.invDate || g.time)}</span></div><div class="group">${rows}</div></div>
+    <div class="card card-pad"><div class="form-grid">
+      <div class="field"><label class="label" for="pc-no">Hangyo purchase invoice number</label><input class="input" id="pc-no" value="${esc(P.no)}" placeholder="Leave empty if not known yet" data-in="pcF" data-f="no"></div>
+      <div class="field"><label class="label" for="pc-date">Invoice date</label><input class="input" id="pc-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(P.date)}" data-in="pcF" data-f="date"></div>
+      <div class="field"><label class="label" for="pc-amt">Amount excl. GST (₹)</label><input class="input" id="pc-amt" type="number" inputmode="decimal" step="any" min="0" value="${P.amount}" data-in="pcF" data-f="amount"></div>
+    </div><div class="row-sub" style="margin-top:8px">Without an invoice number it stays on Home as a purchase invoice to enter.</div></div><div id="pc-err"></div>`;
+}
+IN.pcF = (el) => { S.pc[el.dataset.f] = el.value; };
+ACT.pcSave = () => {
+  const P = S.pc; if (!P || !peCan()) return; const L = D.purchases.filter((p) => p.id === P.id && peOwn(p.pool)); if (!L.length) return;
+  const err = (m) => part("pc-err", `<div class="banner bad">${ic("alert", "sm")}<span>${esc(m)}</span></div>`);
+  const bad = L.find((p) => { const q = pcQcFor(p.sap); return !q || (q.crates || 0) < (+p.crates || 0) - 1e-9; });
+  if (bad) return err(`Quick commerce stock does not have ${nf(bad.crates, 2)} crates of ${shortName(bad.product)}, so it cannot have come from there.`);
+  const amt = +P.amount; if (!(amt > 0)) return err("Enter the amount (excl. GST).");
+  if (!P.date || P.date > ymd(NOW())) return err("Choose the invoice date (not in the future).");
+  const now = NOW(), g = L[0], at = String(g.time || g.invDate || iso(now));
+  /* quick commerce stock comes down; SahiReach stock is unchanged */
+  const lines = L.map((p) => { const q = pcQcFor(p.sap), cr = +p.crates || 0; q.crates = Math.round(((q.crates || 0) - cr) * 1e4) / 1e4; q.ea = q.crates * (q.upc || 1); q.move = `${P.id}: ${nf(cr, 2)} crate${cr === 1 ? "" : "s"} were used for a distributor (corrected)`; return Object.assign({ sap: p.sap, name: p.product, crates: cr }, q.sap !== p.sap ? { qcSap: q.sap } : {}); });
+  /* a Hangyo PO line this entry had filled gets the boxes back */
+  L.forEach((p) => peHpo(p.sap, p.pool, P.id, -(+p.ea || 0), now));
+  /* opening stock recorded after the entry held those crates in quick commerce stock */
+  Object.keys(D.stockOpen || {}).forEach((m) => { const o = D.stockOpen[m]; if (!o || !o.qc || String(o.at || "").replace("~", "") <= at) return; lines.forEach((l) => { const k = l.qcSap || l.sap; if (o.qc[k] != null) o.qc[k] = Math.round((o.qc[k] - l.crates) * 1e4) / 1e4; }); });
+  D.purchases = D.purchases.filter((p) => !(p.id === P.id && peOwn(p.pool)));
+  D.transfers = D.transfers || [];
+  const tid = "TRF-" + stamp(new Date(at.length > 10 ? at : at + "T00:00")), no = (P.no || "").trim();
+  const t = { id: D.transfers.some((x) => x.id === tid) ? tid + "-c" : tid, time: at.length > 10 ? at : at + "T12:00", kind: "purchase", ref: `Entered as purchase ${P.id}, corrected`, lines, crates: lines.reduce((a, l) => a + l.crates, 0), status: no ? "Done" : "Pending", note: "Corrected from a purchase entry" };
+  if (no) Object.assign(t, { docNo: no, docDate: P.date, amount: Math.round(amt * 100) / 100, doneAt: iso(now), doneBy: ME.name });
+  else t.amount = Math.round(amt * 100) / 100;
+  D.transfers.unshift(t);
+  logActivity("Purchase changed to quick commerce stock used", P.id, `${lines.map((l) => `${nf(l.crates, 2)} × ${shortName(l.name)}`).join(", ")} · quick commerce stock down by ${nf(t.crates, 2)} crate${t.crates === 1 ? "" : "s"}${no ? ` · invoice ${no}` : " · invoice pending"}`);
+  closeSheet(); S.stockTab = "qc"; render(); toast(`Corrected: ${nf(t.crates, 2)} crate${t.crates === 1 ? "" : "s"} taken from quick commerce stock`);
+};
 
 /* ===== OLD AND NEW PACKS: link an old pack to the new one, sell the old first, retire it when it is gone =====
    When Hangyo changes a pack (Vanilla Cup 12 x 50 ml → 18 x 50 ml) or a code, the old product is linked to the new
