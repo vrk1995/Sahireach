@@ -8310,6 +8310,20 @@ function rtParsePin(s) {
   if (/https?:\/\/\S*(maps\.app\.goo\.gl|goo\.gl|g\.co|google\.[a-z.]+\/maps|maps\.google\.|maps\.apple)/i.test(s)) return { link: true, short: /goo\.gl|g\.co\//i.test(s) };
   return null;
 }
+/* the town named in an address: the first known place after the business name, so "Lulu Mall, Edappally, Kochi"
+   gives Edappally and "Raz Agency, Mullakkal, Alappuzha, Kerala 688011" gives Alappuzha */
+const RT_ALIAS = { kochi: "Ernakulam (Kochi)", cochin: "Ernakulam (Kochi)", ernakulam: "Ernakulam (Kochi)", trivandrum: "Thiruvananthapuram", tvm: "Thiruvananthapuram", alleppey: "Alappuzha", alapuzha: "Alappuzha", quilon: "Kollam", calicut: "Kozhikode", trichur: "Thrissur", palghat: "Palakkad", cannanore: "Kannur", changanacherry: "Changanassery", kayankulam: "Kayamkulam" };
+function rtTownIn(text) {
+  const parts = String(text || "").split(",").map((x) => " " + key(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim() + " ").filter((x) => x.trim());
+  const segs = parts.length >= 3 ? parts.slice(1) : parts;
+  for (const t of segs) {
+    let best = null;
+    KL_PLACES.forEach((p) => { const k = " " + key(p[0].replace(/\(.*?\)/g, "")).trim() + " "; if (t.includes(k) && (!best || k.length > best.k.length)) best = { p, k }; });
+    Object.keys(RT_ALIAS).forEach((a) => { if (!best && t.includes(" " + a + " ")) { const p = KL_PLACES.find((x) => x[0] === RT_ALIAS[a]); if (p) best = { p, k: a }; } });
+    if (best) return best.p;
+  }
+  return null;
+}
 const rtMapsUrl = (p) => `https://www.google.com/maps?q=${p.lat},${p.lng}`;
 const rtLocs = (d) => (d && Array.isArray(d.locs) ? d.locs : []);
 const rtLocOf = (o) => { const d = distByKey[key(o.dist)], L = rtLocs(d); if (!L.length) return null; if (L.length === 1) return L[0]; return L.find((l) => l.id === o.locId) || null; };
@@ -8326,7 +8340,8 @@ ACT.locEdit = (el) => {
 function locPreview() {
   const L = S.loc, p = rtParsePin(L.pin), how = `In Google Maps, press and hold on the spot until a red pin drops, then copy the numbers shown (like 9.98160, 76.29990) and paste them here. Or tap <b>Share</b> on that dropped pin and paste the link.`;
   if (L.look === "busy") return `<div class="banner info">${ic("clock", "sm")}<span>Reading the link from Google Maps…</span></div>`;
-  if (L.look && L.look.err) return `<div class="banner warn">${ic("alert", "sm")}<span>${L.look.code === "no_pin" ? `This link ${L.look.name ? `names <b>${esc(L.look.name)}</b> but` : ""} does not carry the exact pin (shared place links sometimes do not).` : esc(L.look.err)} ${how}</span></div>`;
+  if (L.look && L.look.town) return `<div class="banner info">${ic("info", "sm")}<span>Google's link names <b>${esc(L.look.what)}</b> but not its exact pin, so the centre of <b>${esc(L.look.town)}</b> is used for now. That is enough to plan routes; for the exact spot, ${how.charAt(0).toLowerCase() + how.slice(1)}</span></div>`;
+  if (L.look && L.look.err) return `<div class="banner warn">${ic("alert", "sm")}<span>${L.look.code === "no_pin" ? `This link ${L.look.name || L.look.query ? `names <b>${esc(L.look.name || L.look.query)}</b> but` : ""} does not carry the exact pin (shared place links often do not), and no town could be found in it.` : esc(L.look.err)} ${how}</span></div>`;
   if (L.pin && p && p.link) return `<div class="banner warn">${ic("alert", "sm")}<span>${HOST && HOST.mapLink ? "This link will be read when you stop typing." : "Links can only be read in the signed-in tool."} ${how}</span></div>`;
   if (L.pin && (!p || p.bad)) return `<div class="banner warn">${ic("alert", "sm")}<span>That does not look like a Google Maps link or coordinates. ${how}</span></div>`;
   if (p) { const n = rtNearPlace(p); return `<div class="banner good">${ic("check", "sm")}<span><b>Pin found${L.look && L.look.ok ? " from your link" : ""}.</b> ${L.look && L.look.name ? esc(L.look.name) + " · " : ""}${nf(n.km, 1)} km from ${esc(n.name)} (${esc(n.district)}). <a href="${esc(rtMapsUrl(p))}" target="_blank" rel="noopener">Check it in Google Maps</a></span></div>`; }
@@ -8362,7 +8377,14 @@ function rtReadLink(url) {
       L.pin = `${r.lat}, ${r.lng}`; L.look = { ok: true, name: r.name || null }; const pi = $("#lc-pin"); if (pi) pi.value = L.pin;
       const n = rtNearPlace(r); if (n && n.km < 25 && !L.district) { L.district = n.district; const di = $("#lc-district"); if (di) di.value = n.district; }
       if (r.name && !(L.name || "").trim()) { L.name = r.name.split(",")[0]; const ni = $("#lc-name"); if (ni) ni.value = L.name; }
-    } else L.look = { err: (r && r.error) || "The link could not be read.", code: r && r.code, name: r && r.name };
+    } else {
+      const what = (r && (r.query || r.name)) || "", town = r && r.code === "no_pin" ? rtTownIn(what) : null;
+      if (town) { /* no pin, but the address names a town: use its centre, so the location can be saved now */
+        L.look = { town: town[0], what: what.slice(0, 90) }; L.pin = ""; L.place = town[0]; if (!L.district) L.district = town[1];
+        const pi = $("#lc-pin"), pl = $("#lc-place"), di = $("#lc-district"), ni = $("#lc-name"); if (pi) pi.value = ""; if (pl) pl.value = town[0]; if (di && !di.value) di.value = town[1];
+        if (!(L.name || "").trim() || L.name === "Main") { const nm = what.split(",")[0].trim(); if (nm && ni && !(L.name || "").trim()) { L.name = nm; ni.value = nm; } }
+      } else L.look = { err: (r && r.error) || "The link could not be read.", code: r && r.code, name: r && r.name, query: r && r.query };
+    }
     part("lc-prev", locPreview());
   }, 450);
 }
