@@ -3161,6 +3161,7 @@ VIEWS.stock = () => {
   const body = tab === "own" ? `<div class="hstack gap-12 wrap"><div class="search">${ic("search", "sm")}<input class="input" id="stock-q" type="search" placeholder="Search by name, SAP or Tropicana code" value="${esc(S.stockQ)}" data-in="stockQ" autocomplete="off"></div>${skuStockBtn()}</div><div class="chips">${cats.map((c) => `<button class="chip" data-act="stockCat" data-cat="${esc(c)}" aria-pressed="${S.stockCat === c}">${esc(c)}</button>`).join("")}</div><div id="stock-grid">${ownStockGrid()}</div>`
     : tab === "qc" ? `<div class="banner info">${ic("info", "sm")}<span>One stock shared by Swiggy and Zepto, in crates. Deliveries take it down, stock received from Hangyo adds to it. It is Hangyo's stock, not a purchase. Tap a product for its history. <b>On open POs</b> is what the Swiggy / Zepto POs not yet delivered still need; <b>Left after POs</b> is what stays once they are delivered (red means not enough for them).</span></div><div class="hstack gap-8 wrap"><button class="btn btn-secondary btn-sm" data-act="qcStockDl">${ic("doc", "sm")} Stock statement</button></div>${(D.transfers || []).length ? `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="xferSheet"><span class="attn-ic ${xferPending().length ? "warn" : "tint"}">${ic("doc")}</span><span class="grow"><div class="row-title">Stock moved between SahiReach and quick commerce</div><div class="row-sub">${xferPending().length ? xferPending().length + " credit note / purchase invoice pending" : "All credit notes and purchase invoices entered"} · ${(D.transfers || []).length} in all</div></span>${ic("chevR", "sm chev")}</button>` : ""}${qcStockGrid()}${qcReceivedHtml()}${qcReturnedHtml()}`
     : tab === "damaged" ? `<div class="group"><div class="empty"><div class="big">No damaged stock</div>Returns marked Damaged wait here until you send them back to Hangyo or claim them.</div></div>`
+    : tab === "inbound" ? `<div class="stack gap-16">${inbTabHtml()}</div>`
     : tab === "slow" ? slowHtml()
     : tab === "ageing" ? ageingHtml()
     : tab === "purchases" ? purchasesHtml() : missedHtml();
@@ -3168,7 +3169,7 @@ VIEWS.stock = () => {
     <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
     <div class="tiles"><div class="tile"><div class="tile-label">Current stock</div><div class="tile-value">${nf(crates, 0)}<small>crates</small></div><div class="tile-sub">At Tropicana now, SahiReach stock</div></div><div class="tile"><div class="tile-label">Reserved</div><div class="tile-value" ${T.res > 0.05 ? 'style="color:var(--warn)"' : ""}>${nf(T.res, 0)}<small>crates</small></div><div class="tile-sub">${nPend ? `${nPend} order${nPend > 1 ? "s" : ""} not yet dispatched` : "No orders waiting"}${T.held > 0.05 ? ` · ${nf(T.held, 0)} for Swiggy / Zepto` : ""}</div></div><div class="tile"><div class="tile-label">Available for sale</div><div class="tile-value" style="color:var(--good)">${nf(T.avail, 0)}<small>crates</small></div><div class="tile-sub">${inStock} of ${own.length} products can be sold</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Current stock at cost</div><div class="tile-value">₹${lakh(cost)}<small>L</small></div><div class="tile-sub">₹${lakh(T.vAvail)} L available for sale</div></div>` : ""}<div class="tile"><div class="tile-label">Quick commerce stock</div><div class="tile-value">${nf(qcCr, 0)}<small>crates</small></div><div class="tile-sub">${QT.res > 0.05 ? `${nf(QT.res, 0)} reserved · ${nf(QT.avail, 0)} available` : "Shared by Swiggy and Zepto"}</div></div><button class="tile" data-act="stockLow"><div class="tile-label"><span>Below reorder point</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--bad)">${low}</div><div class="tile-sub">Hero and Core products to reorder</div></button>${(() => { const T = slowSum(slowRows()); return `<button class="tile tile-wide-sm" data-act="slowList"><div class="tile-label"><span>Slow moving</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--warn)">${T.n}</div><div class="tile-sub">${SEE_MONEY ? `₹${lakh(T.value)} L tied up · ` : ""}${nf(T.crates, 0)} crates to push</div></button>`; })()}</div>
     ${(() => { const R = (D.recon || {}).last; if (!R) return ""; const open = R.own.open + R.qcs.open; return `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="reconSheet"><span class="attn-ic ${open ? "warn" : "tint"}">${ic(open ? "alert" : "check")}</span><span class="grow"><div class="row-title">Checked with Tropicana's statement for ${esc(fmtDate(R.date || R.asOf))}</div><div class="row-sub">SahiReach ${R.own.match} of ${R.own.n} match · quick commerce ${R.qcs.match} of ${R.qcs.n} match${open ? ` · <b style="color:var(--warn)">${open} to look at</b>` : " · nothing to look at"}${R.ask && R.ask.length ? ` · ${R.ask.length} code${R.ask.length > 1 ? "s" : ""} to link` : ""}</div></span>${ic("chevR", "sm chev")}</button>`; })()}
-    ${seg("stockTab", tab, [["own", "Own stock"], ["slow", "Slow moving"], ["ageing", "Stock ageing"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
+    ${seg("stockTab", tab, [["own", "Own stock"], ["inbound", "On the way", inbOpen().length || null], ["slow", "Slow moving"], ["ageing", "Stock ageing"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
     ${body}</div>`;
 };
 IN.stockQ = (el) => { S.stockQ = el.value; part("stock-grid", ownStockGrid()); };
@@ -5029,6 +5030,320 @@ ACT.qcProdSheet = (el) => {
 /* the stock statement, set to quick commerce stock */
 ACT.qcStockDl = () => { S.stk = Object.assign(S.stk || { d: ymd(NOW()), m: null }, { pool: "qc" }); ACT.stockExcel(); };
 
+/* ===== STOCK ON THE WAY: Hangyo's invoices and delivery challans, from the PDF to the GRN =====
+   A Hangyo tax invoice (PDF) is SahiReach stock; a delivery challan is Swiggy / Zepto stock (it usually comes as a
+   picture, so it is typed in; a PDF or Excel challan is read too). Reading the invoice: every line's product,
+   boxes, pieces, batch numbers, MRP, rate and value, and the invoice totals to check the lines add up. Each line is
+   matched to a product (exact name, then what was taught before, then the closest name); anything unsure is asked,
+   and the answer is remembered. A rate that differs from your SS rate is flagged straight away with the choice to
+   save it; a pack size that differs from the product offers to create the new product, linked to the old one.
+   Saved, the documents are "on the way": the cold-store Excel (product, batch, crates; one sheet per document) can
+   be downloaded or emailed to Tropicana. When the truck arrives: mark delivered, then the GRN opens with the
+   invoice quantities filled in; change what came short or extra and save, and the stock is received (purchases,
+   Hangyo PO lines, batches), with the differences kept on the document. */
+const invKey = (s) => key(String(s || "")).replace(/[^a-z0-9]/g, "");
+const inbList = () => (D.inbound = D.inbound || []);
+const inbOpen = () => inbList().filter((d) => d.status !== "Received" && d.status !== "Cancelled");
+const inbIsQC = (d) => /QC/i.test(d.pool || "");
+const inbDocName = (d) => `${d.kind === "challan" ? "Delivery challan" : "Invoice"} ${d.no || ""}`.trim();
+const inbUpc = (sap) => (stockBySap[sap] || qcBySap[sap] || catBySap[sap] || {}).upc || 0;
+const inbName = (sap) => ((stockBySap[sap] || qcBySap[sap] || catBySap[sap] || {}).name || "");
+const inbCr = (l) => { const u = inbUpc(l.sap); return u ? (+l.ea || 0) / u : null; };
+const inbRateOff = (l) => { const ss = ssRate(l.sap); return l.sap && l.rate > 0 && ss > 0 && Math.abs(l.rate - ss) > Math.max(0.5, ss * 0.005) ? ss : null; };
+
+/* ---------- reading a Hangyo tax invoice PDF ---------- */
+function invParseHangyo(pages) {
+  const all = pages.map((P) => P.map((i) => i.s).join(" ")).join(" ");
+  if (!/tax\s*invoice/i.test(all) && !/stock\s*item/i.test(all)) return null;
+  const doc = { kind: /delivery\s*challan/i.test(all) ? "challan" : "invoice", no: "", date: "", po: "", lines: [], taxable: null, gst: null, total: null };
+  const near = (P, re, dx, dy) => { const lab = P.find((i) => re.test(i.s)); if (!lab) return null; return P.filter((i) => i !== lab && i.x > lab.x - 2 && i.x < lab.x + (dx || 260) && Math.abs(i.y - lab.y) <= (dy || 4)).sort((a, b) => a.x - b.x)[0] || null; };
+  pages.forEach((P) => {
+    if (!doc.no) { const n = P.find((i) => /^SI\d{5,}$/.test(i.s)) || near(P, /^Invoice\s*#?$/i, 120, 18); if (n && /^[A-Z]{1,4}\d{4,}$/.test(n.s)) doc.no = n.s; }
+    if (!doc.date) { const d = P.find((i) => /^\d{2}-\d{2}-\d{4}$/.test(i.s) && P.some((j) => /^Date\s*:?$/i.test(j.s) && Math.abs(j.y - i.y) < 4 && j.x < i.x)); if (d) { const [dd, mm, yy] = d.s.split("-"); doc.date = `${yy}-${mm}-${dd}`; } }
+    if (!doc.po) { const p = near(P, /^PO\s*No\s*:?$/i, 160); if (p) doc.po = p.s; }
+    /* rows: one per HSN code that has a quantity in EA beside it */
+    const isEA = (i) => /^[\d,]+(\.\d+)?\s*EA$/i.test(i.s), anchors = P.filter((i) => /^\d{8}$/.test(i.s) && P.some((j) => isEA(j) && Math.abs(j.y - i.y) <= 12 && j.x > i.x && j.x < i.x + 90)).sort((a, b) => b.y - a.y);
+    const stopAt = (P.find((i) => /^Total\s*Units$/i.test(i.s)) || { y: -1e9 }).y;
+    anchors.forEach((a, k) => {
+      const top = k ? (anchors[k - 1].y + a.y) / 2 : a.y + 14, bot = k < anchors.length - 1 ? (a.y + anchors[k + 1].y) / 2 : Math.max(stopAt + 3, a.y - 30);
+      const band = P.filter((i) => i.y <= top && i.y > bot);
+      const name = band.filter((i) => i.x >= 38 && i.x < a.x - 4 && !/^\d+$/.test(i.s)).sort((x, y) => y.y - x.y || x.x - y.x).map((i) => i.s).join(" ").replace(/\s+/g, " ").trim();
+      const ea = band.find(isEA), pcs = band.find((i) => /^[\d,]+\s*pcs$/i.test(i.s)), num = (s) => +String(s).replace(/[^\d.]/g, "");
+      const batch = band.filter((i) => /^[A-Z]{1,2}\d{6,}[,]?$/.test(i.s)).sort((x, y) => y.y - x.y).map((i) => i.s.replace(/,$/, ""));
+      const right = band.filter((i) => i.x > a.x + 120 && Math.abs(i.y - a.y) <= 3 && /^[\d,]+\.\d{2}$/.test(i.s)).sort((x, y) => x.x - y.x).map((i) => num(i.s));
+      doc.lines.push({ raw: name, ea: ea ? num(ea.s) : 0, pcs: pcs ? num(pcs.s) : null, batch: batch.join(", "), mrp: right[0] != null ? right[0] : null, rate: right[1] != null ? right[1] : null, value: right.length ? right[right.length - 1] : null });
+    });
+    /* the totals at the end */
+    const pair = (w1, w2) => { const A = P.find((i) => i.s === w1 && i.x > 400), B = A && P.find((i) => i.s === w2 && Math.abs(i.x - A.x) < 20 && i.y < A.y && A.y - i.y < 14); if (!B) return null; const v = P.filter((i) => i.x > A.x + 30 && i.y <= A.y + 3 && i.y >= B.y - 3 && /^[\d,]+\.\d{2}$/.test(i.s))[0]; return v ? +v.s.replace(/,/g, "") : null; };
+    const tx = pair("Taxable", "Value"), gst = pair("Total", "GST"), tot = pair("Invoice", "Value");
+    if (tx != null) doc.taxable = tx; if (gst != null) doc.gst = gst; if (tot != null) doc.total = tot;
+  });
+  return doc.lines.length ? doc : null;
+}
+/* a challan or another supplier's PDF: the generic table reader (name, quantity, rate) */
+function invParseTable(pages) {
+  const all = pages.map((P) => P.map((i) => i.s).join(" ")).join(" "), t = typeof pdfTable === "function" ? pdfTable(pages) : null;
+  if (!t || !t.header || !t.rows.length) return null;
+  const H = t.header.map((h) => String(h || "").toLowerCase()), ix = (re) => H.findIndex((h) => re.test(h)), cN = ix(/name|item|product|desc|particular/), cQ = ix(/qty|quantity/), cR = ix(/rate|price/), cA = ix(/amount|amt|value/), cB = ix(/batch/);
+  if (cN < 0 || cQ < 0) return null;
+  const rows = t.rows.map((r) => ({ name: r[cN], qty: String(r[cQ] || "").replace(/[^\d.]/g, ""), rate: cR >= 0 && r[cR] ? String(r[cR]).replace(/[^\d.]/g, "") : null, amount: cA >= 0 && r[cA] ? String(r[cA]).replace(/[^\d.]/g, "") : null, batch: cB >= 0 ? r[cB] : "" }));
+  const no = (all.match(/DC\s*No\s*:?\s*([A-Z0-9-]+)/i) || all.match(/Invoice\s*(?:No|#)\s*:?\s*([A-Z0-9-]+)/i) || [])[1] || "", dm = all.match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/);
+  return { kind: /challan/i.test(all) ? "challan" : "invoice", no, date: dm ? `${dm[3]}-${dm[2]}-${dm[1]}` : "", po: "", lines: rows.map((r) => ({ raw: r.name || r.item || "", ea: +r.qty || 0, pcs: null, batch: r.batch || "", mrp: null, rate: r.rate != null ? +r.rate : r.price != null ? +r.price : null, value: r.amount != null ? +r.amount : null })).filter((l) => l.raw && l.ea > 0), taxable: null, gst: null, total: null };
+}
+/* an Excel challan: the row with "Name"/"Product" and "Qty" is the header */
+function invParseSheet(aoa) {
+  const hi = aoa.findIndex((r) => r.some((c) => /^(name|product|item|stock item|description)/i.test(String(c).trim())) && r.some((c) => /^(qty|quantity)/i.test(String(c).trim()))); if (hi < 0) return null;
+  const H = aoa[hi].map((c) => String(c).trim().toLowerCase()), col = (re) => H.findIndex((h) => re.test(h)), cN = col(/^(name|product|item|stock item|description)/), cQ = col(/^(qty|quantity)/), cR = col(/^rate/), cA = col(/^amount/), cB = col(/batch/);
+  const flat = aoa.map((r) => r.join(" ")).join(" "), dm = flat.match(/(\d{2})[-/.](\d{2})[-/.](\d{4})/);
+  const lines = aoa.slice(hi + 1).map((r) => ({ raw: String(r[cN] || "").trim(), ea: +String(r[cQ] || "").replace(/[^\d.]/g, "") || 0, pcs: null, batch: cB >= 0 ? String(r[cB] || "") : "", mrp: null, rate: cR >= 0 && r[cR] !== "" ? +r[cR] : null, value: cA >= 0 && r[cA] !== "" ? +r[cA] : null })).filter((l) => l.raw && l.ea > 0 && !/^(total|grand total|gst)/i.test(l.raw));
+  return lines.length ? { kind: /challan/i.test(flat) ? "challan" : "invoice", no: (flat.match(/DC\s*No\s*:?\s*([A-Z0-9-]+)/i) || [])[1] || "", date: dm ? `${dm[3]}-${dm[2]}-${dm[1]}` : "", po: "", lines, taxable: null, gst: null, total: null } : null;
+}
+/* ---------- matching a line to a product, and learning from what you choose ---------- */
+const invPackOf = (n) => { const m = String(n || "").match(/(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(ml|l\b|ltr|litre|liter|litres)/i); return m ? { n: +m[1], ml: +m[2] * (/^ml/i.test(m[3]) ? 1 : 1000) } : null; };
+function invMatch(raw, pool, pcsPerBox) {
+  const k = invKey(raw), A = D.invAliases || {}, ret = typeof skuRetiredSet === "function" ? skuRetiredSet() : new Set(), has = (s) => !!(stockBySap[s] || catBySap[s] || qcBySap[s]);
+  let hit = null;
+  if (A[k] && has(A[k])) hit = { sap: A[k], conf: "learned" };
+  if (!hit) for (const L of pool === "QC Stock" ? [D.qcStock, D.stock, D.catalog] : [D.stock, D.catalog, D.qcStock]) { const x = L.find((c) => c.sap && !ret.has(c.sap) && invKey(c.name) === k); if (x) { hit = { sap: x.sap, conf: "exact" }; break; } }
+  if (hit) { const ppe = (stockBySap[hit.sap] || catBySap[hit.sap] || {}).ppe; if (pcsPerBox && ppe && Math.abs(pcsPerBox - ppe) > 1e-9) return { sap: null, conf: "newpack", like: hit.sap }; return hit; }
+  /* the same product by name: the same pack is a likely match to confirm; a different pack is a new pack */
+  const b = typeof skuBase === "function" ? skuBase(raw) : invKey(raw), pk = invPackOf(raw), cands = [];
+  D.stock.concat(D.catalog).forEach((c) => { if (!c.sap || ret.has(c.sap) || cands.some((x) => x.sap === c.sap)) return; if ((typeof skuBase === "function" ? skuBase(c.name) : invKey(c.name)) === b && b.length >= 4) cands.push(c); });
+  const same = cands.find((c) => { const q = invPackOf(c.name); return pk && q ? q.n === pk.n && Math.abs(q.ml - pk.ml) < 1e-6 : !pk && !q; });
+  if (same) return { sap: same.sap, conf: "guess" };
+  if (cands.length) { const st = cands.find((c) => stockBySap[c.sap]) || cands[0]; return { sap: null, conf: "newpack", like: st.sap }; }
+  /* otherwise the closest name by shared words */
+  const words = new Set(key(raw).split(/[^a-z0-9]+/).filter((w) => w.length > 2)); let best = null, bs = 0;
+  D.stock.concat(D.catalog).forEach((c) => { if (!c.sap || ret.has(c.sap)) return; const w2 = key(c.name).split(/[^a-z0-9]+/).filter((w) => w.length > 2), inter = w2.filter((w) => words.has(w)).length, sc = inter / Math.max(words.size, w2.length, 1); if (sc > bs) { bs = sc; best = c; } });
+  return best && bs >= 0.6 ? { sap: best.sap, conf: "guess" } : { sap: null, conf: "none" };
+}
+function invLearn(raw, sap) { D.invAliases = D.invAliases || {}; D.invAliases[invKey(raw)] = sap; }
+/* ---------- the review: products, rates, packs; then save as on the way ---------- */
+function invPrepare(doc, file) {
+  const pool = doc.kind === "challan" ? "QC Stock" : "Own Stock";
+  const lines = doc.lines.map((l) => { const ppb = l.pcs && l.ea ? l.pcs / l.ea : null, m = invMatch(l.raw, pool, ppb); return Object.assign({}, l, { sap: m.sap, conf: m.conf, like: m.like || null, ppb, keepRate: null }); });
+  S.inb = { id: null, kind: doc.kind, pool, no: doc.no || "", date: doc.date || ymd(NOW()), po: doc.po || "", file: file || "", taxable: doc.taxable, gst: doc.gst, total: doc.total, lines, q: {}, showAll: false };
+}
+const inbNeed = (l) => !l.sap || l.conf === "guess" || l.conf === "newpack" || !inbUpc(l.sap);
+function inbReviewHtml() {
+  const R = S.inb, L = R.lines, money = SEE_MONEY, ea = L.reduce((a, l) => a + (+l.ea || 0), 0), val = L.reduce((a, l) => a + (+l.value || 0), 0), cr = L.reduce((a, l) => a + (inbCr(l) || 0), 0);
+  const need = L.map((l, i) => ({ l, i })).filter((x) => inbNeed(x.l)), rates = L.map((l, i) => ({ l, i, ss: inbRateOff(l) })).filter((x) => x.ss != null && x.l.keepRate == null);
+  const adds = R.taxable != null ? Math.abs(val - R.taxable) <= 1 : null, dup = R.no && (inbList().some((d) => d.no === R.no && d.id !== R.id && d.status !== "Cancelled") || D.purchases.some((p) => p.inv === R.no));
+  const head = `<div class="card card-pad"><div class="form-grid">
+      <div class="field"><label class="label" for="inb-no">${R.kind === "challan" ? "Challan number" : "Invoice number"}</label><input class="input" id="inb-no" value="${esc(R.no)}" data-in="inbF" data-f="no"></div>
+      <div class="field"><label class="label" for="inb-date">Date</label><input class="input" id="inb-date" type="date" value="${esc(R.date)}" data-in="inbF" data-f="date"></div>
+      <div class="field full"><label class="label">Stock for</label><div class="seg"><button data-act="inbPool" data-v="Own Stock" aria-pressed="${!/QC/.test(R.pool)}">SahiReach stock (invoice)</button><button data-act="inbPool" data-v="QC Stock" aria-pressed="${/QC/.test(R.pool)}">Swiggy / Zepto (challan)</button></div></div></div>
+    <div class="kv" style="margin-top:14px"><div><div class="k">Lines</div><div class="v num">${L.length}</div></div><div><div class="k">Boxes</div><div class="v num">${nf(ea)}</div></div><div><div class="k">Crates</div><div class="v num">${nf(cr, 1)}</div></div>${money && val ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs2(val)}</div></div>` : ""}</div>
+    ${adds === true ? `<div class="row-sub" style="margin-top:10px;color:var(--good);font-weight:600">${ic("check", "sm")} The lines add up to the invoice's taxable value${money ? " (" + rs2(R.taxable) + ")" : ""}.</div>` : adds === false ? `<div class="banner warn" style="margin-top:10px">${ic("alert", "sm")}<span>The lines add up to ${rs2(val)} but the invoice says ${rs2(R.taxable)}. A line may not have been read; check the count against the PDF.</span></div>` : ""}
+    ${dup ? `<div class="banner bad" style="margin-top:10px">${ic("alert", "sm")}<span>${esc(R.no)} has been entered before. Check before saving it again.</span></div>` : ""}</div>`;
+  const needHtml = need.length ? `<div><div class="group-label"><span>Check these products</span><span>${need.length}</span></div><div class="group">${need.map(({ l, i }) => inbNeedRow(l, i)).join("")}</div></div>` : "";
+  const rateHtml = money && rates.length ? `<div><div class="group-label"><span>Rate different from your SS rate</span>${rates.length > 1 ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="inbRateAll">Save all new rates</button>` : `<span>${rates.length}</span>`}</div><div class="group">${rates.map(({ l, i, ss }) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(inbName(l.sap)))}</div><div class="row-sub">Your SS rate ${rs2(ss)} · invoice ${rs2(l.rate)} a box <b style="color:${l.rate > ss ? "var(--bad)" : "var(--good)"}">${l.rate > ss ? "+" : "−"}${rs2(Math.abs(l.rate - ss))}</b></div></span><span class="row-end hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="inbRate" data-i="${i}" data-v="keep">Keep mine</button><button class="btn btn-sm btn-primary" data-act="inbRate" data-i="${i}" data-v="save">Save new rate</button></span></div>`).join("")}</div></div>` : "";
+  const ok = L.filter((l) => !inbNeed(l)), list = R.showAll ? L : [];
+  const allHtml = `<div><div class="group-label"><span>${ok.length} of ${L.length} lines matched</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="inbShowAll">${R.showAll ? "Hide lines" : "Show all lines"}</button></div>${R.showAll ? `<div class="group">${list.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${l.sap ? esc(shortName(inbName(l.sap))) : `<span style="color:var(--warn)">${esc(l.raw)}</span>`}</div><div class="row-sub clip">${l.sap && invKey(inbName(l.sap)) !== invKey(l.raw) ? "Invoice: " + esc(l.raw) + " · " : ""}${nf(l.ea)} boxes${inbCr(l) != null ? " · " + nf(inbCr(l), 2) + " crates" : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${money && l.rate ? " · " + rs2(l.rate) : ""}</div></span>${CAN_EDIT && R.manual ? `<span class="row-end"><button class="icon-btn" data-act="inbRm" data-i="${i}" aria-label="Remove">${ic("trash", "sm")}</button></span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
+  const manual = R.manual ? `<div class="stack gap-10"><div class="search">${ic("search", "sm")}<input class="input" id="inb-add-q" type="search" placeholder="Add a product from the challan" value="${esc(R.addQ || "")}" data-in="inbAddQ" autocomplete="off"></div><div id="inb-add-res">${inbAddRes()}</div></div>` : "";
+  return head + manual + needHtml + rateHtml + allHtml + `<div id="inb-err"></div>`;
+}
+function inbNeedRow(l, i) {
+  if (l.sap && l.conf !== "guess" && l.conf !== "newpack" && !inbUpc(l.sap)) return `<div class="row" style="display:block"><div class="row-title">${esc(inbName(l.sap) || l.raw)}</div><div class="row-sub">${nf(l.ea)} boxes · its crate size is not set yet, so its crates cannot be worked out.</div><div class="hstack gap-8 wrap" style="margin-top:8px;align-items:center"><span class="row-sub">Boxes in a crate</span><input class="input sm num-in" style="width:84px" type="number" min="1" step="1" id="inb-upc-${i}" aria-label="Boxes in a crate"><button class="btn btn-sm btn-primary" data-act="inbUpcSave" data-i="${i}">${ic("check", "sm")} Save</button></div></div>`;
+  const q = (S.inb.q || {})[i] || "", sug = l.sap ? (stockBySap[l.sap] || catBySap[l.sap] || qcBySap[l.sap]) : null, like = l.like ? (stockBySap[l.like] || catBySap[l.like]) : null;
+  const res = q.length >= 2 ? (typeof searchProducts === "function" ? searchProducts(q, 6) : []).map((x) => `<button class="res" data-act="inbPick" data-i="${i}" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">SAP ${esc(x.c.sap)}${x.st ? "" : " · not stocked yet"}</div></span>${ic("plus", "sm dim")}</button>`).join("") : "";
+  return `<div class="row" style="display:block"><div class="row-title">${esc(l.raw)}</div><div class="row-sub">${nf(l.ea)} boxes${l.ppb ? ` · ${nf(l.ppb)} pieces a box` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${SEE_MONEY && l.rate ? " · " + rs2(l.rate) + " a box" : ""}</div>
+    ${l.conf === "guess" && sug ? `<div class="hstack gap-8 wrap" style="margin-top:8px"><span class="row-sub">Is it <b>${esc(sug.name)}</b>?</span><button class="btn btn-sm btn-primary" data-act="inbPick" data-i="${i}" data-sap="${esc(sug.sap)}">${ic("check", "sm")} Yes, that one</button></div>` : ""}
+    ${l.conf === "newpack" && like ? `<div class="banner warn" style="margin-top:8px">${ic("info", "sm")}<span>Looks like a <b>new pack</b> of ${esc(shortName(like.name))}${inbPackTxt(l, like)}.</span></div><div class="hstack gap-8 wrap" style="margin-top:8px"><button class="btn btn-sm btn-primary" data-act="inbNewProd" data-i="${i}">${ic("plus", "sm")} Create the new product, linked to it</button><button class="btn btn-sm btn-secondary" data-act="inbPick" data-i="${i}" data-sap="${esc(like.sap)}">It is the same product</button></div>` : ""}
+    <div class="search" style="margin-top:8px">${ic("search", "sm")}<input class="input sm" type="search" placeholder="${l.conf === "none" ? "Not recognised: find the product" : "Or find another product"}" value="${esc(q)}" data-in="inbQ" data-i="${i}" autocomplete="off"></div><div id="inb-res-${i}">${res ? `<div class="results">${res}</div>` : ""}</div>
+    ${l.conf === "none" ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600;margin-top:6px" data-act="inbNewProd" data-i="${i}">Not in the list? Create it as a new product</button>` : ""}</div>`;
+}
+/* how the packs differ: "20 × 50 ml here, 20 × 60 ml on yours", or the pieces a box */
+function inbPackTxt(l, like) {
+  const a = invPackOf(l.raw), b = invPackOf(like.name), ml = (v) => (v >= 1000 ? nf(v / 1000, 2).replace(/\.?0+$/, "") + " L" : nf(v) + " ml");
+  if (a && b && (a.n !== b.n || Math.abs(a.ml - b.ml) > 1e-6)) return ` (${a.n} × ${ml(a.ml)} here, ${b.n} × ${ml(b.ml)} on yours)`;
+  return l.ppb && like.ppe && l.ppb !== like.ppe ? ` (${nf(l.ppb)} pieces a box here, ${nf(like.ppe)} on yours)` : "";
+}
+const inbFoot = () => `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="inbSave">${ic("truck", "sm")} Save: on the way</button>`;
+const inbRefresh = () => { part("sheet-body", inbReviewHtml()); part("sheet-foot", inbFoot()); };
+IN.inbF = (el) => { S.inb[el.dataset.f] = el.value; };
+ACT.inbPool = (el) => { S.inb.pool = el.dataset.v; S.inb.kind = /QC/.test(el.dataset.v) ? "challan" : "invoice"; inbRefresh(); };
+ACT.inbShowAll = () => { S.inb.showAll = !S.inb.showAll; inbRefresh(); };
+IN.inbQ = (el) => { const i = +el.dataset.i; S.inb.q[i] = el.value; const l = S.inb.lines[i]; const res = el.value.length >= 2 ? searchProducts(el.value, 6) : []; part("inb-res-" + i, res.length ? `<div class="results">${res.map((x) => `<button class="res" data-act="inbPick" data-i="${i}" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">SAP ${esc(x.c.sap)}${x.st ? "" : " · not stocked yet"}</div></span>${ic("plus", "sm dim")}</button>`).join("")}</div>` : ""); void l; };
+ACT.inbPick = (el) => { const i = +el.dataset.i, l = S.inb.lines[i]; if (!l) return; l.sap = el.dataset.sap; l.conf = "chosen"; invLearn(l.raw, l.sap); S.inb.q[i] = ""; inbRefresh(); };
+ACT.inbUpcSave = (el) => {
+  const i = +el.dataset.i, l = S.inb.lines[i], n = Math.round(+(($("#inb-upc-" + i) || {}).value || 0)); if (!l || !(n > 0)) { toast("Enter the boxes in a crate", "info"); return; }
+  const c = catBySap[l.sap], st = stockBySap[l.sap], q = qcBySap[l.sap], r = replBySap[l.sap];
+  if (c) c.upc = n; if (st) { st.upc = n; st.crates = (st.ea || 0) / n; } if (q && !q.upc) q.upc = n; if (r) r.upc = n;
+  logActivity("Product edited", l.sap, `${inbName(l.sap)} · ${n} boxes in a crate (from ${S.inb.no || "an invoice"})`); inbRefresh();
+};
+ACT.inbRate = (el) => { const l = S.inb.lines[+el.dataset.i]; if (l) l.keepRate = el.dataset.v === "keep"; inbRefresh(); };
+ACT.inbRateAll = () => { S.inb.lines.forEach((l) => { if (inbRateOff(l) != null && l.keepRate == null) l.keepRate = false; }); inbRefresh(); };
+/* a new product from an invoice line (a new pack, or not in the list), linked to the old pack when there is one */
+ACT.inbNewProd = (el) => {
+  if (!CAN_EDIT) return; const i = +el.dataset.i, l = S.inb.lines[i], like = l.like ? stockBySap[l.like] || catBySap[l.like] : null, pr = like && D.prices[like.sap] ? D.prices[like.sap] : [];
+  let sap = 99000001; while (catBySap[String(sap)] || stockBySap[String(sap)]) sap++;
+  const dist = pr[1] != null && like && like.mrp && l.mrp ? Math.round(pr[1] * (l.mrp / like.mrp) * 100) / 100 : "";
+  S.inbNP = { i, back: true };
+  openSheet("New product from the invoice", `<div id="form-err"></div><div class="banner info">${ic("info", "sm")}<span>From the invoice line <b>${esc(l.raw)}</b>.${like ? ` It will be linked to <b>${esc(shortName(like.name))}</b> as its new pack: the old one sells out first, is not ordered again, and its sales count in this one's forecast.` : ""}</span></div>
+    <div class="card card-pad"><div class="form-grid">
+      ${fld("np-name", "Name", l.raw, { full: true })}
+      ${fld("np-sap", "SAP code", String(sap), { hint: "A temporary code. Put Hangyo's SAP code here when you have it." })}
+      ${fld("np-cat", "Category", like ? like.cat : "", {})}
+      ${fld("np-ppe", "Pieces in a box", l.ppb || (invPackOf(l.raw) || {}).n || "", { type: "number", step: "1" })}
+      ${fld("np-upc", "Boxes in a crate", like ? like.upc : "", { type: "number", step: "1", hint: like ? "Filled from the old pack. Check it with Tropicana." : "Ask Tropicana if you are not sure." })}
+      ${SEE_MONEY ? `${fld("np-mrp", "MRP a box (₹)", l.mrp || "", { type: "number" })}${fld("np-ss", "SS rate a box (₹)", l.rate || "", { type: "number", hint: "Hangyo's rate on this invoice." })}${fld("np-dist", "Distributor rate a box (₹)", dist, { type: "number", hint: like ? "Worked out from the old pack's rate by MRP. Check it." : "" })}` : ""}
+      ${like ? `<div class="field full"><label class="row" style="padding:10px 12px;border-radius:12px;background:var(--fill);cursor:pointer"><input type="checkbox" id="np-link" checked style="width:18px;height:18px;margin-right:10px"><span class="grow"><div class="row-title">Link it to ${esc(shortName(like.name))}</div><div class="row-sub">The old pack becomes the old one; it retires once sold out</div></span></label></div>` : ""}
+    </div></div>`, `<button class="btn btn-secondary" data-act="inbNPBack">Back</button><button class="btn btn-primary" data-act="inbNPSave" data-like="${esc(like ? like.sap : "")}">${ic("check", "sm")} Create product</button>`);
+};
+ACT.inbNPBack = () => { openSheet(inbTitle(), inbReviewHtml(), inbFoot()); };
+ACT.inbNPSave = (el) => {
+  if (!CAN_EDIT) return; const NP = S.inbNP, l = S.inb.lines[NP.i], name = val("np-name").replace(/\s+/g, " "), sap = val("np-sap").replace(/\s/g, ""), ppe = Math.round(+val("np-ppe")), upc = Math.round(+val("np-upc"));
+  if (!name) return formErr("Enter the product name."); if (!/^\d{5,10}$/.test(sap)) return formErr("The SAP code should be 5 to 10 digits."); if (catBySap[sap] || stockBySap[sap]) return formErr("That SAP code is already used.");
+  if (!(ppe > 0)) return formErr("Enter the pieces in a box."); if (!(upc > 0)) return formErr("Enter the boxes in a crate.");
+  const mrp = SEE_MONEY ? numOrNull(val("np-mrp")) : l.mrp, ss = SEE_MONEY ? numOrNull(val("np-ss")) : l.rate, dist = SEE_MONEY ? numOrNull(val("np-dist")) : null, like = el.dataset.like ? stockBySap[el.dataset.like] || catBySap[el.dataset.like] : null;
+  const c = { sap, name, cat: val("np-cat") || (like ? like.cat : null), mrp, ppe, upc, stocked: 1, times: 0 }; D.catalog.push(c); catBySap[sap] = c; if (typeof catByName !== "undefined") catByName[key(name)] = c;
+  D.prices[sap] = [ss, dist, null, mrp, mrp != null && ppe ? Math.round((mrp / ppe) * 100) / 100 : null];
+  if (!/QC/.test(S.inb.pool)) { const st = { trop: null, name, sap, cat: c.cat, hsn: "21050000", upc, ppe, ea: 0, crates: 0, pcs: 0, mrp, cost: ss, price: dist, margin: dist != null && ss != null ? Math.round((dist - ss) * 100) / 100 : null, inSK: "Yes", updated: iso(NOW()), move: `Added from ${inbDocName(S.inb)}`, notes: null, tier: like ? like.tier || null : null }; D.stock.push(st); stockBySap[sap] = st; }
+  else { const q = { sap, trop: null, name, upc, ppe, cat: c.cat, mrp, crates: 0, ea: 0, ppc: upc * ppe, updated: iso(NOW()), move: `Added from ${inbDocName(S.inb)}`, notes: null }; D.qcStock.push(q); qcBySap[sap] = q; }
+  if (typeof syncReplRows === "function") syncReplRows();
+  const linked = like && $("#np-link") && $("#np-link").checked && replBySap[like.sap] && typeof setSame === "function" ? setSame(replBySap[like.sap], sap) : false;
+  l.sap = sap; l.conf = "chosen"; invLearn(l.raw, sap);
+  logActivity("Product added", sap, `${name} · from ${inbDocName(S.inb)}${linked ? ` · new pack of ${shortName(like.name)}` : ""}`);
+  openSheet(inbTitle(), inbReviewHtml(), inbFoot()); toast(linked ? `Created and linked to ${shortName(like.name)}` : "Product created");
+};
+const inbTitle = () => (S.inb.manual ? "Type in a delivery challan" : S.inb.kind === "challan" ? "Delivery challan" : "Hangyo invoice");
+/* manual challan lines */
+function inbAddRes() {
+  const q = S.inb.addQ || ""; if (q.length < 2) return "";
+  return `<div class="results">${searchProducts(q, 8).map((x) => `<button class="res" data-act="inbAdd" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">${qcBySap[x.c.sap] ? "In quick commerce stock" : x.st ? "SahiReach stock only" : "Not stocked yet"}</div></span>${ic("plus", "sm dim")}</button>`).join("")}</div>`;
+}
+IN.inbAddQ = (el) => { S.inb.addQ = el.value; part("inb-add-res", inbAddRes()); };
+ACT.inbAdd = (el) => {
+  const sap = el.dataset.sap, c = catBySap[sap] || stockBySap[sap] || qcBySap[sap]; if (!c) return;
+  openSheet("How many boxes?", `<div class="card card-pad"><div class="row-title">${esc(c.name)}</div><div class="form-grid" style="margin-top:12px">${fld("inb-ea", "Boxes (qty on the challan)", "", { type: "number", step: "1" })}${fld("inb-batch", "Batch (if shown)", "", {})}</div></div>`, `<button class="btn btn-secondary" data-act="inbNPBack">Back</button><button class="btn btn-primary" data-act="inbAddDo" data-sap="${esc(sap)}">${ic("plus", "sm")} Add</button>`);
+  setTimeout(() => { const i = $("#inb-ea"); if (i) i.focus(); }, 60);
+};
+ACT.inbAddDo = (el) => { const ea = +val("inb-ea"); if (!(ea > 0)) { toast("Enter the boxes", "info"); return; } const sap = el.dataset.sap; S.inb.lines.push({ raw: inbName(sap), sap, conf: "chosen", ea, pcs: null, batch: val("inb-batch"), mrp: null, rate: null, value: null }); S.inb.addQ = ""; S.inb.showAll = true; ACT.inbNPBack(); };
+ACT.inbRm = (el) => { S.inb.lines.splice(+el.dataset.i, 1); inbRefresh(); };
+ACT.inbManual = () => { S.inb = { id: null, kind: "challan", pool: "QC Stock", no: "", date: ymd(NOW()), po: "", file: "", lines: [], q: {}, showAll: true, manual: true }; openSheet(inbTitle(), inbReviewHtml(), inbFoot()); };
+/* reading a file: Hangyo's PDF invoice, another PDF, or an Excel challan */
+ACT.inbAdd0 = () => { S.inbUp = null; openSheet("Add a Hangyo invoice or challan", inbUpHtml(), `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`); };
+function inbUpHtml() {
+  return `${dropZone({ input: "inb-file", dataIn: "inbFile", accept: ".pdf,.xlsx,.xls,.csv", title: "Hangyo's tax invoice (PDF), or a challan PDF / Excel", sub: "Every line is read: product, boxes, batch, rate. You check anything unsure before it is saved." })}
+    <div id="inb-up-msg">${inbUpMsg()}</div>
+    <div class="group"><button class="row" data-act="inbManual"><span class="attn-ic tint">${ic("pencil")}</span><span class="grow"><div class="row-title">Type in a delivery challan</div><div class="row-sub">For a challan that came as a picture: pick the products and boxes</div></span>${ic("chevR", "sm chev")}</button></div>`;
+}
+const inbUpMsg = () => (S.inbUp ? `<div class="banner ${S.inbUp.bad ? "bad" : "info"}">${ic(S.inbUp.bad ? "alert" : "clock", "sm")}<span>${esc(S.inbUp.msg)}</span></div>` : "");
+IN.inbFile = async (el) => {
+  const f = el.files && el.files[0]; if (!f) return; S.inbUp = { msg: `Reading ${f.name}…` }; part("inb-up-msg", inbUpMsg());
+  let doc = null;
+  try {
+    if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") { const pages = await pdfPages(await f.arrayBuffer(), 20); doc = invParseHangyo(pages) || invParseTable(pages); }
+    else { await loadScriptOnce(XLSX_SRC, () => !!window.XLSX); const wb = window.XLSX.read(await f.arrayBuffer(), { type: "array" }); for (const n of wb.SheetNames) { doc = invParseSheet(window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "", raw: false })); if (doc) break; } }
+  } catch (e) { doc = null; }
+  if (!doc) { S.inbUp = { bad: true, msg: `No invoice lines could be read from ${f.name}. If it is a picture or a scan, use "Type in a delivery challan".` }; part("sheet-body", inbUpHtml()); return; }
+  invPrepare(doc, f.name); openSheet(inbTitle(), inbReviewHtml(), inbFoot());
+};
+ACT.inbSave = () => {
+  const R = S.inb, err = (m) => part("inb-err", `<div class="banner bad">${ic("alert", "sm")}<span>${esc(m)}</span></div>`);
+  if (!R.lines.length) return err("Add at least one product.");
+  const need = R.lines.filter(inbNeed); if (need.length) return err(`${need.length} product${need.length > 1 ? "s need" : " needs"} checking first (at the top).`);
+  if (SEE_MONEY && R.lines.some((l) => inbRateOff(l) != null && l.keepRate == null)) return err("Choose for each rate difference: save the new rate, or keep yours.");
+  if (!R.no.trim()) return err(`Enter the ${R.kind === "challan" ? "challan" : "invoice"} number.`);
+  /* new rates you chose to save */
+  const saved = []; R.lines.forEach((l) => { if (l.keepRate === false && inbRateOff(l) != null) { const p = (D.prices[l.sap] = D.prices[l.sap] || [null, null, null, null, null]), was = p[0]; p[0] = l.rate; const st = stockBySap[l.sap]; if (st) { st.cost = l.rate; if (st.price != null) st.margin = Math.round((st.price - l.rate) * 100) / 100; } saved.push(`${shortName(inbName(l.sap))} ${rs2(was)} → ${rs2(l.rate)}`); } });
+  if (saved.length) logActivity("SS rates updated from invoice", R.no, saved.join("; "));
+  const doc = { id: "INB-" + stamp(NOW()), kind: R.kind, pool: R.pool, no: R.no.trim(), date: R.date, po: R.po, file: R.file, status: "On the way", created: iso(NOW()), by: ME.name, taxable: R.taxable, gst: R.gst, total: R.total,
+    lines: R.lines.map((l) => ({ raw: l.raw, sap: l.sap, name: inbName(l.sap), ea: +l.ea || 0, pcs: l.pcs, batch: l.batch || "", mrp: l.mrp, rate: l.rate, value: l.value, rateNote: inbRateOff(l) != null && l.keepRate ? "billed " + rs2(l.rate) + ", SS rate " + rs2(ssRate(l.sap)) : "" })) };
+  inbList().unshift(doc);
+  logActivity("Stock on the way", doc.no, `${inbDocName(doc)} · ${doc.lines.length} lines, ${nf(doc.lines.reduce((a, l) => a + l.ea, 0))} boxes · ${inbIsQC(doc) ? "Swiggy / Zepto stock" : "SahiReach stock"}`);
+  closeSheet(); S.stockTab = "inbound"; S.inbPick = {}; S.inbPick[doc.id] = true; render(); toast(`${inbDocName(doc)} saved: on the way`, "truck");
+};
+/* ---------- the Stock → On the way tab ---------- */
+function inbTabHtml() {
+  const L = inbList(), open = L.filter((d) => d.status === "On the way"), dlv = L.filter((d) => d.status === "Delivered"), done = L.filter((d) => d.status === "Received").slice(0, 8), pick = S.inbPick || {}, picked = open.concat(dlv).filter((d) => pick[d.id]);
+  const card = (d) => { const ea = d.lines.reduce((a, l) => a + l.ea, 0), cr = d.lines.reduce((a, l) => a + (inbCr(l) || 0), 0), diffs = (d.diff || []).length;
+    return `<div class="row"${d.status !== "Received" ? ` role="checkbox" aria-checked="${!!pick[d.id]}"` : ""}>${d.status !== "Received" ? `<span class="check" data-act="inbTick" data-id="${esc(d.id)}" aria-checked="${!!pick[d.id]}" style="cursor:pointer">${ic("check")}</span>` : `<span class="attn-ic good">${ic("check")}</span>`}<span class="grow" style="min-width:0;cursor:pointer" data-act="inbView" data-id="${esc(d.id)}"><div class="row-title clip">${esc(inbDocName(d))} <span class="pill ${inbIsQC(d) ? "plain" : "tint"}" style="height:20px;font-size:11px">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</span></div><div class="row-sub clip">${fmtDate(d.date)} · ${d.lines.length} products · ${nf(ea)} boxes · ${nf(cr, 1)} crates${d.coldSent ? " · sent to cold store" : ""}${d.status === "Delivered" ? " · delivered " + fmtDate(d.deliveredOn) : ""}${d.status === "Received" ? " · GRN " + fmtDate(d.grnOn) + (diffs ? ` · <span style="color:var(--warn);font-weight:600">${diffs} difference${diffs > 1 ? "s" : ""}</span>` : "") : ""}</div></span><span class="row-end">${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-sm btn-secondary" data-act="inbDelivered" data-id="${esc(d.id)}">Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}</span></div>`; };
+  return `<div class="banner info">${ic("truck", "sm")}<span>Hangyo's invoices (SahiReach stock) and delivery challans (Swiggy / Zepto stock) from when they are billed to when they are received. Tick documents to send the cold store their Excel: product, batch and crates, one sheet each.</span></div>
+    <div class="hstack gap-8 wrap">${CAN_EDIT ? `<button class="btn btn-primary btn-sm" data-act="inbAdd0">${ic("plus", "sm")} Add invoice or challan</button>` : ""}<button class="btn btn-secondary btn-sm" data-act="inbExcel" ${picked.length ? "" : "disabled"}>${ic("doc", "sm")} Cold store Excel${picked.length ? ` (${picked.length})` : ""}</button>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="inbEmail" ${picked.length ? "" : "disabled"}>${ic("arrowR", "sm")} Email to cold store</button>` : ""}</div>
+    <div><div class="group-label"><span>On the way</span><span>${open.length}</span></div><div class="group">${open.length ? open.map(card).join("") : `<div class="empty">Nothing on the way. Add Hangyo's invoice when it comes.</div>`}</div></div>
+    ${dlv.length ? `<div><div class="group-label"><span>Delivered, GRN to do</span><span>${dlv.length}</span></div><div class="group">${dlv.map(card).join("")}</div></div>` : ""}
+    ${done.length ? `<div><div class="group-label"><span>Received</span><span>latest ${done.length}</span></div><div class="group">${done.map(card).join("")}</div></div>` : ""}`;
+}
+ACT.inbTick = (el) => { S.inbPick = S.inbPick || {}; S.inbPick[el.dataset.id] = !S.inbPick[el.dataset.id]; render(); };
+const inbById = (id) => inbList().find((d) => d.id === id);
+ACT.inbView = (el) => {
+  const d = inbById(el.dataset.id); if (!d) return; const money = SEE_MONEY;
+  openSheet(esc(inbDocName(d)), `<div class="card card-pad"><div class="kv"><div><div class="k">Date</div><div class="v">${fmtDate(d.date)}</div></div><div><div class="k">Stock for</div><div class="v">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</div></div><div><div class="k">Status</div><div class="v">${esc(d.status)}</div></div>${money && d.taxable ? `<div><div class="k">Taxable value</div><div class="v num">${rs2(d.taxable)}</div></div>` : ""}${d.po ? `<div><div class="k">Hangyo PO</div><div class="v">${esc(d.po)}</div></div>` : ""}</div>${d.file ? `<div class="row-sub" style="margin-top:10px">From ${esc(d.file)} · added ${fmtDT(d.created)}${d.by ? " by " + esc(d.by) : ""}</div>` : ""}</div>
+    ${(d.diff || []).length ? `<div class="banner warn">${ic("alert", "sm")}<span><b>Received differently from the ${d.kind === "challan" ? "challan" : "invoice"}:</b> ${d.diff.map((x) => `${esc(shortName(x.name))} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))} box${Math.abs(x.got - x.ea) === 1 ? "" : "es"}`).join(", ")}. Raise it with Hangyo.</span></div>` : ""}
+    <div><div class="group-label"><span>${d.lines.length} products</span><span>${nf(d.lines.reduce((a, l) => a + l.ea, 0))} boxes</span></div><div class="group">${d.lines.map((l) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub clip">${nf(l.ea)} boxes${inbCr(l) != null ? " · " + nf(inbCr(l), 2) + " crates" : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.got != null && l.got !== l.ea ? ` · <b style="color:var(--warn)">received ${nf(l.got)}</b>` : ""}${l.rateNote && money ? ` · <span style="color:var(--warn)">${esc(l.rateNote)}</span>` : ""}</div></span>${money && l.value ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`,
+    `${d.status !== "Received" && CAN_EDIT ? `<button class="btn btn-secondary" data-act="inbCancel" data-id="${esc(d.id)}">${ic("trash", "sm")} Remove</button>` : ""}<button class="btn btn-secondary" data-act="inbExcel" data-id="${esc(d.id)}">${ic("doc", "sm")} Cold store Excel</button>${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbDelivered" data-id="${esc(d.id)}">${ic("truck", "sm")} Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}`);
+};
+ACT.inbCancel = (el) => { const d = inbById(el.dataset.id); if (!d || !CAN_EDIT || d.status === "Received") return; if (el.dataset.sure !== "1") { part("sheet-foot", `<div class="confirm" style="width:100%"><span class="grow"><b>Remove ${esc(inbDocName(d))}?</b> No stock was added from it yet.</span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="inbView" data-id="${esc(d.id)}">No</button><button class="btn btn-sm btn-danger" data-act="inbCancel" data-id="${esc(d.id)}" data-sure="1">Remove</button></span></div>`); return; } d.status = "Cancelled"; logActivity("On the way removed", d.no, inbDocName(d)); closeSheet(); render(); toast("Removed"); };
+/* delivered → the GRN, filled in from the document */
+ACT.inbDelivered = (el) => { const d = inbById(el.dataset.id); if (!d || !CAN_EDIT) return; d.status = "Delivered"; d.deliveredOn = ymd(NOW()); logActivity("Stock delivered", d.no, inbDocName(d)); render(); ACT.inbGrn({ dataset: { id: d.id } }); };
+ACT.inbGrn = (el) => {
+  const d = inbById(el.dataset.id); if (!d || !CAN_EDIT) return;
+  S.grnI = { id: d.id, got: d.lines.map((l) => l.ea), date: d.deliveredOn || ymd(NOW()) };
+  openSheet(`GRN · ${esc(inbDocName(d))}`, inbGrnBody(d), `<button class="btn btn-secondary" data-act="closeSheet">Later</button><button class="btn btn-primary" data-act="inbGrnSave" data-id="${esc(d.id)}">${ic("check", "sm")} Save GRN: add to stock</button>`);
+};
+function inbGrnBody(d) {
+  const G = S.grnI, diff = d.lines.filter((l, i) => Math.abs(G.got[i] - l.ea) > 1e-9).length;
+  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="grn-i-date">Received on</label><input class="input" id="grn-i-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(G.date)}" data-in="grnIDate"></div></div><div class="row-sub" style="margin-top:8px">Filled in from the ${d.kind === "challan" ? "challan" : "invoice"}. Change any line that came short or extra.</div></div>
+    <div id="grn-i-sum">${diff ? `<div class="banner warn">${ic("alert", "sm")}<span>${diff} line${diff > 1 ? "s" : ""} different from the ${d.kind === "challan" ? "challan" : "invoice"}.</span></div>` : `<div class="row-sub" style="color:var(--good);font-weight:600">${ic("check", "sm")} Everything as billed.</div>`}</div>
+    <div class="group">${d.lines.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub" id="grn-i-l-${i}">${inbGrnSub(l, G.got[i])}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${G.got[i]}" data-in="grnIGot" data-i="${i}" aria-label="Boxes received"><span class="muted" style="font-size:13px">boxes</span></span></div>`).join("")}</div>`;
+}
+function inbGrnSub(l, got) { const u = inbUpc(l.sap), d = got - l.ea; return `${nf(l.ea)} billed${u ? ` · ${nf(got / u, 2)} crates` : ""}${l.batch ? " · " + esc(l.batch) : ""}${Math.abs(d) > 1e-9 ? ` · <b style="color:${d < 0 ? "var(--bad)" : "var(--warn)"}">${d < 0 ? nf(-d) + " short" : nf(d) + " extra"}</b>` : ""}`; }
+IN.grnIDate = (el) => { S.grnI.date = el.value; };
+IN.grnIGot = (el) => { const i = +el.dataset.i, d = inbById(S.grnI.id); S.grnI.got[i] = Math.max(0, +el.value || 0); part("grn-i-l-" + i, inbGrnSub(d.lines[i], S.grnI.got[i])); const n = d.lines.filter((l, k) => Math.abs(S.grnI.got[k] - l.ea) > 1e-9).length; part("grn-i-sum", n ? `<div class="banner warn">${ic("alert", "sm")}<span>${n} line${n > 1 ? "s" : ""} different from the ${d.kind === "challan" ? "challan" : "invoice"}.</span></div>` : `<div class="row-sub" style="color:var(--good);font-weight:600">${ic("check", "sm")} Everything as billed.</div>`); };
+ACT.inbGrnSave = (el) => {
+  const d = inbById(el.dataset.id), G = S.grnI; if (!d || !CAN_EDIT || !G) return; const qc = inbIsQC(d);
+  if (!G.date || G.date > ymd(NOW())) { toast("Choose the date it was received", "info"); return; }
+  /* products the stock list does not have yet are added (a challan product becomes a quick commerce product) */
+  d.lines.forEach((l) => {
+    const c = catBySap[l.sap] || stockBySap[l.sap] || qcBySap[l.sap] || {};
+    if (!qc && !stockBySap[l.sap] && c.upc) { const st = { trop: null, name: c.name, sap: l.sap, cat: c.cat || null, hsn: "21050000", upc: c.upc, ppe: c.ppe || 1, ea: 0, crates: 0, pcs: 0, mrp: c.mrp || null, cost: ssRate(l.sap), price: price(l.sap), margin: null, inSK: "Yes", updated: iso(NOW()), move: "Added by " + d.no, notes: null, tier: null }; D.stock.push(st); stockBySap[l.sap] = st; }
+    if (qc && !qcBySap[l.sap] && (c.upc || 0) * (c.ppe || 0) > 0) { const q = { sap: l.sap, trop: (stockBySap[l.sap] || {}).trop || null, name: c.name, upc: c.upc, ppe: c.ppe, cat: c.cat || null, mrp: c.mrp || null, crates: 0, ea: 0, ppc: c.upc * c.ppe, updated: iso(NOW()), move: "Added by " + d.no, notes: null }; D.qcStock.push(q); qcBySap[l.sap] = q; }
+  });
+  const lines = d.lines.map((l, i) => ({ l, got: +G.got[i] || 0 })).filter((x) => x.got > 0 && inbUpc(x.l.sap)).map(({ l, got }) => ({ sap: l.sap, name: l.name || inbName(l.sap), upc: inbUpc(l.sap), crates: got / inbUpc(l.sap), boxes: got, fileRate: l.rate != null ? l.rate : null, batch: l.batch || "" }));
+  const skipped = d.lines.filter((l, i) => (+G.got[i] || 0) > 0 && !inbUpc(l.sap)).map((l) => shortName(l.name || l.raw));
+  if (skipped.length) { toast(`Set the boxes in a crate for ${skipped.join(", ")} first (Setup → Products)`, "alert"); return; }
+  const before = D.purchases.length;
+  S.recv = { inv: d.no, pool: qc ? "QC Stock" : "Own Stock", q: "", lines, unmatched: [], file: d.file || null, date: d.date };
+  if (lines.length) ACT.recvSave({ dataset: { sure: "1" } });
+  const pur = D.purchases.slice(before)[0];
+  d.lines.forEach((l, i) => { l.got = +G.got[i] || 0; });
+  d.diff = d.lines.filter((l) => Math.abs(l.got - l.ea) > 1e-9).map((l) => ({ sap: l.sap, name: l.name || l.raw, ea: l.ea, got: l.got }));
+  Object.assign(d, { status: "Received", grnOn: G.date, purId: pur ? pur.id : null, grnBy: ME.name });
+  logActivity("GRN saved", d.no, `${inbDocName(d)} · ${nf(d.lines.reduce((a, l) => a + l.got, 0))} boxes received${d.diff.length ? ` · ${d.diff.map((x) => `${shortName(x.name)} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))}`).join(", ")}` : " · as billed"}`);
+  S.grnI = null; S.stockTab = "inbound"; render();
+  toast(d.diff.length ? `Stock added · ${d.diff.length} difference${d.diff.length > 1 ? "s" : ""} noted to raise with Hangyo` : "Stock added, everything as billed", d.diff.length ? "alert" : "check");
+};
+/* ---------- the cold-store Excel (one sheet per document) and its email ---------- */
+function inbAoa(d) {
+  const rows = [[`${CO.name || "SahiReach LLP"} · stock coming in`], [`${inbDocName(d)} dated ${dmyOf(d.date)} · ${inbIsQC(d) ? "QUICK COMMERCE stock (Swiggy / Zepto)" : "SahiReach stock"}`], [], ["Tropicana code", "Product", "SAP code", "Batch number", "Boxes", "Boxes per crate", "Crates"]];
+  let tb = 0, tc = 0;
+  d.lines.forEach((l) => { const u = inbUpc(l.sap), cr = u ? Math.round(((+l.ea || 0) / u) * 100) / 100 : null; tb += +l.ea || 0; tc += cr || 0; rows.push([(stockBySap[l.sap] || qcBySap[l.sap] || {}).trop || "", l.name || l.raw, l.sap || "", l.batch || "", +l.ea || 0, u || "", cr]); });
+  rows.push(["", "TOTAL", "", "", tb, "", Math.round(tc * 100) / 100]);
+  return rows;
+}
+const inbSheetName = (d, used) => { let n = String(d.no || d.id).replace(/[\\/?*[\]:]/g, "-").slice(0, 28) || "Sheet"; let k = 2, m = n; while (used.has(m)) m = n.slice(0, 26) + "-" + k++; used.add(m); return m; };
+function inbBook(docs) { const X = window.XLSX, wb = X.utils.book_new(), used = new Set(); docs.forEach((d) => { const ws = X.utils.aoa_to_sheet(inbAoa(d)); ws["!cols"] = [14, 46, 12, 30, 9, 9, 9].map((w) => ({ wch: w })); X.utils.book_append_sheet(wb, ws, inbSheetName(d, used)); }); return wb; }
+const inbDocs = (el) => (el && el.dataset && el.dataset.id ? [inbById(el.dataset.id)].filter(Boolean) : inbList().filter((d) => (S.inbPick || {})[d.id] && d.status !== "Cancelled"));
+const inbFileName = (docs) => `SahiReach stock coming in ${docs.map((d) => d.no).join(" + ").slice(0, 60)} ${dmyOf(ymd(NOW()))}.xlsx`.replace(/[\\/:*?"<>|]+/g, " ");
+ACT.inbExcel = async (el) => {
+  const docs = inbDocs(el); if (!docs.length) { toast("Tick a document first", "info"); return; }
+  try { await loadScriptOnce(XLSX_SRC, () => !!window.XLSX); } catch (e) { toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
+  window.XLSX.writeFile(inbBook(docs), inbFileName(docs), { compression: true }); logActivity("Cold store Excel downloaded", docs.map((d) => d.no).join(", "), `${docs.length} document${docs.length > 1 ? "s" : ""}`); toast("Cold store Excel downloaded", "doc");
+};
+ACT.inbEmail = async (el) => {
+  const docs = inbDocs(el); if (!docs.length) { toast("Tick a document first", "info"); return; }
+  try { await loadScriptOnce(XLSX_SRC, () => !!window.XLSX); } catch (e) { toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
+  const b64 = window.XLSX.write(inbBook(docs), { type: "base64", bookType: "xlsx", compression: true }), cr = (d) => d.lines.reduce((a, l) => a + (inbCr(l) || 0), 0), tot = docs.reduce((a, d) => a + cr(d), 0), many = docs.length > 1;
+  const html = emailShell({ preheader: `${docs.length} document${many ? "s" : ""} · ${nf(tot, 1)} crates`, heading: "Stock coming in from Hangyo", paras: ["Hi Tropicana team,", `The following stock is on its way to you from Hangyo${many ? `, on ${docs.length} documents. The Excel attached has <b>one sheet for each</b>` : ". The Excel is attached"}, with the product, batch number and crates.`],
+    blocks: docs.map((d) => factsE([["Document", escE(inbDocName(d))], ["Dated", escE(dmyOf(d.date))], ["Stock", inbIsQC(d) ? "<b>Quick commerce (Swiggy / Zepto)</b>" : "SahiReach stock"], ["Crates", nf(cr(d), 2)]]) + tableE(["Product", "Batch", "Crates"], d.lines.map((l) => [escE(shortName(l.name || l.raw)), escE(l.batch || "–"), inbCr(l) != null ? nf(inbCr(l), 2) : "–"]))), signoff: "Thank you," });
+  const text = ["Hi Tropicana team,", "", `Stock on its way from Hangyo (Excel attached${many ? ", one sheet per document" : ""}):`, ...docs.map((d) => `\n${inbDocName(d)} dated ${dmyOf(d.date)} · ${inbIsQC(d) ? "QUICK COMMERCE stock" : "SahiReach stock"} · ${nf(cr(d), 2)} crates\n` + d.lines.map((l) => `  ${inbCr(l) != null ? nf(inbCr(l), 2) : "?"} crates · ${shortName(l.name || l.raw)}${l.batch ? " · batch " + l.batch : ""}`).join("\n")), "", "Thank you,", CO.name || "SahiReach LLP"].join("\n");
+  const m = { kind: "inward_list", ref: docs.map((d) => d.no).join(",").slice(0, 120), to: emails(D.qcPick.tropEmail), cc: [], subject: `SahiReach stock coming in · ${docs.map(inbDocName).join(" + ")} · ${nf(tot, 1)} crates`.slice(0, 180), html, text, attachments: b64 ? [{ filename: inbFileName(docs), content: b64 }] : [], who: "Tropicana" };
+  m.onSent = () => { docs.forEach((d) => { d.coldSent = iso(NOW()); }); logActivity("Cold store Excel emailed", docs.map((d) => d.no).join(", "), `${docs.length} document${many ? "s" : ""}`); render(); };
+  mailSheet([m], "Email the cold store");
+};
+
 /* ===== TOD & NOTES ===== */
 function todState() {
   const by = {}; let total = 0;
@@ -5265,7 +5580,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
