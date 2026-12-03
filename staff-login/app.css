@@ -556,8 +556,10 @@ table.t th.sticky-col { background: var(--surface-2); z-index: 2; }
 .nudge-head { display: flex; gap: 12px; align-items: flex-start; }
 .nudge-title { font-size: 17px; font-weight: 700; color: var(--bad); }
 .nudge-sub { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+.nudge-sec-title { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 10px; }
 .nudge-rows { display: flex; flex-direction: column; margin-top: 12px; }
 .nudge-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--hairline); }
+.nudge-row > .grow { flex: 1 1 240px; }
 .nudge-in { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); font-weight: 600; }
 .nudge-in .input { width: 140px; }
 .nudge-strip { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--bad-soft); color: var(--bad); border-radius: var(--r-md); padding: 10px 14px; font-size: 14px; }

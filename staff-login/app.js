@@ -3196,7 +3196,8 @@ ACT.purchaseSheet = (el) => {
     <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${money ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${money ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div>${qcp ? `<div class="row-sub" style="margin-top:8px">This stock belongs to Hangyo and is only kept with you, so it is not a purchase and is not in your books.</div>` : ""}</div>`, peFoot(g.id));
 };
 /* the price per box used for a received line: the invoice's own rate when the file had one, else your SS rate */
-const recvRate = (l) => (l.fileRate != null ? l.fileRate : ssRate(l.sap) != null ? ssRate(l.sap) : (stockBySap[l.sap] || {}).cost != null ? stockBySap[l.sap].cost : null);
+/* the rate a receipt is saved at: the invoice's, else the SS rate, else the stock sheet cost, else Hangyo's last bill (never ₹0 when one is known) */
+const recvRate = (l) => { if (l.fileRate != null) return l.fileRate; if (ssRate(l.sap) != null) return ssRate(l.sap); const c = (stockBySap[l.sap] || {}).cost; if (c != null) return c; const b = typeof lastBuy === "function" ? lastBuy(l.sap) : null; return b ? b.rate : null; };
 const recvBoxes = (l) => (l.boxes != null ? l.boxes : Math.round(l.crates * (l.upc || 0) * 100) / 100);
 function recvTotals() {
   const L = S.recv.lines.filter((l) => l.crates > 0);
@@ -5225,7 +5226,7 @@ ACT.inbManual = () => { S.inb = { id: null, kind: "challan", pool: "QC Stock", n
 /* reading a file: Hangyo's PDF invoice, another PDF, or an Excel challan */
 ACT.inbAdd0 = () => { S.inbUp = null; openSheet("Add a Hangyo invoice or challan", inbUpHtml(), `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`); };
 function inbUpHtml() {
-  return `${dropZone({ input: "inb-file", dataIn: "inbFile", accept: ".pdf,.xlsx,.xls,.csv", title: "Hangyo's tax invoice (PDF), or a challan PDF / Excel", sub: "Every line is read: product, boxes, batch, rate. You check anything unsure before it is saved." })}
+  return `${dropZone({ input: "inb-file", dataIn: "inbFile", accept: ".pdf,.xlsx,.xls,.csv", title: "Upload Hangyo's invoice PDF", sub: "The PDF exactly as Hangyo sent it. Every line is read: product, boxes, batch, rate. A challan in PDF works too." })}
     <div id="inb-up-msg">${inbUpMsg()}</div>
     <div class="group"><button class="row" data-act="inbManual"><span class="attn-ic tint">${ic("pencil")}</span><span class="grow"><div class="row-title">Type in a delivery challan</div><div class="row-sub">For a challan that came as a picture: pick the products and boxes</div></span>${ic("chevR", "sm chev")}</button></div>`;
 }
@@ -6268,48 +6269,93 @@ ACT.logiExcel = async (el) => {
 
 /* ===== NUDGES: missing prices, and pending orders that can now get what was out of stock ===== */
 
-/* ---------- 1. products with no SS rate (cost price): profit cannot be worked out ---------- */
+/* ---------- 1. prices to fix: no SS rate, no distributor rate, purchases saved at ₹0, SS rate off Hangyo's bill ---------- */
+const isOwnBuy = (p) => p.supplier === "Hangyo" && !/QC/i.test(p.pool || "") && p.sap && (p.ea || 0) > 0;
+/* the latest Hangyo own-stock bill for a product (rate above zero) */
+function lastBuy(sap) {
+  let b = null; D.purchases.forEach((p) => { if (!isOwnBuy(p) || p.sap !== sap || !(p.rate > 0)) return; const d = String(p.invDate || p.time || "").slice(0, 10); if (!b || d >= b.date) b = { rate: p.rate, date: d, inv: p.inv || "" }; }); return b;
+}
+/* a distributor rate is needed for anything sold to distributors (quick commerce only stock has none) */
+const needSale = (sap) => price(sap) == null && !(qcBySap[sap] && !stockBySap[sap]);
 let MP_CACHE = { t: 0, v: [] };
 function missingPrices(fresh) {
   if (!SEE_MONEY) return []; /* staff are not sent cost prices, so there is nothing for them to fix */
   if (!fresh && Date.now() - MP_CACHE.t < 2500) return MP_CACHE.v;
   const since = addDays(ymd(NOW()), -120), out = {};
-  const add = (sap, name, v) => { if (!sap || unitCost(sap) != null) return; const x = (out[sap] = out[sap] || { sap, name: (catBySap[sap] || stockBySap[sap] || {}).name || name || sap, sold: 0, last: null }); x.sold += v || 0; };
-  salesFacts().forEach((f) => { if (f.ch === "gt" && f.noCost && f.value > 0 && f.date >= since) add(f.sap, f.product, f.value); });
+  const add = (sap, name, v) => { if (!sap || (ssRate(sap) != null && !needSale(sap))) return; const x = (out[sap] = out[sap] || { sap, name: (catBySap[sap] || stockBySap[sap] || qcBySap[sap] || {}).name || name || sap, sold: 0, last: null }); x.sold += v || 0; };
+  salesFacts().forEach((f) => { if (f.ch === "gt" && f.kind !== "todx" && f.sap && f.value > 0 && f.date >= since && ssRate(f.sap) == null) add(f.sap, f.product, f.value); });
   D.stock.forEach((s) => { if (s.ea > 0) add(s.sap, s.name, 0); });
+  D.qcStock.forEach((q) => { if ((q.crates || 0) > 0 && ssRate(q.sap) == null) add(q.sap, q.name, 0); });
   pendingOrders().forEach((o) => (linesByOrder[o.id] || []).forEach((l) => add(l.sap, l.product, 0)));
   Object.values(out).forEach((x) => {
     const ls = D.orders.filter((o) => o.status !== "Cancelled").sort((a, b) => (a.time < b.time ? 1 : -1)).map((o) => (linesByOrder[o.id] || []).find((l) => l.sap === x.sap)).find(Boolean);
     const vb = (D.salesBefore || []).filter((s) => s.sap === x.sap && s.ea > 0 && s.value > 0).slice(-1)[0];
     x.last = price(x.sap) != null ? price(x.sap) : ls && ls.billed ? ls.billed : vb ? Math.round((vb.value / vb.ea) * 100) / 100 : null;
+    x.buy = lastBuy(x.sap); x.noSS = ssRate(x.sap) == null; x.noSale = needSale(x.sap); x.qcOnly = !!qcBySap[x.sap] && !stockBySap[x.sap];
     const st = stockBySap[x.sap]; x.crates = st && st.upc ? st.ea / st.upc : null;
   });
   MP_CACHE = { t: Date.now(), v: Object.values(out).sort((a, b) => b.sold - a.sold || a.name.localeCompare(b.name)) };
   return MP_CACHE.v;
 }
+/* Hangyo own-stock purchases saved without a rate: the Purchases report is short by their value */
+function zeroBuys() {
+  if (!SEE_MONEY) return [];
+  return D.purchases.map((p, i) => ({ p, i })).filter(({ p }) => isOwnBuy(p) && !(p.rate > 0)).map(({ p, i }) => {
+    const b = lastBuy(p.sap), sug = ssRate(p.sap) != null ? ssRate(p.sap) : b ? b.rate : null;
+    return { i, p, sug, name: (catBySap[p.sap] || stockBySap[p.sap] || {}).name || p.product, date: String(p.invDate || p.time || "").slice(0, 10) };
+  }).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+/* the SS rate differs from what Hangyo billed last (in the last 4 months): profit is worked out at the SS rate */
+function rateGaps() {
+  if (!SEE_MONEY) return [];
+  const since = addDays(ymd(NOW()), -120), ok = D.rateOk || {}, seen = new Set(), out = [];
+  D.purchases.forEach((p) => { if (isOwnBuy(p) && p.rate > 0) seen.add(p.sap); });
+  seen.forEach((sap) => {
+    const ss = ssRate(sap), b = lastBuy(sap); if (ss == null || !b || b.date < since) return;
+    if (Math.abs(ss - b.rate) <= Math.max(0.05, b.rate * 0.005)) return; /* rounding only */
+    if (ok[sap] != null && Math.abs(ok[sap] - b.rate) < 0.01) return; /* you kept your rate for this bill */
+    out.push({ sap, ss, b, name: (catBySap[sap] || stockBySap[sap] || {}).name || sap });
+  });
+  return out.sort((a, b) => Math.abs(b.b.rate - b.ss) - Math.abs(a.b.rate - a.ss));
+}
+function priceIssues() { const m = missingPrices(), z = zeroBuys(), g = rateGaps(); return { m, z, g, n: m.length + z.length + g.length }; }
 function priceRowsHtml(list) {
-  return list.map((x) => `<div class="nudge-row"><div class="grow" style="min-width:0"><div class="row-title clip">${esc(x.name)}</div><div class="row-sub">SAP ${esc(x.sap)}${x.sold ? ` · ${rs(x.sold)} sold in the last 4 months` : ""}${x.crates ? ` · ${nf(x.crates, 1)} crates in stock` : ""}</div></div>
-    ${CAN_PRICE ? `<label class="nudge-in"><span>SS rate / box</span><input class="input sm num-in" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Required" id="mp-ss-${esc(x.sap)}" aria-label="SS rate per box for ${esc(x.name)}"></label>
-    <label class="nudge-in"><span>Distributor rate / box</span><input class="input sm num-in" type="number" min="0" step="0.01" inputmode="decimal" value="${price(x.sap) != null ? price(x.sap) : x.last != null ? x.last : ""}" placeholder="0.00" id="mp-dist-${esc(x.sap)}" aria-label="Distributor rate per box for ${esc(x.name)}"></label>` : ""}</div>`).join("");
+  return list.map((x) => `<div class="nudge-row"><div class="grow" style="min-width:0"><div class="row-title clip">${esc(x.name)}</div><div class="row-sub">SAP ${esc(x.sap)}${x.qcOnly ? " · quick commerce stock" : ""} · ${[x.noSS ? "no SS rate (purchase)" : "", x.noSale ? "no distributor rate (sale)" : ""].filter(Boolean).join(" and ")}${x.sold ? ` · ${rs(x.sold)} sold in the last 4 months` : ""}${x.crates ? ` · ${nf(x.crates, 1)} crates in stock` : ""}${x.buy ? ` · Hangyo billed ${rs2(x.buy.rate)} on ${fmtDate(x.buy.date)}` : ""}</div></div>
+    ${CAN_PRICE ? `<label class="nudge-in"><span>SS rate / box</span><input class="input sm num-in" type="number" min="0" step="0.01" inputmode="decimal" value="${ssRate(x.sap) != null ? ssRate(x.sap) : x.buy ? x.buy.rate : ""}" placeholder="Required" id="mp-ss-${esc(x.sap)}" aria-label="SS rate per box for ${esc(x.name)}"></label>
+    ${x.qcOnly ? "" : `<label class="nudge-in"><span>Distributor rate / box</span><input class="input sm num-in" type="number" min="0" step="0.01" inputmode="decimal" value="${price(x.sap) != null ? price(x.sap) : x.last != null ? x.last : ""}" placeholder="0.00" id="mp-dist-${esc(x.sap)}" aria-label="Distributor rate per box for ${esc(x.name)}"></label>`}` : ""}</div>`).join("");
+}
+function zeroRowsHtml(list) {
+  return list.map((z) => `<div class="nudge-row"><div class="grow" style="min-width:0"><div class="row-title clip">${esc(z.name)}</div><div class="row-sub">${fmtDate(z.date)} · ${nf(z.p.ea)} boxes · ${z.p.inv ? "invoice " + esc(z.p.inv) : "no invoice number"} · saved at ₹0</div></div>
+    ${CAN_PRICE ? `<label class="nudge-in"><span>Rate / box</span><input class="input sm num-in" type="number" min="0" step="0.01" inputmode="decimal" value="${z.sug != null ? z.sug : ""}" placeholder="Required" id="zb-${z.i}" aria-label="Purchase rate per box for ${esc(z.name)} on ${fmtDate(z.date)}"></label>` : ""}</div>`).join("");
+}
+function gapRowsHtml(list) {
+  return list.map((g) => { const d = g.b.rate - g.ss; return `<div class="nudge-row"><div class="grow" style="min-width:0"><div class="row-title clip">${esc(g.name)}</div><div class="row-sub">Your SS rate ${rs2(g.ss)} · Hangyo billed <b>${rs2(g.b.rate)}</b> on ${fmtDate(g.b.date)}${g.b.inv ? " (" + esc(g.b.inv) + ")" : ""} · <span style="color:var(${d > 0 ? "--bad" : "--good"});font-weight:600">${d > 0 ? "+" : "−"}${rs2(Math.abs(d))} a box</span>${d > 0 ? " · profit shows too high" : " · profit shows too low"}</div></div>
+    ${CAN_PRICE ? `<div class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="rgKeep" data-sap="${esc(g.sap)}">Keep mine</button><button class="btn btn-sm btn-primary" data-act="rgUse" data-sap="${esc(g.sap)}">Use ${rs2(g.b.rate)}</button></div>` : ""}</div>`; }).join("");
+}
+function priceIssuesBody(I, home) {
+  const sec = (title, sub, rows, foot) => `<div class="price-sec"><div class="nudge-sec-title">${title}</div><div class="nudge-sub">${sub}</div><div class="nudge-rows">${rows}</div>${foot}</div>`;
+  const out = [];
+  if (I.m.length) { const sold = I.m.reduce((a, x) => a + x.sold, 0); out.push(sec(`${I.m.length} product${I.m.length > 1 ? "s" : ""} missing a price`, `${sold ? `${rs(sold)} of sales in the last 4 months are on products with no SS rate; until it is added, their profit uses Hangyo's last bill, or an estimate. ` : ""}${CAN_PRICE ? "The SS rate is filled in from Hangyo's last bill and the distributor rate from the last order, where there is one. Check and save." : "Only the owner can add prices."}`, priceRowsHtml(I.m), CAN_PRICE ? `<div class="hstack between wrap gap-12" style="margin-top:12px"><span class="row-sub" id="mp-msg"></span><button class="btn btn-primary" data-act="mpSave">${ic("check", "sm")} Save prices</button></div>` : "")); }
+  if (I.z.length) { const val = I.z.reduce((a, z) => a + (z.sug || 0) * (z.p.ea || 0), 0); out.push(sec(`${I.z.length} purchase line${I.z.length > 1 ? "s" : ""} saved at ₹0`, `Stock received with no rate, so your Purchases are short by about ${rs(val)}. The rate is filled in from the SS rate or Hangyo's last bill.`, zeroRowsHtml(I.z), CAN_PRICE ? `<div class="hstack between wrap gap-12" style="margin-top:12px"><span class="row-sub" id="zb-msg"></span><button class="btn btn-primary" data-act="zbSave">${ic("check", "sm")} Save purchase rates</button></div>` : "")); }
+  if (I.g.length) out.push(sec(`${I.g.length} SS rate${I.g.length > 1 ? "s" : ""} different from Hangyo's last bill`, "Profit is worked out at your SS rate. If Hangyo's rate has changed, use the new one.", gapRowsHtml(I.g), ""));
+  return out.join('<div class="divider" style="margin:14px 0 6px"></div>');
 }
 function priceNudgeHome() {
-  const list = missingPrices(); if (!list.length) return "";
-  const sold = list.reduce((a, x) => a + x.sold, 0);
-  return `<div class="nudge" id="price-nudge"><div class="nudge-head"><span class="attn-ic bad">${ic("alert")}</span><div class="grow"><div class="nudge-title">Add the SS rate for ${list.length} product${list.length > 1 ? "s" : ""}</div><div class="nudge-sub">${sold ? `${rs(sold)} of sales have no cost price, so your gross profit and margin are not right until you do. ` : "These products are in stock or on orders without a cost price. "}${CAN_PRICE ? "Type the rate from the Hangyo price list and save." : "Only the owner can add prices. Please ask them."}</div></div></div>
-    <div class="nudge-rows">${priceRowsHtml(list)}</div>
-    ${CAN_PRICE ? `<div class="hstack between wrap gap-12" style="margin-top:12px"><span class="row-sub" id="mp-msg">The distributor rate is filled in from the last order where there was one.</span><button class="btn btn-primary" data-act="mpSave">${ic("check", "sm")} Save prices</button></div>` : ""}</div>`;
+  const I = priceIssues(); if (!I.n) return "";
+  return `<div class="nudge" id="price-nudge"><div class="nudge-head"><span class="attn-ic bad">${ic("tag")}</span><div class="grow"><div class="nudge-title">Prices to fix</div><div class="nudge-sub">Your gross profit, margin and purchases are not fully right until these are sorted.</div></div></div>
+    <div style="margin-top:6px">${priceIssuesBody(I, true)}</div></div>`;
 }
 function priceStrip() {
   if (S.route === "home" || !CAN_PRICE) return "";
-  const list = missingPrices(); if (!list.length) return "";
-  return `<button class="nudge-strip" data-act="priceNudge">${ic("alert", "sm")}<span class="grow"><b>${list.length} product${list.length > 1 ? "s have" : " has"} no SS rate.</b> Profit and margin figures are off until ${list.length > 1 ? "they are" : "it is"} added.</span><span class="nudge-strip-go">Add now ${ic("chevR", "sm")}</span></button>`;
+  const n = priceIssues().n; if (!n) return "";
+  return `<button class="nudge-strip" data-act="priceNudge">${ic("alert", "sm")}<span class="grow"><b>${n} price${n > 1 ? "s" : ""} to fix.</b> Profit and purchase figures are off until ${n > 1 ? "they are" : "it is"} sorted.</span><span class="nudge-strip-go">Fix now ${ic("chevR", "sm")}</span></button>`;
 }
 ACT.priceNudge = () => {
-  const list = missingPrices(true); if (!list.length) { toast("All products have a cost price", "check"); render(); return; }
-  openSheet("Add the missing prices", `<div class="banner warn">${ic("alert", "sm")}<span>Without the SS rate the tool cannot work out the profit on these products. Type the rate per box from the Hangyo price list.</span></div><div class="card card-pad nudge-rows">${priceRowsHtml(list)}</div><div id="mp-msg"></div>`,
-    CAN_PRICE ? `<button class="btn btn-secondary" data-act="closeSheet">Later</button><button class="btn btn-primary" data-act="mpSave">Save prices</button>` : `<button class="btn btn-primary" data-act="closeSheet">OK</button>`);
+  MP_CACHE.t = 0; const I = priceIssues(); if (!I.n) { toast("All prices are in", "check"); if (sheetOpen) closeSheet(); render(); return; }
+  openSheet("Prices to fix", `<div class="card card-pad">${priceIssuesBody(I, false)}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`);
 };
 ACT.noCostFix = ACT.priceNudge;
+const priceAfter = () => { MP_CACHE.t = 0; if (sheetOpen) { if (priceIssues().n) ACT.priceNudge(); else closeSheet(); } render(); };
 ACT.mpSave = () => {
   if (!CAN_PRICE) return;
   const list = missingPrices(true), saved = [], bad = [];
@@ -6325,7 +6371,34 @@ ACT.mpSave = () => {
   if (bad.length) { part("mp-msg", `<span style="color:var(--bad);font-weight:600">Check the rates for ${esc(bad.join(", "))}.</span>`); return; }
   if (!saved.length) { part("mp-msg", `<span style="color:var(--warn);font-weight:600">Type at least one SS rate first.</span>`); return; }
   logActivity("Prices added", saved.join(", "), "SS rate added from the reminder");
-  MP_CACHE.t = 0; if (sheetOpen) closeSheet(); render(); toast(`Saved. Profit is now worked out for ${saved.length} more product${saved.length > 1 ? "s" : ""}`, "check");
+  priceAfter(); toast(`Saved prices for ${saved.length} product${saved.length > 1 ? "s" : ""}`, "check");
+};
+ACT.zbSave = () => {
+  if (!CAN_PRICE) return;
+  const list = zeroBuys(), done = [], bad = [];
+  list.forEach((z) => {
+    const el = document.getElementById("zb-" + z.i); if (!el || el.value === "") return; const r = +el.value;
+    if (!(r > 0)) { bad.push(z.name); return; }
+    const p = D.purchases[z.i]; p.rate = Math.round(r * 10000) / 10000; p.value = Math.round(r * (p.ea || 0) * 100) / 100;
+    done.push(`${shortName(z.name)} ${fmtDate(z.date)}: ${nf(p.ea)} boxes at ${rs2(r)}`);
+  });
+  if (bad.length) { part("zb-msg", `<span style="color:var(--bad);font-weight:600">Check the rates for ${esc(bad.join(", "))}.</span>`); return; }
+  if (!done.length) { part("zb-msg", `<span style="color:var(--warn);font-weight:600">Type at least one rate first.</span>`); return; }
+  logActivity("Purchase rates added", `${done.length} line${done.length > 1 ? "s" : ""}`, done.join("; "));
+  priceAfter(); toast(`Purchase rate saved on ${done.length} line${done.length > 1 ? "s" : ""}`, "check");
+};
+ACT.rgUse = (el) => {
+  if (!CAN_PRICE) return; const g = rateGaps().find((x) => x.sap === el.dataset.sap); if (!g) return;
+  const p = (D.prices[g.sap] = D.prices[g.sap] || [null, null, null, null, null]), was = p[0]; p[0] = g.b.rate;
+  const st = stockBySap[g.sap]; if (st) { st.cost = g.b.rate; if (st.price != null) st.margin = Math.round((st.price - g.b.rate) * 100) / 100; }
+  logActivity("SS rate updated", g.sap, `${shortName(g.name)} ${rs2(was)} → ${rs2(g.b.rate)} (Hangyo bill ${fmtDate(g.b.date)})`);
+  priceAfter(); toast("SS rate updated", "check");
+};
+ACT.rgKeep = (el) => {
+  if (!CAN_PRICE) return; const g = rateGaps().find((x) => x.sap === el.dataset.sap); if (!g) return;
+  (D.rateOk = D.rateOk || {})[g.sap] = g.b.rate;
+  logActivity("SS rate kept", g.sap, `${shortName(g.name)} kept at ${rs2(g.ss)} (Hangyo billed ${rs2(g.b.rate)} on ${fmtDate(g.b.date)})`);
+  priceAfter(); toast("Kept your SS rate", "check");
 };
 
 /* ---------- 2. pending orders that can now get what was out of stock ---------- */
