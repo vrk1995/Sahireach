@@ -8852,7 +8852,8 @@ function rtMinHtml(o) {
   const u = rtUsual(o, 3);
   return `<div class="banner warn">${ic("alert", "sm")}<span><b>${SEE_MONEY ? `${rs(sh)} short of the ${rs(C.minOrder)} minimum</b> (${rtBasisTxt(C)}).` : "Below the minimum order.</b>"} Ask ${esc(shortOf(o.dist))} to add a little more${u.length ? `. They usually take <b>${u.map(esc).join(", ")}</b>, all in stock` : ""}.</span></div>`;
 }
-const rtMinPill = (o) => { const sh = rtShort(o); return sh > 0 ? ` · <span style="color:var(--warn);font-weight:600">${SEE_MONEY ? rs(sh) + " " : ""}below minimum</span>` : ""; };
+const rtLaterTxt = (o) => (o.later ? ` · <span style="color:var(--tint);font-weight:600">sending later</span>` : "");
+const rtMinPill = (o) => { const sh = rtShort(o); return rtLaterTxt(o) + (sh > 0 ? ` · <span style="color:var(--warn);font-weight:600">${SEE_MONEY ? rs(sh) + " " : ""}below minimum</span>` : ""); };
 /* how often a distributor orders, and how long since the last one */
 function rtRhythm(name) {
   const ds = [...new Set(D.orders.filter((o) => o.dist === name && o.status !== "Cancelled").map((o) => String(o.time).slice(0, 10)))].sort();
@@ -8872,8 +8873,9 @@ function rtPermBest(depot, stops) {
 }
 function rtPlan() {
   const C = rtCfg(), capMax = Math.max(...C.vehicles.map((v) => v.crates || 0)) || 220, pend = pendingOrders().slice().sort((a, b) => (a.time > b.time ? 1 : -1));
-  const need = [], noLoc = [], stops = [];
+  const need = [], noLoc = [], stops = [], later = pend.filter((o) => o.later);
   pend.forEach((o) => {
+    if (o.later) return; /* held back: sent on a later trip */
     const d = distByKey[key(o.dist)], L = rtLocs(d);
     if (!L.length) { noLoc.push(o); return; }
     const loc = rtLocOf(o); if (!loc) { need.push(o); return; }
@@ -8881,7 +8883,7 @@ function rtPlan() {
     if (!s) { s = { lat: loc.lat, lng: loc.lng, district: loc.district || (d && d.district) || "", place: loc.place || "", name: loc.name || "", approx: !!loc.approx, orders: [], crates: 0, value: 0, first: o.time }; stops.push(s); }
     s.orders.push(o); s.crates += o.crates || 0; s.value += o.value || 0;
   });
-  const out = { C, need, noLoc, stops, trips: [], capMax, noDepot: !C.depot };
+  const out = { C, need, noLoc, stops, later, trips: [], capMax, noDepot: !C.depot };
   if (!C.depot || !stops.length) return out;
   const dep = C.depot, cost = (r) => rtPermBest(dep, r).km, fits = (r) => r.length <= C.maxStops && r.reduce((a, s) => a + s.crates, 0) <= capMax + 1e-9;
   /* a stop bigger than the largest vehicle goes on its own (it needs splitting) */
@@ -8945,7 +8947,7 @@ function rtTripHtml(t, i, P) {
   return `<div class="card card-pad rt-trip">${head}
     <div class="rt-path">${node(ic("home", "sm"), "home", `<div class="row-title">${esc(dep.name || "Cold store")}</div>`, `<div class="row-sub">${esc(dep.place || "")} · start</div>`)}${stopsHtml}${node(ic("home", "sm"), "home", `<div class="row-title">Back to ${esc(dep.name || "the cold store")}</div>`, "", back)}</div>
     ${approx ? `<div class="row-sub">${approx === t.stops.length ? "All stops use" : approx + " stop" + (approx > 1 ? "s use" : " uses")} the town centre. Exact pins in the distributor profiles make the route sharper.</div>` : ""}${tips.join("")}
-    <div class="hstack gap-8 wrap" style="margin-top:4px">${CAN_EDIT ? `<button class="btn btn-primary btn-sm" data-act="rtTick" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("check", "sm")} Tick these for dispatch</button>` : ""}<a class="btn btn-secondary btn-sm" href="${esc(rtDirUrl(dep, t.stops))}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Route in Google Maps</a></div></div>`;
+    <div class="hstack gap-8 wrap" style="margin-top:4px">${CAN_EDIT ? `<button class="btn btn-primary btn-sm" data-act="rtTick" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("check", "sm")} Tick these for dispatch</button>` : ""}<a class="btn btn-secondary btn-sm" href="${esc(rtDirUrl(dep, t.stops))}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Route in Google Maps</a>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="rtHoldTrip" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("clock", "sm")} Send this trip later</button>` : ""}</div></div>`;
 }
 function routeView() {
   const P = rtPlan(), C = P.C, money = SEE_MONEY, pend = pendingOrders(), low = pend.filter((o) => rtShort(o, C) > 0);
@@ -8956,10 +8958,13 @@ function routeView() {
   if (P.need.length) gaps.push(`<div class="card card-pad"><div class="card-title">Where do these go?</div><div class="row-sub" style="margin:4px 0 10px">These distributors have more than one delivery location.</div><div class="stack gap-12">${P.need.map((o) => `<div><div class="row-title">${esc(o.dist)} <span class="dim" style="font-weight:500">· ${nf(o.crates, 1)} crates</span></div><div class="chips" style="margin:6px 0 0">${rtLocs(distByKey[key(o.dist)]).map((l) => `<button class="chip" data-act="orderLoc" data-back="plan" data-id="${esc(o.id)}" data-loc="${esc(l.id)}" aria-pressed="false"${CAN_EDIT ? "" : " disabled"}>${esc(l.name || l.place)}</button>`).join("")}</div></div>`).join("")}</div></div>`);
   if (P.noLoc.length) { const ds = [...new Set(P.noLoc.map((o) => o.dist))]; gaps.push(`<div><div class="group-label"><span>No delivery location yet · not planned</span><span>${ds.length}</span></div><div class="group">${ds.map((n) => `<button class="row" data-act="${CAN_EDIT ? "locEdit" : "distSheet"}" data-name="${esc(n)}"><span class="attn-ic warn">${ic("pin")}</span><span class="grow"><div class="row-title clip">${esc(n)}</div><div class="row-sub">${esc((distByKey[key(n)] || {}).district || "District not set")} · ${CAN_EDIT ? "tap to add where they take delivery" : "location not set"}</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>`); }
   const lowHtml = low.length ? `<div><div class="group-label"><span>Below the ${money ? rs(C.minOrder) + " " : ""}minimum order${money ? " (" + rtBasisTxt(C) + ")" : ""}</span><span>${low.length}</span></div><div class="group">${low.map((o) => { const u = rtUsual(o, 3), d = distByKey[key(o.dist)] || {}; return `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">${money ? rs(rtOrdVal(o, C)) + " · " : ""}<b style="color:var(--warn)">${money ? rs(rtShort(o, C)) + " more" : "more needed"}</b> to reach the minimum${u.length ? ` · usually takes ${u.map(esc).join(", ")}` : ""}</div></span>${d.phone ? `<a class="btn btn-secondary btn-sm" href="tel:${esc(d.phone)}">${ic("phone", "sm")} Call</a>` : ""}</div>`; }).join("")}</div></div>` : "";
-  const sumHtml = P.trips.length ? `<div class="tiles tiles-4">${tile("Trips", nf(P.trips.length), "", `${longN} long · ${P.trips.length - longN} short`)}${tile("Crates", nf(P.trips.reduce((a, t) => a + t.crates, 0), 0), "", `${P.stops.length} stop${P.stops.length > 1 ? "s" : ""} · ${pend.length - P.need.length - P.noLoc.length} orders`)}${tile("Estimated km", nf(P.km, 0), "km", P.alone - P.km > 1 ? `${nf(P.alone - P.km, 0)} km less than a trip per stop` : "Straight-line × road factor")}${money && costOK ? tile("Estimated cost", rs(cost), "", val > 0 ? `${pct(cost / val, 1)} of these sales` : "") : tile("Vehicles", nf(C.vehicles.length), "", C.vehSet ? C.vehicles.map((v) => v.name).join(", ") : "Set them in Setup")}</div>
+  const sumHtml = P.trips.length ? `<div class="tiles tiles-4">${tile("Trips", nf(P.trips.length), "", `${longN} long · ${P.trips.length - longN} short`)}${tile("Crates", nf(P.trips.reduce((a, t) => a + t.crates, 0), 0), "", `${P.stops.length} stop${P.stops.length > 1 ? "s" : ""} · ${pend.length - P.need.length - P.noLoc.length - P.later.length} orders`)}${tile("Estimated km", nf(P.km, 0), "km", P.alone - P.km > 1 ? `${nf(P.alone - P.km, 0)} km less than a trip per stop` : "Straight-line × road factor")}${money && costOK ? tile("Estimated cost", rs(cost), "", val > 0 ? `${pct(cost / val, 1)} of these sales` : "") : tile("Vehicles", nf(C.vehicles.length), "", C.vehSet ? C.vehicles.map((v) => v.name).join(", ") : "Set them in Setup")}</div>
     ${P.trips.length > C.vehicles.length ? `<div class="banner info">${ic("truck", "sm")}<span>${P.trips.length} trips and ${C.vehicles.length} vehicle${C.vehicles.length > 1 ? "s" : ""}: send them in the order shown (oldest orders first). Trips ${C.vehicles.length + 1} onwards go next or need another vehicle.</span></div>` : ""}` : "";
+  const laterHtml = P.later.length ? `<div><div class="group-label"><span>Sending later · not in these trips</span>${CAN_EDIT && P.later.length > 1 ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtBackAll">Bring all back</button>` : `<span>${P.later.length}</span>`}</div><div class="group">${P.later.map((o) => `<div class="row"><span class="attn-ic plain">${ic("clock", "sm")}</span><span class="grow" style="min-width:0;cursor:pointer" data-act="orderSheet" data-id="${esc(o.id)}"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">${nf(o.crates, 1)} crates${money ? " · " + rs(o.value) : ""} · held ${o.later.on ? dayLabel(o.later.on).toLowerCase() : ""}${o.later.by ? " by " + esc(String(o.later.by).split(" ")[0]) : ""}${rtLocOf(o) ? " · " + esc(rtLocOf(o).place || rtLocOf(o).name || "") : ""}</div></span>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="rtBack" data-id="${esc(o.id)}">${ic("repeat", "sm")} Send now</button>` : ""}</div>`).join("")}</div></div>` : "";
+  const editBar = CAN_EDIT && pend.length ? `<div class="hstack between wrap gap-8"><span class="row-sub">${P.later.length ? `${P.later.length} order${P.later.length > 1 ? "s" : ""} held for later` : "All waiting orders are planned"}</span><button class="btn btn-secondary btn-sm" data-act="rtEdit">${ic("pencil", "sm")} Edit: choose what goes now</button></div>` : "";
   const body = !pend.length ? `<div class="group"><div class="empty"><div class="big">Nothing to plan</div>Orders waiting for dispatch are planned into trips here.</div></div>`
-    : `${gaps.join("")}${sumHtml}${lowHtml}${P.trips.length ? `<div class="rt-trips">${P.trips.map((t, i) => rtTripHtml(t, i, P)).join("")}</div>` : ""}
+    : !P.trips.length && P.later.length === pend.length ? `${editBar}<div class="group"><div class="empty"><div class="big">Everything is held for later</div>Tap Send now on an order, or Edit, to plan trips again.</div></div>${laterHtml}`
+    : `${editBar}${gaps.join("")}${sumHtml}${lowHtml}${P.trips.length ? `<div class="rt-trips">${P.trips.map((t, i) => rtTripHtml(t, i, P)).join("")}</div>` : ""}${laterHtml}
       <div class="row-sub">Distances are estimates from the pins (straight line × ${(D.routing && D.routing.roadFactor) || 1.3} for roads). At most ${C.maxStops} stops a trip; distributors at the same spot count as one stop. Kollam or Trivandrum on a trip makes it a long route. Swiggy and Zepto deliveries are not planned here.${CAN_EDIT ? ` <button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtSettings">Planning settings</button>` : ""}</div>`;
   return `<div class="page"><div class="page-head"><div><h1 class="title">Dispatch</h1><div class="subtitle">Milk-run trips for the orders waiting, worked out from where each distributor takes delivery.</div></div></div>${dispSeg()}${body}</div>`;
 }
@@ -9004,6 +9009,43 @@ ACT.vehSave = (el) => {
   logActivity("Vehicle saved", name, `${cr} crates${v.transporter ? " · " + v.transporter : ""}`); closeSheet(); render(); toast("Vehicle saved");
 };
 ACT.vehDel = (el) => { if (!CAN_EDIT) return; const R = D.routing || {}, v = (R.vehicles || []).find((x) => x.id === el.dataset.id); R.vehicles = (R.vehicles || []).filter((x) => x.id !== el.dataset.id); logActivity("Vehicle removed", v ? v.name : "", ""); closeSheet(); render(); toast("Vehicle removed"); };
+
+/* ---------- choosing what goes now and what is sent later ---------- */
+function rtLaterSet(ids, on, why) {
+  const now = iso(NOW()), names = [];
+  ids.forEach((id) => { const o = orderById(id); if (!o || o.status !== "Pending" || !!o.later === on) return; if (on) o.later = { on: now, by: ME.name }; else delete o.later; names.push(shortOf(o.dist)); });
+  if (names.length) logActivity(on ? "Delivery sent later" : "Delivery back in the route plan", names.join(", "), why || (on ? "Held back from the route plan" : "Planned for the next trips again"));
+  return names.length;
+}
+ACT.rtEdit = () => {
+  if (!CAN_EDIT) return; const pend = pendingOrders().slice().sort((a, b) => (a.time > b.time ? 1 : -1));
+  S.rtGo = {}; pend.forEach((o) => (S.rtGo[o.id] = !o.later));
+  openSheet("Choose what goes now", rtEditHtml(), `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="rtEditSave">${ic("check", "sm")} Plan trips</button>`);
+};
+function rtEditHtml() {
+  const pend = pendingOrders().slice().sort((a, b) => (a.time > b.time ? 1 : -1)), G = S.rtGo || {}, money = SEE_MONEY;
+  const go = pend.filter((o) => G[o.id]), cr = go.reduce((a, o) => a + (o.crates || 0), 0);
+  const byD = {}; pend.forEach((o) => { const l = rtLocOf(o), d = (l && l.district) || (distByKey[key(o.dist)] || {}).district || "Other"; (byD[d] = byD[d] || []).push(o); });
+  return `<div class="banner info">${ic("truck", "sm")}<span>Untick the deliveries to send later. They stay as pending orders and come back into the plan when you tap <b>Send now</b>.</span></div>
+    <div class="hstack between wrap gap-8" style="margin:4px 0"><b id="rt-go-sum">${go.length} of ${pend.length} orders go now · ${nf(cr, 1)} crates</b><span class="hstack gap-8"><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtGoAll" data-v="1">Tick all</button><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtGoAll" data-v="0">Untick all</button></span></div>
+    ${Object.keys(byD).sort().map((d) => `<div><div class="group-label"><span>${esc(d)}${rtLongDistrict(d) ? " · long route" : ""}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtGoDist" data-d="${esc(d)}">${byD[d].every((o) => G[o.id]) ? "Untick" : "Tick"} ${esc(d)}</button></div><div class="group">${byD[d].map((o) => { const l = rtLocOf(o); return `<div class="row tap" role="checkbox" tabindex="0" aria-checked="${!!G[o.id]}" data-act="rtGoTick" data-id="${esc(o.id)}" style="cursor:pointer"><span class="check" aria-checked="${!!G[o.id]}">${ic("check")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">${dayLabel(o.time)} · ${nf(o.crates, 1)} crates${money ? " · " + rs(o.value) : ""}${l ? " · " + esc(l.place || l.name || "") : rtLocs(distByKey[key(o.dist)]).length ? " · location not chosen" : " · no location yet"}${G[o.id] ? "" : ` · <span style="color:var(--tint);font-weight:600">later</span>`}</div></span></div>`; }).join("")}</div></div>`).join("")}`;
+}
+const rtEditRefresh = () => part("sheet-body", rtEditHtml());
+ACT.rtGoTick = (el) => { S.rtGo[el.dataset.id] = !S.rtGo[el.dataset.id]; rtEditRefresh(); };
+ACT.rtGoAll = (el) => { const v = el.dataset.v === "1"; Object.keys(S.rtGo).forEach((k) => (S.rtGo[k] = v)); rtEditRefresh(); };
+ACT.rtGoDist = (el) => {
+  const d = el.dataset.d, ids = pendingOrders().filter((o) => { const l = rtLocOf(o); return ((l && l.district) || (distByKey[key(o.dist)] || {}).district || "Other") === d; }).map((o) => o.id);
+  const v = !ids.every((id) => S.rtGo[id]); ids.forEach((id) => (S.rtGo[id] = v)); rtEditRefresh();
+};
+ACT.rtEditSave = () => {
+  if (!CAN_EDIT) return; const G = S.rtGo || {}, ids = Object.keys(G);
+  const held = rtLaterSet(ids.filter((id) => !G[id]), true), back = rtLaterSet(ids.filter((id) => G[id]), false);
+  closeSheet(); S.dispTab = "route"; render();
+  toast(held || back ? `Trips re-planned${held ? ` · ${held} sent later` : ""}${back ? ` · ${back} back in` : ""}` : "No change", "truck");
+};
+ACT.rtHoldTrip = (el) => { if (!CAN_EDIT) return; const n = rtLaterSet((el.dataset.ids || "").split(",").filter(Boolean), true, "Whole trip held back from the route plan"); render(); toast(`${n} deliver${n === 1 ? "y" : "ies"} sent later`, "clock"); };
+ACT.rtBack = (el) => { if (!CAN_EDIT) return; rtLaterSet([el.dataset.id], false); render(); toast("Back in the route plan", "truck"); };
+ACT.rtBackAll = () => { if (!CAN_EDIT) return; const n = rtLaterSet(pendingOrders().filter((o) => o.later).map((o) => o.id), false); render(); toast(`${n} deliveries back in the route plan`, "truck"); };
 
 /* ===== shell markup (sidebar + phone tab bar), then first render ===== */
 (function buildShell() {
