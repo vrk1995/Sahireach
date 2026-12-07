@@ -9226,7 +9226,11 @@ async function pullMerge() {
   if (!HOST || !HOST.pull) return false;
   let r; try { r = await HOST.pull(); } catch (e) { return false; }
   if (!r || !r.data || typeof r.version !== "number" || !Array.isArray(r.data.orders)) return false;
-  const base = SAVE.lastObj, mine = JSON.parse(snapshot());
+  const keep = snapshot();
+  try { return pullApply(r, keep); } catch (e) { try { applyData(JSON.parse(keep)); } catch (e2) {} return false; } /* if anything goes wrong, this screen keeps exactly what it had */
+}
+function pullApply(r, keep) {
+  const base = SAVE.lastObj, mine = JSON.parse(keep);
   applyData(r.data); const theirsS = snapshot(), theirs = JSON.parse(theirsS);
   const merged = base ? mgMerge(base, mine, theirs) : mine;
   if (Array.isArray(merged.activity)) merged.activity = merged.activity.map((a, i) => [a, i]).sort((x, y) => (String(y[0].time || "") > String(x[0].time || "") ? 1 : String(y[0].time || "") < String(x[0].time || "") ? -1 : x[1] - y[1])).map((x) => x[0]); /* newest first */
@@ -9243,12 +9247,22 @@ async function checkLatest() {
   let r; try { r = await HOST.latest(); } catch (e) { return; }
   if (!r || typeof r.version !== "number" || r.version <= SAVE.version) return;
   if (sheetOpen || typingNow()) return; /* later, once the sheet is closed */
-  SAVE.busy = true;
-  const ok = await pullMerge(); SAVE.busy = false;
+  SAVE.busy = true; let ok = false;
+  try { ok = await pullMerge(); } finally { SAVE.busy = false; }
   if (!ok) return;
   mergedShow(r.saved_by);
   if (dirty()) queueSave();
 }
+/* a new version of the tool: refresh by itself when nothing is half done, else ask */
+async function checkBuild() {
+  if (!HOST || !HOST.buildNow || !HOST.build || /BUILD/.test(HOST.build)) return;
+  const b = await HOST.buildNow(); if (!b || b === HOST.build) return;
+  const idle = !sheetOpen && !typingNow() && !(S.draft && S.draft.lines.length) && !SAVE.busy && !dirty();
+  if (idle) { location.reload(); return; }
+  if (!$("#new-build")) { const el = document.createElement("button"); el.id = "new-build"; el.className = "nudge-strip new-build"; el.setAttribute("data-act", "buildReload"); el.innerHTML = `${ic("repeat", "sm")}<span class="grow"><b>A new version of the tool is ready.</b> Finish what you are doing, then refresh.</span><span class="nudge-strip-go">Refresh ${ic("chevR", "sm")}</span>`; document.body.appendChild(el); }
+}
+ACT.buildReload = () => { if (SAVE.busy || dirty()) { toast("Saving your work first…", "info"); doSave().then(() => location.reload()); } else location.reload(); };
+setInterval(checkBuild, 60000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkLatest(); });
 setInterval(checkLatest, 30000);
 
