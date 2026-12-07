@@ -9065,6 +9065,89 @@ go(ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : ROLE === "accountan
 let wasNarrow = isNarrow(), rzT = 0;
 window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { if (isNarrow() !== wasNarrow) { wasNarrow = isNarrow(); if (S.route === "home") render(); } }, 150); });
 
+/* ===== working together: when someone else saved first, their changes and yours are combined, not refused =====
+   Three-way merge: what both of you started from (the last copy this screen saved or loaded), what you have now,
+   and the latest saved copy. Anything only one side changed is kept; lists of records (orders, lines, stock,
+   activity…) are matched record by record, so two new orders both stay; a number both changed (stock boxes after
+   two orders) gets both changes (theirs + your change); otherwise your change wins for that one field. */
+const MG_KEYS = ["id", "po", "sap", "code", "batch", "pool"];
+const mgObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const mgSame = (a, b) => a === b || deepEq(a, b);
+/* how a record is recognised in a list: its id / PO / SAP code (with batch and pool), else its name, else its month,
+   else the whole record; a record that appears twice is told apart by which time it appears */
+const mgKind = (e) => {
+  if (!mgObj(e)) return "J" + JSON.stringify(e);
+  const t = MG_KEYS.filter((k) => e[k] != null && typeof e[k] !== "object").map((k) => k + "=" + e[k]).join("|");
+  return t || (e.name != null ? "name=" + e.name : "") || (e.month != null ? "month=" + e.month : "") || "J" + JSON.stringify(e);
+};
+const mgKeys = (a) => { const c = new Map(); return a.map((e) => { const k = mgKind(e), n = c.get(k) || 0; c.set(k, n + 1); return n ? k + "#" + n : k; }); };
+function mgArr(base, mine, theirs, top) {
+  /* a fixed list of plain values (a product's rates: SS, distributor…): place by place */
+  const plain = (x) => x.every((v) => v === null || typeof v !== "object");
+  if (plain(base) && plain(mine) && plain(theirs) && base.length === mine.length && mine.length === theirs.length) return mine.map((v, i) => mgMerge(base[i], v, theirs[i]));
+  const kb = mgKeys(base), km = mgKeys(mine), kt = mgKeys(theirs);
+  const B = new Map(base.map((e, i) => [kb[i], e])), M = new Set(km), T = new Map(theirs.map((e, i) => [kt[i], e]));
+  const out = [], ok = [];
+  mine.forEach((m, i) => {
+    const k = km[i];
+    if (T.has(k)) { out.push(mgMerge(B.get(k), m, T.get(k), top)); ok.push(k); }
+    else if (B.has(k) && mgSame(B.get(k), m)) return; /* they removed it and you did not touch it */
+    else { out.push(m); ok.push(k); } /* yours, new or changed */
+  });
+  /* theirs: new ones, and ones you removed that they changed meanwhile, go in next to where they are in their copy */
+  theirs.forEach((t, i) => {
+    const k = kt[i]; if (M.has(k)) return;
+    if (B.has(k) && mgSame(B.get(k), t)) return; /* you removed it */
+    let pos = 0; for (let j = i - 1; j >= 0; j--) { const at = ok.indexOf(kt[j]); if (at >= 0) { pos = at + 1; break; } }
+    out.splice(pos, 0, t); ok.splice(pos, 0, k);
+  });
+  return out;
+}
+/* running counts: when both of you moved them (two orders taking stock), both moves count */
+const MG_COUNT = { stock: ["ea", "crates", "pcs"], qcStock: ["ea", "crates", "pcs"], hpoLog: ["received", "toCome"] };
+function mgMerge(base, mine, theirs, top, field) {
+  const count = top && field && MG_COUNT[top] && MG_COUNT[top].includes(field);
+  if (count && typeof mine === "number" && typeof theirs === "number" && typeof base === "number" && mine !== base && theirs !== base) return Math.round((theirs + (mine - base)) * 1e6) / 1e6;
+  if (base !== undefined && mgSame(mine, base)) return theirs;
+  if (base !== undefined && mgSame(theirs, base)) return mine;
+  const deep = top && MG_COUNT[top]; /* inside stock lists, look field by field even when both copies look the same */
+  if (!deep && mgSame(mine, theirs)) return mine;
+  if (Array.isArray(mine) && Array.isArray(theirs)) return mgArr(Array.isArray(base) ? base : [], mine, theirs, top);
+  if (mgObj(mine) && mgObj(theirs)) {
+    const b = mgObj(base) ? base : {}, out = {};
+    new Set(Object.keys(theirs).concat(Object.keys(mine))).forEach((k) => {
+      const inB = k in b, inM = k in mine, inT = k in theirs;
+      if (!inM) { if (inB && mgSame(b[k], theirs[k])) return; out[k] = theirs[k]; return; } /* you removed it; kept only if they changed it */
+      if (!inT) { if (inB && mgSame(b[k], mine[k])) return; out[k] = mine[k]; return; }
+      out[k] = mgMerge(inB ? b[k] : undefined, mine[k], theirs[k], top === undefined ? k : top, k);
+    });
+    return out;
+  }
+  return mine; /* the same field changed by both: yours */
+}
+/* put a whole copy of the data in place, and rebuild everything worked out from it */
+function applyData(nd) {
+  Object.keys(D).forEach((k) => { if (!(k in nd)) delete D[k]; });
+  Object.keys(nd).forEach((k) => { D[k] = nd[k]; });
+  if (D.company && CO !== D.company) { Object.keys(CO).forEach((k) => delete CO[k]); Object.assign(CO, D.company); D.company = CO; }
+  const clr = (m) => Object.keys(m).forEach((k) => delete m[k]);
+  [distByKey, SPECIAL, stockBySap, qcBySap, catBySap, catByName, replBySap, linesByOrder, qcLinesByPO, avgBuy].forEach(clr);
+  D.distributors.forEach((d) => { d.special = false; distByKey[key(d.name)] = d; });
+  ((D.special && D.special.distributors) || []).forEach((n) => { const d = distByKey[key(n)]; if (d) { d.special = true; SPECIAL[d.name] = true; } });
+  D.stock.forEach((s) => { if (s.sap) stockBySap[s.sap] = s; });
+  D.qcStock.forEach((s) => { if (s.sap) qcBySap[s.sap] = s; });
+  D.catalog.forEach((c) => { if (c.sap) catBySap[c.sap] = c; catByName[key(c.name)] = c; });
+  D.repl.rows.forEach((r) => { replBySap[r.sap] = r; });
+  (D.orderLines || []).forEach((l) => { (linesByOrder[l.id] = linesByOrder[l.id] || []).push(l); });
+  D.orders.forEach((o) => { o.dist = canonDist(o.dist); });
+  D.oos.forEach((o) => { o.dist = canonDist(o.dist); });
+  D.tod.lines.forEach((o) => { o.dist = canonDist(o.dist); });
+  D.tod.byDist.forEach((o) => { o.name = canonDist(o.name); });
+  (D.qcLines || []).forEach((l) => { (qcLinesByPO[l.po] = qcLinesByPO[l.po] || []).push(l); });
+  const t = {}; D.purchases.forEach((p) => { if (p.supplier !== "Hangyo" || /QC/i.test(p.pool || "") || !p.sap || !(p.ea > 0) || !(p.rate > 0)) return; const a = (t[p.sap] = t[p.sap] || [0, 0]); a[0] += p.rate * p.ea; a[1] += p.ea; }); Object.keys(t).forEach((k) => { avgBuy[k] = t[k][0] / t[k][1]; });
+  REPL_AT = null; if (typeof MP_CACHE !== "undefined") MP_CACHE.t = 0;
+}
+
 /* ===== saving: every change is written to the database a moment after it is made ===== */
 function snapshot() {
   const flat = (m) => Object.keys(m).reduce((a, k) => a.concat(m[k] || []), []);
@@ -9108,12 +9191,17 @@ async function doSave() {
   SAVE.busy = true; setSaveState("saving");
   try {
     const r = await HOST.save(s, SAVE.version);
-    SAVE.version = r && typeof r.version === "number" ? r.version : SAVE.version + 1; SAVE.last = s; SAVE.lastAt = iso(NOW()); setSaveState("saved");
+    SAVE.version = r && typeof r.version === "number" ? r.version : SAVE.version + 1; SAVE.last = s; SAVE.lastAt = iso(NOW()); SAVE.tries = 0; setSaveState("saved");
     try { SAVE.lastObj = JSON.parse(s); } catch (e) {}
     if (rec) undoSend(rec);
   } catch (e) {
     const m = (e && e.message) || "";
-    if (/CONFLICT/.test(m)) { SAVE.conflict = true; setSaveState("conflict"); conflictSheet(m); }
+    if (/CONFLICT/.test(m)) {
+      /* someone else saved first: take their copy, put your changes on top, and save again */
+      const who = (m.split("CONFLICT:")[1] || "").trim();
+      if ((SAVE.tries || 0) < 4 && (await pullMerge())) { SAVE.tries = (SAVE.tries || 0) + 1; SAVE.busy = false; mergedShow(who); return doSave(); }
+      SAVE.conflict = true; setSaveState("conflict"); conflictSheet(m);
+    }
     else setSaveState("error", e && e.network ? "Offline · not saved yet · tap to retry" : "Not saved · tap to retry");
   }
   SAVE.busy = false;
@@ -9121,7 +9209,7 @@ async function doSave() {
 }
 function conflictSheet(m) {
   const who = (m.split("CONFLICT:")[1] || "").trim();
-  openSheet("Someone else saved first", `<div class="banner warn">${ic("alert", "sm")}<span><b>${esc(who || "Another team member")} saved changes while you were working.</b> Your last change was not saved, so that nobody's work is overwritten. Reload to get the latest, then do your last step again.</span></div>`, `<button class="btn btn-primary" data-act="reloadLatest">${ic("undo", "sm")} Reload the latest</button>`);
+  openSheet("Could not combine the changes", `<div class="banner warn">${ic("alert", "sm")}<span><b>${esc(who || "Another team member")} saved changes while you were working, and your change could not be combined with theirs.</b> Your last change was not saved, so that nobody's work is overwritten. Reload to get the latest, then do your last step again.</span></div>`, `<button class="btn btn-primary" data-act="reloadLatest">${ic("undo", "sm")} Reload the latest</button>`);
 }
 ACT.reloadLatest = () => location.reload();
 ACT.saveRetry = () => { if (SAVE.state === "conflict") location.reload(); else if (SAVE.state === "error") doSave(); };
@@ -9133,16 +9221,35 @@ setInterval(() => { if (SAVE.on && !SAVE.busy && !SAVE.conflict && dirty()) queu
 window.addEventListener("beforeunload", (e) => { if (SAVE.on && !SAVE.conflict && (SAVE.busy || dirty())) { e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("online", () => { if (SAVE.state === "error") doSave(); });
 
-/* pick up what others saved: when the tab comes back, and every minute */
+/* take the latest saved copy and put this screen's unsaved changes on top of it (see 07b-merge) */
+async function pullMerge() {
+  if (!HOST || !HOST.pull) return false;
+  let r; try { r = await HOST.pull(); } catch (e) { return false; }
+  if (!r || !r.data || typeof r.version !== "number" || !Array.isArray(r.data.orders)) return false;
+  const base = SAVE.lastObj, mine = JSON.parse(snapshot());
+  applyData(r.data); const theirsS = snapshot(), theirs = JSON.parse(theirsS);
+  const merged = base ? mgMerge(base, mine, theirs) : mine;
+  if (Array.isArray(merged.activity)) merged.activity = merged.activity.map((a, i) => [a, i]).sort((x, y) => (String(y[0].time || "") > String(x[0].time || "") ? 1 : String(y[0].time || "") < String(x[0].time || "") ? -1 : x[1] - y[1])).map((x) => x[0]); /* newest first */
+  applyData(merged);
+  SAVE.version = r.version; SAVE.last = theirsS; SAVE.lastObj = theirs;
+  return true;
+}
+/* show what came in, without disturbing anyone typing or looking at a sheet */
+const typingNow = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+function mergedShow(who) { if (!sheetOpen && !typingNow()) render(); toast(`Updated with ${who || "a team member"}'s changes`, "undo"); }
+/* pick up what others saved: when the tab comes back, and every 30 seconds; your unsaved work is kept */
 async function checkLatest() {
   if (!SAVE.on || SAVE.busy || SAVE.conflict || !HOST.latest) return;
   let r; try { r = await HOST.latest(); } catch (e) { return; }
   if (!r || typeof r.version !== "number" || r.version <= SAVE.version) return;
-  const busyHere = sheetOpen || (S.draft && S.draft.lines.length) || dirty();
-  if (!busyHere) { toast(`Updated by ${r.saved_by || "a team member"} · refreshing`, "undo"); setTimeout(() => location.reload(), 700); }
-  else setSaveState("conflict");
+  if (sheetOpen || typingNow()) return; /* later, once the sheet is closed */
+  SAVE.busy = true;
+  const ok = await pullMerge(); SAVE.busy = false;
+  if (!ok) return;
+  mergedShow(r.saved_by);
+  if (dirty()) queueSave();
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkLatest(); });
-setInterval(checkLatest, 60000);
+setInterval(checkLatest, 30000);
 
 if (HOST && !SAVE.on) setSaveState("off", SAVE.why === "view" ? "View only" : SAVE.why === "setup" ? "Saving is off · database step needed" : "Load the new data file to start saving");
