@@ -8835,7 +8835,7 @@ ACT.orderLoc = (el) => {
 const RT_DEF_VEH = [{ id: "v-default", name: "14 ft vehicle", crates: 220, transporter: "" }];
 function rtCfg() {
   const R = D.routing || {};
-  return { depot: R.depot || null, vehicles: (Array.isArray(R.vehicles) && R.vehicles.length ? R.vehicles : RT_DEF_VEH).slice().sort((a, b) => a.crates - b.crates), vehSet: Array.isArray(R.vehicles) && R.vehicles.length > 0, maxStops: R.maxStops || 4, minOrder: R.minOrder != null ? R.minOrder : 60000, minBasis: R.minBasis || "net", nearKm: R.nearKm != null ? R.nearKm : 20 };
+  return { depot: R.depot || null, vehicles: (Array.isArray(R.vehicles) && R.vehicles.length ? R.vehicles : RT_DEF_VEH).slice().sort((a, b) => a.crates - b.crates), vehSet: Array.isArray(R.vehicles) && R.vehicles.length > 0, maxStops: R.maxStops || 4, minOrder: R.minOrder != null ? R.minOrder : 60000, minBasis: R.minBasis || "net", nearKm: R.nearKm != null ? R.nearKm : 20, dayHrs: R.dayHrs || 12, speed: R.speed || 40, stopMin: R.stopMin != null ? R.stopMin : 40, loadMin: R.loadMin != null ? R.loadMin : 30, fillLong: R.fillLong != null ? R.fillLong : 0.6, fillShort: R.fillShort != null ? R.fillShort : 0.3, maxWait: R.maxWait || 3, costPct: R.costPct != null ? R.costPct : 0.03 };
 }
 /* the order's value as the minimum is counted (before GST by default) */
 const rtOrdVal = (o, C) => ((C || rtCfg()).minBasis === "gst" ? o.valueGst || o.value || 0 : o.value || 0);
@@ -8871,6 +8871,23 @@ function rtPermBest(depot, stops) {
   if (stops.length <= 6) go([], stops); else { const o = stops.slice(); best = { order: o, km: 0 }; best.km = rtRoad(depot, o[0]) + o.slice(1).reduce((a, s, i) => a + rtRoad(o[i], s), 0) + rtRoad(o[o.length - 1], depot); }
   return best;
 }
+/* ---------- what makes a trip doable and worth running ---------- */
+/* a trip's day: loading at the cold store, driving at the average speed, and time at each stop */
+const rtHrs = (km, n, C) => km / C.speed + (n * C.stopMin) / 60 + C.loadMin / 60;
+const rtFill = (t, C) => (t.long ? C.fillLong : C.fillShort);
+const rtWait = (o) => Math.max(0, daysBetween(String(o.time).slice(0, 10), ymd(NOW())));
+/* where a distributor is, for suggestions: their pin, else the main town of their district (approximate) */
+function rtSugLocs(d) {
+  const L = rtLocs(d); if (L.length) return L;
+  if (!d || !d.district) return [];
+  const p = KL_PLACES.find((x) => key(x[1]) === key(d.district)); if (!p) return [];
+  return [{ id: "dist-" + d.name, name: p[0], place: p[0], district: p[1], lat: p[2], lng: p[3], approx: true, town: true }];
+}
+/* how many crates a distributor usually orders (their last 5 dispatched orders) */
+function rtUsualCrates(name) {
+  const os = D.orders.filter((o) => o.dist === name && o.status === "Dispatched" && o.crates > 0).sort((a, b) => (a.time < b.time ? 1 : -1)).slice(0, 5);
+  return os.length ? os.reduce((a, o) => a + o.crates, 0) / os.length : null;
+}
 function rtPlan() {
   const C = rtCfg(), capMax = Math.max(...C.vehicles.map((v) => v.crates || 0)) || 220, pend = pendingOrders().slice().sort((a, b) => (a.time > b.time ? 1 : -1));
   const need = [], noLoc = [], stops = [], later = pend.filter((o) => o.later);
@@ -8883,91 +8900,160 @@ function rtPlan() {
     if (!s) { s = { lat: loc.lat, lng: loc.lng, district: loc.district || (d && d.district) || "", place: loc.place || "", name: loc.name || "", approx: !!loc.approx, orders: [], crates: 0, value: 0, first: o.time }; stops.push(s); }
     s.orders.push(o); s.crates += o.crates || 0; s.value += o.value || 0;
   });
-  const out = { C, need, noLoc, stops, later, trips: [], capMax, noDepot: !C.depot };
+  const out = { C, need, noLoc, stops, later, trips: [], days: [], fill: [], capMax, noDepot: !C.depot };
   if (!C.depot || !stops.length) return out;
-  const dep = C.depot, cost = (r) => rtPermBest(dep, r).km, fits = (r) => r.length <= C.maxStops && r.reduce((a, s) => a + s.crates, 0) <= capMax + 1e-9;
-  /* a stop bigger than the largest vehicle goes on its own (it needs splitting) */
+  const dep = C.depot, memo = new Map(), id = (r) => r.map((s) => stops.indexOf(s)).sort((a, b) => a - b).join(",");
+  const best = (r) => { const k = id(r); if (!memo.has(k)) memo.set(k, rtPermBest(dep, r)); return memo.get(k); };
+  const cost = (r) => (r.length ? best(r).km : 0), crates = (r) => r.reduce((a, s) => a + s.crates, 0);
+  const hrs = (r) => rtHrs(cost(r), r.length, C);
+  /* a trip must fit the vehicle, the stop limit and one working day */
+  /* and keep to one direction: once a trip goes far (over 60 km), every other stop is either roughly the same way
+     (within 45° from the cold store) or a small detour on the road there, so Kothamangalam never rides to Kollam */
+  const far = (x) => rtRoad(dep, x) > 60, bear = (x) => (Math.atan2(x.lng - dep.lng, x.lat - dep.lat) * 180) / Math.PI;
+  const angle = (a, b) => { const d = Math.abs(bear(a) - bear(b)) % 360; return d > 180 ? 360 - d : d; };
+  const oneWay = (r) => {
+    const F = r.filter(far); if (!F.length || r.length < 2) return true;
+    if (F.some((a) => F.some((b) => angle(a, b) > 45))) return false;
+    return r.every((y) => far(y) || F.some((a) => angle(a, y) <= 45) || cost(r) - cost(r.filter((x) => x !== y)) <= C.nearKm);
+  };
+  const fits = (r) => r.length <= C.maxStops && crates(r) <= capMax + 1e-9 && hrs(r) <= C.dayHrs + 1e-9 && oneWay(r);
+  /* two trips become one only when that really saves driving, not a few km for a much longer day */
+  const worth = (A, B) => { const a = cost(A), b = cost(B), m = cost(A.concat(B)); return a + b - m >= Math.max(8, 0.2 * Math.min(a, b)); };
   let routes = stops.map((s) => [s]);
   const big = routes.filter((r) => r[0].crates > capMax + 1e-9); routes = routes.filter((r) => r[0].crates <= capMax + 1e-9);
   /* savings: join the two trips whose stops save the most km travelled together */
   const pairs = []; for (let i = 0; i < stops.length; i++) for (let j = i + 1; j < stops.length; j++) pairs.push([stops[i], stops[j], rtRoad(dep, stops[i]) + rtRoad(dep, stops[j]) - rtRoad(stops[i], stops[j])]);
   pairs.sort((a, b) => b[2] - a[2]);
-  pairs.forEach(([a, b]) => { const ra = routes.find((r) => r.includes(a)), rb = routes.find((r) => r.includes(b)); if (!ra || !rb || ra === rb) return; const m = ra.concat(rb); if (!fits(m)) return; routes = routes.filter((r) => r !== ra && r !== rb).concat([rtPermBest(dep, m).order]); });
+  pairs.forEach(([a, b]) => { const ra = routes.find((r) => r.includes(a)), rb = routes.find((r) => r.includes(b)); if (!ra || !rb || ra === rb) return; const m = ra.concat(rb); if (!fits(m) || !worth(ra, rb)) return; routes = routes.filter((r) => r !== ra && r !== rb).concat([best(m).order]); });
   /* improve: merge, move one stop, or swap two stops between trips while the total km falls */
   for (let it = 0, better = true; better && it < 60; it++) {
     better = false;
     for (let i = 0; i < routes.length && !better; i++) for (let j = 0; j < routes.length && !better; j++) {
       if (i === j) continue; const A = routes[i], B = routes[j], base = cost(A) + cost(B);
-      if (i < j && fits(A.concat(B)) && cost(A.concat(B)) < base - 0.5) { routes = routes.filter((r) => r !== A && r !== B).concat([A.concat(B)]); better = true; break; }
-      for (const s of A) { const A2 = A.filter((x) => x !== s), B2 = B.concat(s); if (fits(B2) && (A2.length ? cost(A2) : 0) + cost(B2) < base - 0.5) { routes[i] = A2; routes[j] = B2; routes = routes.filter((r) => r.length); better = true; break; } }
+      if (i < j && fits(A.concat(B)) && worth(A, B)) { routes = routes.filter((r) => r !== A && r !== B).concat([A.concat(B)]); better = true; break; }
+      for (const s of A) { const A2 = A.filter((x) => x !== s), B2 = B.concat(s); if (fits(B2) && cost(A2) + cost(B2) < base - 2) { routes[i] = A2; routes[j] = B2; routes = routes.filter((r) => r.length); better = true; break; } }
       if (better || i > j) continue;
-      for (const s of A) { for (const t of B) { const A2 = A.filter((x) => x !== s).concat(t), B2 = B.filter((x) => x !== t).concat(s); if (fits(A2) && fits(B2) && cost(A2) + cost(B2) < base - 0.5) { routes[i] = A2; routes[j] = B2; better = true; break; } } if (better) break; }
+      for (const s of A) { for (const t of B) { const A2 = A.filter((x) => x !== s).concat(t), B2 = B.filter((x) => x !== t).concat(s); if (fits(A2) && fits(B2) && cost(A2) + cost(B2) < base - 2) { routes[i] = A2; routes[j] = B2; better = true; break; } } if (better) break; }
     }
   }
   const veh = (cr) => C.vehicles.find((v) => cr <= (v.crates || 0) + 1e-9) || C.vehicles[C.vehicles.length - 1];
   const rate = (v) => { const t = v && v.transporter ? transporterOf(v.transporter) : null, km = logi().transporters.filter((x) => x.mode === "km"); const T = t || (km.length === 1 ? km[0] : null); return T && T.mode === "km" && T.rate > 0 ? T.rate : null; };
   routes.concat(big).forEach((r) => {
-    const P = rtPermBest(dep, r), crates = r.reduce((a, s) => a + s.crates, 0), v = veh(crates), rt = rate(v);
-    out.trips.push({ stops: P.order, km: P.km, crates, value: r.reduce((a, s) => a + s.value, 0), orders: P.order.reduce((a, s) => a.concat(s.orders), []), long: P.order.some((s) => rtLongDistrict(s.district)), vehicle: v, util: v && v.crates ? crates / v.crates : null, over: crates > capMax + 1e-9, cost: rt != null ? P.km * rt : null, first: P.order.reduce((a, s) => (s.first < a ? s.first : a), "9") });
+    const P = best(r), cr = crates(r), v = veh(cr), rt = rate(v), orders = P.order.reduce((a, s) => a.concat(s.orders), []);
+    const t = { stops: P.order, km: P.km, crates: cr, value: r.reduce((a, s) => a + s.value, 0), orders, long: P.order.some((s) => rtLongDistrict(s.district)), vehicle: v, util: v && v.crates ? cr / v.crates : null, over: cr > capMax + 1e-9, cost: rt != null ? P.km * rt : null, first: P.order.reduce((a, s) => (s.first < a ? s.first : a), "9") };
+    t.hrs = rtHrs(t.km, t.stops.length, C); t.tooLong = t.hrs > C.dayHrs + 1e-9;
+    t.wait = orders.reduce((a, o) => Math.max(a, rtWait(o)), 0); t.waitBy = orders.slice().sort((a, b) => rtWait(b) - rtWait(a))[0];
+    const fill = rtFill(t, C), byFill = t.util != null && t.util >= fill - 1e-9, byCost = t.cost != null && t.value > 0 && t.cost / t.value <= C.costPct;
+    t.worth = t.over || byFill || byCost;
+    t.needCr = t.worth || !v ? 0 : Math.max(1, Math.ceil(fill * v.crates - cr));
+    t.forced = orders.some((o) => o.rtGo);
+    t.status = t.worth ? "go" : t.forced || t.wait >= C.maxWait ? "overdue" : "fill";
+    out.trips.push(t);
   });
-  out.trips.sort((a, b) => (a.first < b.first ? -1 : 1));
   out.km = out.trips.reduce((a, t) => a + t.km, 0); out.alone = stops.reduce((a, s) => a + 2 * rtRoad(dep, s), 0);
-  /* suggestions for each trip */
+  /* who could add an order to a trip: same spot, or a small detour; on a long route, anyone in the same district */
   const busy = new Set(pend.map((o) => o.dist));
   out.trips.forEach((t) => {
-    const spare = (t.vehicle ? t.vehicle.crates : capMax) - t.crates, path = [dep].concat(t.stops, [dep]), calls = [];
+    const spare = (t.vehicle ? t.vehicle.crates : capMax) - t.crates, path = [dep].concat(t.stops, [dep]), calls = [], dists = new Set(t.stops.map((s) => key(s.district)));
     D.distributors.forEach((d) => {
-      if (busy.has(d.name)) return;
-      rtLocs(d).forEach((l) => {
-        const same = t.stops.some((s) => rtSame(s, l)); if (!same && t.stops.length >= C.maxStops) return;
+      if (busy.has(d.name) || /^pickup$/i.test(d.name)) return;
+      rtSugLocs(d).forEach((l) => {
+        const same = !l.town && t.stops.some((s) => rtSame(s, l)); if (!same && t.stops.length >= C.maxStops) return;
         let det = same ? 0 : 1e9; if (!same) for (let i = 0; i < path.length - 1; i++) det = Math.min(det, rtRoad(path[i], l) + rtRoad(l, path[i + 1]) - rtRoad(path[i], path[i + 1]));
-        if (det > C.nearKm) return; const rh = rtRhythm(d.name), prev = calls.find((c) => c.d === d);
-        if (!prev || det < prev.det) { if (prev) calls.splice(calls.indexOf(prev), 1); calls.push({ d, l, det, same, rh, due: rh.gap != null && rh.days != null && rh.days >= rh.gap }); }
+        const inDist = t.long && dists.has(key(l.district));
+        if (det > C.nearKm && !(inDist && det <= Math.max(C.nearKm, 45))) return;
+        if (!same && rtHrs(t.km + det, t.stops.length + 1, C) > C.dayHrs + 1e-9) return; /* it would not fit in the day */
+        const rh = rtRhythm(d.name), prev = calls.find((c) => c.d === d);
+        if (!prev || det < prev.det) { if (prev) calls.splice(calls.indexOf(prev), 1); calls.push({ d, l, det, same, rh, due: rh.gap != null && rh.days != null && rh.days >= rh.gap, usual: rtUsualCrates(d.name) }); }
       });
     });
-    t.calls = spare > 0 ? calls.sort((a, b) => (a.due !== b.due ? (a.due ? -1 : 1) : a.det - b.det)).slice(0, 4) : [];
-    t.light = t.util != null && t.util < 0.35 && (t.long || t.km > 100);
+    t.calls = spare > 0 ? calls.sort((a, b) => (a.due !== b.due ? (a.due ? -1 : 1) : a.det - b.det)).slice(0, 5) : [];
     t.spare = spare;
+    /* the calls that would most likely make it worth running */
+    if (t.status !== "go" && t.needCr > 0) { let got = 0; t.fillBy = []; t.calls.forEach((c) => { if (got >= t.needCr || !c.usual) return; t.fillBy.push(c); got += Math.min(c.usual, t.spare - got); }); t.fillGot = got; }
   });
+  /* the days: trips worth running (and ones that have waited too long) go first, oldest waiting first;
+     each vehicle does what fits in its working day (two short trips can share a day) */
+  const rank = (t) => (t.status === "overdue" ? 0 : 1);
+  const go = out.trips.filter((t) => t.status !== "fill").sort((a, b) => rank(a) - rank(b) || b.wait - a.wait || b.crates - a.crates || (a.first < b.first ? -1 : 1));
+  out.fill = out.trips.filter((t) => t.status === "fill").sort((a, b) => b.wait - a.wait || b.crates - a.crates);
+  const start = NOW().getHours() >= 14 ? 1 : 0, cal = [];
+  go.forEach((t) => {
+    for (let d = start; d < start + 30; d++) {
+      const day = (cal[d] = cal[d] || { d, date: addDays(ymd(NOW()), d), runs: C.vehicles.map((v) => ({ v, left: C.dayHrs, trips: [] })) });
+      const fitsV = day.runs.filter((r) => r.v.crates + 1e-9 >= t.crates || t.over).filter((r) => r.left + 1e-9 >= t.hrs || (!r.trips.length && t.tooLong)).sort((a, b) => a.v.crates - b.v.crates);
+      if (!fitsV.length) continue;
+      const run = fitsV[0]; run.trips.push(t); run.left -= t.hrs; t.day = day.date; t.onVeh = run.v; t.vehicle = run.v; t.util = run.v.crates ? t.crates / run.v.crates : t.util; break;
+    }
+  });
+  out.days = cal.filter(Boolean).map((day) => ({ date: day.date, runs: day.runs.filter((r) => r.trips.length) })).filter((x) => x.runs.length);
+  out.order = []; out.days.forEach((day) => day.runs.forEach((r) => r.trips.forEach((t) => out.order.push(t))));
+  out.fill.forEach((t) => out.order.push(t));
+  out.trips = out.order; /* in the order they go */
   return out;
 }
 /* ---------- the Route plan screen (Dispatch → Route plan) ---------- */
 const rtDirUrl = (dep, stops) => `https://www.google.com/maps/dir/?api=1&origin=${dep.lat},${dep.lng}&destination=${dep.lat},${dep.lng}&travelmode=driving&waypoints=${stops.map((s) => `${s.lat},${s.lng}`).join("%7C")}`;
+const rtHrsTxt = (h) => { const m = Math.round(h * 4) / 4; return (m % 1 ? nf(Math.floor(m)) + (m % 1 === 0.5 ? "½" : m % 1 === 0.25 ? "¼" : "¾") : nf(m)) + " h"; };
+const rtDayName = (d) => { const n = daysBetween(ymd(NOW()), d); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][toDate(d).getDay()]} ${fmtDate(d)}`; };
+function rtWhy(t, C) {
+  const fill = rtFill(t, C), money = SEE_MONEY;
+  if (t.status === "go") return `${t.util != null && t.util >= fill - 1e-9 ? `${pct(t.util, 0)} full` : `logistics about ${pct(t.cost / t.value, 1)} of sales`}${t.wait ? ` · oldest order waiting ${t.wait} day${t.wait > 1 ? "s" : ""}` : ""}`;
+  if (t.status === "overdue") return t.forced ? "You chose to send it as it is" : `${esc(shortOf(t.waitBy.dist))} has waited ${t.wait} day${t.wait > 1 ? "s" : ""}, so it goes even though it is only ${pct(t.util || 0, 0)} full`;
+  return `Only ${pct(t.util || 0, 0)} of the ${esc(t.vehicle ? t.vehicle.name : "vehicle")} for a ${nf(t.km, 0)} km ${t.long ? "long route" : "run"}${money && t.cost != null ? ` (about ${rs(t.cost)}, ${pct(t.cost / Math.max(1, t.value), 1)} of sales)` : ""}`;
+}
 function rtTripHtml(t, i, P) {
   const C = P.C, money = SEE_MONEY, dep = C.depot, v = t.vehicle;
   const node = (n, cls, title, sub, leg) => `<div class="rt-node"><span class="rt-dot ${cls}">${n}</span><span class="grow" style="min-width:0"><div class="rt-head">${title}${leg != null ? `<span class="rt-leg">${nf(leg, 0)} km</span>` : ""}</div>${sub}</span></div>`;
   let prev = dep;
-  const stopsHtml = t.stops.map((s, k) => { const leg = rtRoad(prev, s); prev = s; return node(k + 1, "", `<div class="row-title clip">${esc(s.place || s.name || "Stop")}${s.district ? `<span class="dim" style="font-weight:500"> · ${esc(s.district)}</span>` : ""}</div>`, `<div class="rt-ords">${s.orders.map((o) => `<button class="rt-ord" data-act="orderSheet" data-id="${esc(o.id)}"><span class="clip">${esc(shortOf(o.dist))}</span><span class="dim">${nf(o.crates, 1)} cr${money ? " · " + rs(o.value) : ""}</span>${rtShort(o, C) > 0 ? `<span class="pill warn" style="height:20px;font-size:11px">below min</span>` : ""}</button>`).join("")}</div>`, leg); }).join(""), approx = t.stops.filter((s) => s.approx).length;
+  const stopsHtml = t.stops.map((s, k) => { const leg = rtRoad(prev, s); prev = s; return node(k + 1, "", `<div class="row-title clip">${esc(s.place || s.name || "Stop")}${s.district ? `<span class="dim" style="font-weight:500"> · ${esc(s.district)}</span>` : ""}</div>`, `<div class="rt-ords">${s.orders.map((o) => `<button class="rt-ord" data-act="orderSheet" data-id="${esc(o.id)}"><span class="clip">${esc(shortOf(o.dist))}</span><span class="dim">${nf(o.crates, 1)} cr${money ? " · " + rs(o.value) : ""} · ${rtWait(o) ? rtWait(o) + "d" : "today"}</span>${rtShort(o, C) > 0 ? `<span class="pill warn" style="height:20px;font-size:11px">below min</span>` : ""}</button>`).join("")}</div>`, leg); }).join(""), approx = t.stops.filter((s) => s.approx).length;
   const back = rtRoad(prev, dep);
-  const head = `<div class="hstack between wrap gap-8"><div class="hstack gap-8 wrap"><span class="card-title">Trip ${i + 1}</span><span class="pill ${t.long ? "tint" : "plain"}">${t.long ? "Long route" : "Short route"}</span>${t.over ? `<span class="pill bad">Too big for one vehicle</span>` : ""}</div><span class="row-sub num">${nf(t.km, 0)} km · ${t.stops.length} stop${t.stops.length > 1 ? "s" : ""} · ${t.orders.length} order${t.orders.length > 1 ? "s" : ""}</span></div>
-    <div class="rt-veh">${ic("truck", "sm")}<span class="grow"><b>${esc(v ? v.name : "Vehicle")}</b> · ${nf(t.crates, 1)} of ${nf(v ? v.crates : P.capMax)} crates${money && t.cost != null ? ` · about ${rs(t.cost)}${t.value > 0 ? ` (${pct(t.cost / t.value, 1)} of sales)` : ""}` : ""}</span></div><div class="rt-bar${t.util != null && t.util < 0.35 ? " warn" : ""}"><i style="width:${Math.min(100, Math.round((t.util || 0) * 100))}%"></i></div>`;
+  const pill = t.status === "go" ? `<span class="pill good">Worth running</span>` : t.status === "overdue" ? `<span class="pill warn">${t.forced ? "Sending as it is" : "Waited too long"}</span>` : `<span class="pill bad">Not worth running yet</span>`;
+  const head = `<div class="hstack between wrap gap-8"><div class="hstack gap-8 wrap"><span class="card-title">Trip ${i + 1}</span>${pill}<span class="pill ${t.long ? "tint" : "plain"}">${t.long ? "Long route" : "Short route"}</span>${t.over ? `<span class="pill bad">Too big for one vehicle</span>` : ""}</div><span class="row-sub num">${nf(t.km, 0)} km · about ${rtHrsTxt(t.hrs)} · ${t.stops.length} stop${t.stops.length > 1 ? "s" : ""} · ${t.orders.length} order${t.orders.length > 1 ? "s" : ""}</span></div>
+    <div class="row-sub">${rtWhy(t, C)}</div>
+    <div class="rt-veh">${ic("truck", "sm")}<span class="grow"><b>${esc(v ? v.name : "Vehicle")}</b> · ${nf(t.crates, 1)} of ${nf(v ? v.crates : P.capMax)} crates${money && t.cost != null ? ` · about ${rs(t.cost)}${t.value > 0 ? ` (${pct(t.cost / t.value, 1)} of sales)` : ""}` : ""}</span></div><div class="rt-bar${t.status === "go" ? "" : " warn"}"><i style="width:${Math.min(100, Math.round((t.util || 0) * 100))}%"></i></div>`;
   const tips = [];
-  if (t.light) tips.push(`<div class="banner warn">${ic("info", "sm")}<span><b>Light trip:</b> ${pct(t.util, 0)} of the vehicle for about ${nf(t.km, 0)} km${money && t.cost != null ? ` (about ${rs(t.cost)})` : ""}. Hold it a day for more orders in this direction, or fill it with a call below.</span></div>`);
-  if (t.calls.length) tips.push(`<div><div class="group-label" style="padding-top:4px"><span>Could ride on this trip · ${nf(t.spare, 0)} crates free${t.stops.length < C.maxStops ? ` · ${C.maxStops - t.stops.length} stop${C.maxStops - t.stops.length > 1 ? "s" : ""} free` : ""}</span></div><div class="group">${t.calls.map((c) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(c.d.short || c.d.name)}${c.due ? ` <span class="pill good" style="height:20px;font-size:11px">due</span>` : ""}</div><div class="row-sub">${esc(c.l.place || c.l.name)} · ${c.same ? "same stop" : "+" + nf(c.det, 0) + " km"}${c.rh.days != null ? ` · last order ${c.rh.days} day${c.rh.days === 1 ? "" : "s"} ago` : " · no orders yet"}${c.rh.gap ? `, usually every ${c.rh.gap} days` : ""}</div></span>${c.d.phone ? `<a class="btn btn-secondary btn-sm" href="tel:${esc(c.d.phone)}">${ic("phone", "sm")} Call</a>` : ""}</div>`).join("")}</div></div>`);
+  if (t.tooLong) tips.push(`<div class="banner warn">${ic("clock", "sm")}<span><b>Longer than a working day</b> (about ${rtHrsTxt(t.hrs)} against ${nf(C.dayHrs)} h). Plan an early start, or split it.</span></div>`);
+  if (t.status !== "go" && t.needCr > 0) {
+    const fb = t.fillBy || [];
+    tips.push(`<div class="banner ${t.status === "fill" ? "bad" : "warn"}">${ic("info", "sm")}<span><b>About ${nf(t.needCr)} more crate${t.needCr > 1 ? "s" : ""} make this trip worth running</b> (${pct(rtFill(t, C), 0)} of the ${esc(v ? v.name : "vehicle")} for a ${t.long ? "long" : "short"} route).${fb.length ? ` Calling <b>${fb.map((c) => esc(c.d.short || c.d.name)).join("</b> and <b>")}</b> would likely do it: they usually take about ${fb.map((c) => nf(c.usual, 0)).join(" and ")} crates.` : t.calls.length ? " Call the distributors below." : " No other distributor near this route has a location yet: add their locations to get suggestions."}${t.status === "fill" ? " Until then it waits, so nothing goes half empty." : ""}</span></div>`);
+  }
+  if (t.calls.length) tips.push(`<div><div class="group-label" style="padding-top:4px"><span>Could ride on this trip · ${nf(t.spare, 0)} crates free${t.stops.length < C.maxStops ? ` · ${C.maxStops - t.stops.length} stop${C.maxStops - t.stops.length > 1 ? "s" : ""} free` : ""}</span></div><div class="group">${t.calls.map((c) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(c.d.short || c.d.name)}${c.due ? ` <span class="pill good" style="height:20px;font-size:11px">due</span>` : ""}</div><div class="row-sub">${esc(c.l.place || c.l.name)}${c.l.town ? " (district, no pin yet)" : ""} · ${c.same ? "same stop" : "+" + nf(c.det, 0) + " km"}${c.usual ? ` · usually ~${nf(c.usual, 0)} crates` : ""}${c.rh.days != null ? ` · last order ${c.rh.days} day${c.rh.days === 1 ? "" : "s"} ago` : " · no orders yet"}${c.rh.gap ? `, usually every ${c.rh.gap} days` : ""}</div></span>${c.d.phone ? `<a class="btn btn-secondary btn-sm" href="tel:${esc(c.d.phone)}">${ic("phone", "sm")} Call</a>` : ""}</div>`).join("")}</div></div>`);
+  const acts = [];
+  if (CAN_EDIT && t.status !== "fill") acts.push(`<button class="btn btn-primary btn-sm" data-act="rtTick" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("check", "sm")} Tick these for dispatch</button>`);
+  if (CAN_EDIT && t.status === "fill") acts.push(`<button class="btn btn-secondary btn-sm" data-act="rtForce" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("truck", "sm")} Send anyway</button>`);
+  if (CAN_EDIT && t.forced) acts.push(`<button class="btn btn-secondary btn-sm" data-act="rtUnforce" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">Wait to fill it</button>`);
+  acts.push(`<a class="btn btn-secondary btn-sm" href="${esc(rtDirUrl(dep, t.stops))}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Route in Google Maps</a>`);
+  if (CAN_EDIT) acts.push(`<button class="btn btn-secondary btn-sm" data-act="rtHoldTrip" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("clock", "sm")} Send this trip later</button>`);
   return `<div class="card card-pad rt-trip">${head}
     <div class="rt-path">${node(ic("home", "sm"), "home", `<div class="row-title">${esc(dep.name || "Cold store")}</div>`, `<div class="row-sub">${esc(dep.place || "")} · start</div>`)}${stopsHtml}${node(ic("home", "sm"), "home", `<div class="row-title">Back to ${esc(dep.name || "the cold store")}</div>`, "", back)}</div>
     ${approx ? `<div class="row-sub">${approx === t.stops.length ? "All stops use" : approx + " stop" + (approx > 1 ? "s use" : " uses")} the town centre. Exact pins in the distributor profiles make the route sharper.</div>` : ""}${tips.join("")}
-    <div class="hstack gap-8 wrap" style="margin-top:4px">${CAN_EDIT ? `<button class="btn btn-primary btn-sm" data-act="rtTick" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("check", "sm")} Tick these for dispatch</button>` : ""}<a class="btn btn-secondary btn-sm" href="${esc(rtDirUrl(dep, t.stops))}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Route in Google Maps</a>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="rtHoldTrip" data-ids="${esc(t.orders.map((o) => o.id).join(","))}">${ic("clock", "sm")} Send this trip later</button>` : ""}</div></div>`;
+    <div class="hstack gap-8 wrap" style="margin-top:4px">${acts.join("")}</div></div>`;
 }
 function routeView() {
   const P = rtPlan(), C = P.C, money = SEE_MONEY, pend = pendingOrders(), low = pend.filter((o) => rtShort(o, C) > 0);
-  const longN = P.trips.filter((t) => t.long).length, cost = P.trips.reduce((a, t) => a + (t.cost || 0), 0), val = P.trips.reduce((a, t) => a + t.value, 0), costOK = P.trips.length && P.trips.every((t) => t.cost != null);
   const tile = (l, v, u, sub) => `<div class="tile"><div class="tile-label">${esc(l)}</div><div class="tile-value">${v}${u ? `<small>${u}</small>` : ""}</div><div class="tile-sub">${sub}</div></div>`;
   const gaps = [];
   if (P.noDepot) gaps.push(`<div class="banner warn">${ic("alert", "sm")}<span class="grow"><b>Set where trips start.</b> Every trip starts and ends at the cold store, so the plan needs its location.</span>${CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="locEdit" data-depot="1">Set it</button>` : ""}</div>`);
   if (P.need.length) gaps.push(`<div class="card card-pad"><div class="card-title">Where do these go?</div><div class="row-sub" style="margin:4px 0 10px">These distributors have more than one delivery location.</div><div class="stack gap-12">${P.need.map((o) => `<div><div class="row-title">${esc(o.dist)} <span class="dim" style="font-weight:500">· ${nf(o.crates, 1)} crates</span></div><div class="chips" style="margin:6px 0 0">${rtLocs(distByKey[key(o.dist)]).map((l) => `<button class="chip" data-act="orderLoc" data-back="plan" data-id="${esc(o.id)}" data-loc="${esc(l.id)}" aria-pressed="false"${CAN_EDIT ? "" : " disabled"}>${esc(l.name || l.place)}</button>`).join("")}</div></div>`).join("")}</div></div>`);
   if (P.noLoc.length) { const ds = [...new Set(P.noLoc.map((o) => o.dist))]; gaps.push(`<div><div class="group-label"><span>No delivery location yet · not planned</span><span>${ds.length}</span></div><div class="group">${ds.map((n) => `<button class="row" data-act="${CAN_EDIT ? "locEdit" : "distSheet"}" data-name="${esc(n)}"><span class="attn-ic warn">${ic("pin")}</span><span class="grow"><div class="row-title clip">${esc(n)}</div><div class="row-sub">${esc((distByKey[key(n)] || {}).district || "District not set")} · ${CAN_EDIT ? "tap to add where they take delivery" : "location not set"}</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>`); }
   const lowHtml = low.length ? `<div><div class="group-label"><span>Below the ${money ? rs(C.minOrder) + " " : ""}minimum order${money ? " (" + rtBasisTxt(C) + ")" : ""}</span><span>${low.length}</span></div><div class="group">${low.map((o) => { const u = rtUsual(o, 3), d = distByKey[key(o.dist)] || {}; return `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">${money ? rs(rtOrdVal(o, C)) + " · " : ""}<b style="color:var(--warn)">${money ? rs(rtShort(o, C)) + " more" : "more needed"}</b> to reach the minimum${u.length ? ` · usually takes ${u.map(esc).join(", ")}` : ""}</div></span>${d.phone ? `<a class="btn btn-secondary btn-sm" href="tel:${esc(d.phone)}">${ic("phone", "sm")} Call</a>` : ""}</div>`; }).join("")}</div></div>` : "";
-  const sumHtml = P.trips.length ? `<div class="tiles tiles-4">${tile("Trips", nf(P.trips.length), "", `${longN} long · ${P.trips.length - longN} short`)}${tile("Crates", nf(P.trips.reduce((a, t) => a + t.crates, 0), 0), "", `${P.stops.length} stop${P.stops.length > 1 ? "s" : ""} · ${pend.length - P.need.length - P.noLoc.length - P.later.length} orders`)}${tile("Estimated km", nf(P.km, 0), "km", P.alone - P.km > 1 ? `${nf(P.alone - P.km, 0)} km less than a trip per stop` : "Straight-line × road factor")}${money && costOK ? tile("Estimated cost", rs(cost), "", val > 0 ? `${pct(cost / val, 1)} of these sales` : "") : tile("Vehicles", nf(C.vehicles.length), "", C.vehSet ? C.vehicles.map((v) => v.name).join(", ") : "Set them in Setup")}</div>
-    ${P.trips.length > C.vehicles.length ? `<div class="banner info">${ic("truck", "sm")}<span>${P.trips.length} trips and ${C.vehicles.length} vehicle${C.vehicles.length > 1 ? "s" : ""}: send them in the order shown (oldest orders first). Trips ${C.vehicles.length + 1} onwards go next or need another vehicle.</span></div>` : ""}` : "";
+  const goN = P.trips.length - P.fill.length, planned = P.trips.reduce((a, t) => a + t.orders.length, 0);
+  const sumHtml = P.trips.length ? `<div class="tiles tiles-4">${tile("Trips ready", nf(goN), "", `${P.days.length ? `over ${P.days.length} day${P.days.length > 1 ? "s" : ""}` : "none yet"}${P.fill.length ? ` · ${P.fill.length} to fill` : ""}`)}${tile("Crates", nf(P.trips.reduce((a, t) => a + t.crates, 0), 0), "", `${P.stops.length} stop${P.stops.length > 1 ? "s" : ""} · ${planned} orders`)}${tile("Estimated km", nf(P.km, 0), "km", P.alone - P.km > 1 ? `${nf(P.alone - P.km, 0)} km less than a trip per stop` : "Straight-line × road factor")}${tile("Working day", nf(C.dayHrs), "h", `${nf(C.speed)} km/h · ${nf(C.stopMin)} min a stop`)}</div>` : "";
+  let n = 0;
+  const daysHtml = P.days.map((day) => `<div><div class="group-label"><span>${esc(rtDayName(day.date))}</span><span>${day.runs.map((r) => `${esc(r.v.name)}: ${r.trips.length} trip${r.trips.length > 1 ? "s" : ""}, about ${rtHrsTxt(r.trips.reduce((a, t) => a + t.hrs, 0))}`).join(" · ")}</span></div><div class="rt-trips">${day.runs.map((r) => r.trips.map((t) => rtTripHtml(t, n++, P)).join("")).join("")}</div></div>`).join("");
+  const fillHtml = P.fill.length ? `<div><div class="group-label"><span>Not worth running yet · fill these first</span><span>${P.fill.length}</span></div><div class="rt-trips">${P.fill.map((t) => rtTripHtml(t, n++, P)).join("")}</div></div>` : "";
   const laterHtml = P.later.length ? `<div><div class="group-label"><span>Sending later · not in these trips</span>${CAN_EDIT && P.later.length > 1 ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtBackAll">Bring all back</button>` : `<span>${P.later.length}</span>`}</div><div class="group">${P.later.map((o) => `<div class="row"><span class="attn-ic plain">${ic("clock", "sm")}</span><span class="grow" style="min-width:0;cursor:pointer" data-act="orderSheet" data-id="${esc(o.id)}"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">${nf(o.crates, 1)} crates${money ? " · " + rs(o.value) : ""} · held ${o.later.on ? dayLabel(o.later.on).toLowerCase() : ""}${o.later.by ? " by " + esc(String(o.later.by).split(" ")[0]) : ""}${rtLocOf(o) ? " · " + esc(rtLocOf(o).place || rtLocOf(o).name || "") : ""}</div></span>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="rtBack" data-id="${esc(o.id)}">${ic("repeat", "sm")} Send now</button>` : ""}</div>`).join("")}</div></div>` : "";
   const editBar = CAN_EDIT && pend.length ? `<div class="hstack between wrap gap-8"><span class="row-sub">${P.later.length ? `${P.later.length} order${P.later.length > 1 ? "s" : ""} held for later` : "All waiting orders are planned"}</span><button class="btn btn-secondary btn-sm" data-act="rtEdit">${ic("pencil", "sm")} Edit: choose what goes now</button></div>` : "";
   const body = !pend.length ? `<div class="group"><div class="empty"><div class="big">Nothing to plan</div>Orders waiting for dispatch are planned into trips here.</div></div>`
     : !P.trips.length && P.later.length === pend.length ? `${editBar}<div class="group"><div class="empty"><div class="big">Everything is held for later</div>Tap Send now on an order, or Edit, to plan trips again.</div></div>${laterHtml}`
-    : `${editBar}${gaps.join("")}${sumHtml}${lowHtml}${P.trips.length ? `<div class="rt-trips">${P.trips.map((t, i) => rtTripHtml(t, i, P)).join("")}</div>` : ""}${laterHtml}
-      <div class="row-sub">Distances are estimates from the pins (straight line × ${(D.routing && D.routing.roadFactor) || 1.3} for roads). At most ${C.maxStops} stops a trip; distributors at the same spot count as one stop. Kollam or Trivandrum on a trip makes it a long route. Swiggy and Zepto deliveries are not planned here.${CAN_EDIT ? ` <button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtSettings">Planning settings</button>` : ""}</div>`;
-  return `<div class="page"><div class="page-head"><div><h1 class="title">Dispatch</h1><div class="subtitle">Milk-run trips for the orders waiting, worked out from where each distributor takes delivery.</div></div></div>${dispSeg()}${body}</div>`;
+    : `${editBar}${gaps.join("")}${sumHtml}${lowHtml}${daysHtml}${fillHtml}${laterHtml}
+      <div class="row-sub">Trips are grouped by direction so each one fits a working day (driving at about ${nf(C.speed)} km/h, ${nf(C.stopMin)} minutes at each stop), on the smallest vehicle it fits. Trips worth running go first, oldest waiting first; a trip under ${pct(C.fillLong, 0)} full on a long route (${pct(C.fillShort, 0)} on a short one) waits to be filled unless an order has waited ${nf(C.maxWait)} days. Distances are estimates (straight line × ${(D.routing && D.routing.roadFactor) || 1.3}). Swiggy and Zepto deliveries are not planned here.${CAN_EDIT ? ` <button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="rtSettings">Planning settings</button>` : ""}</div>`;
+  return `<div class="page"><div class="page-head"><div><h1 class="title">Dispatch</h1><div class="subtitle">Milk-run trips for the orders waiting: grouped by direction, day by day, the ones worth running first.</div></div></div>${dispSeg()}${body}</div>`;
 }
+/* send a trip that is not full yet anyway, or go back to waiting for it to fill */
+ACT.rtForce = (el) => { if (!CAN_EDIT) return; const ids = (el.dataset.ids || "").split(",").filter(Boolean), names = []; ids.forEach((id) => { const o = orderById(id); if (o && o.status === "Pending") { o.rtGo = iso(NOW()); names.push(shortOf(o.dist)); } }); logActivity("Trip sent as it is", names.join(", "), "Sent before it was full"); render(); toast("Planned to go as it is", "truck"); };
+ACT.rtUnforce = (el) => { if (!CAN_EDIT) return; const ids = (el.dataset.ids || "").split(",").filter(Boolean), names = []; ids.forEach((id) => { const o = orderById(id); if (o && o.rtGo) { delete o.rtGo; names.push(shortOf(o.dist)); } }); logActivity("Trip waits to be filled", names.join(", "), ""); render(); toast("Waiting to fill it", "clock"); };
 const dispSeg = () => `<div class="hstack gap-12 wrap">${seg("dispTab", S.dispTab || "orders", [["orders", "Orders"], ["route", "Route plan"]])}</div>`;
 ACT.rtTick = (el) => { if (!CAN_EDIT) return; const ids = (el.dataset.ids || "").split(",").filter(Boolean); S.picked = {}; ids.forEach((id) => (S.picked[id] = true)); S.dispTab = "orders"; render(); toast(`${ids.length} order${ids.length > 1 ? "s" : ""} ticked. Create the pick list next.`); };
 ACT.rtSettings = () => { S.setupTab = "settings"; go("setup"); setTimeout(() => { const e = $("#rt-settings"); if (e) e.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80); };
@@ -8983,14 +9069,22 @@ function routeSettingsHtml() {
       ${fld("rt-near", "Suggest distributors within (km of a route)", C.nearKm, { type: "number", step: "1", disabled: ro })}
       ${fld("rt-min", "Minimum order (₹)", C.minOrder, { type: "number", step: "1", disabled: ro, hint: "Orders below this get a nudge to add products." })}
       ${fld("rt-basis", "Minimum counted on", C.minBasis, { options: [["net", "Order value before GST"], ["gst", "Invoice value incl. GST"]], disabled: ro })}
+      ${fld("rt-day", "Longest working day for a trip (hours)", C.dayHrs, { type: "number", step: "0.5", disabled: ro, hint: "Loading, driving and unloading together." })}
+      ${fld("rt-speed", "Average speed with traffic (km/h)", C.speed, { type: "number", step: "1", disabled: ro })}
+      ${fld("rt-stopmin", "Minutes at each stop", C.stopMin, { type: "number", step: "5", disabled: ro })}
+      ${fld("rt-filllong", "Long route worth running from (% full)", Math.round(C.fillLong * 100), { type: "number", step: "5", disabled: ro, hint: "Kollam and Trivandrum trips." })}
+      ${fld("rt-fillshort", "Short route worth running from (% full)", Math.round(C.fillShort * 100), { type: "number", step: "5", disabled: ro })}
+      ${fld("rt-wait", "Send anyway after an order waits (days)", C.maxWait, { type: "number", step: "1", disabled: ro })}
     </div>${ro ? "" : `<button class="btn btn-primary" style="margin-top:16px" data-act="rtSave">${ic("check", "sm")} Save planning settings</button>`}</div>`;
 }
 ACT.rtSave = () => {
   if (!CAN_EDIT) return; const R = (D.routing = D.routing || {});
   const st = Math.round(+val("rt-stops") || 0), near = +val("rt-near"), min = +val("rt-min");
   if (!(st >= 1 && st <= 10)) { toast("Stops on one trip: a number from 1 to 10", "info"); return; }
-  Object.assign(R, { maxStops: st, nearKm: near >= 0 ? near : 20, minOrder: min >= 0 ? Math.round(min) : 60000, minBasis: val("rt-basis") === "gst" ? "gst" : "net" });
-  logActivity("Route planning settings saved", "", `${st} stops a trip · minimum ${rs(R.minOrder)} (${R.minBasis === "gst" ? "incl. GST" : "before GST"}) · suggest within ${R.nearKm} km`); render(); toast("Planning settings saved");
+  const num = (id, lo, hi, d) => { const v = +val(id); return v >= lo && v <= hi ? v : d; };
+  Object.assign(R, { maxStops: st, nearKm: near >= 0 ? near : 20, minOrder: min >= 0 ? Math.round(min) : 60000, minBasis: val("rt-basis") === "gst" ? "gst" : "net",
+    dayHrs: num("rt-day", 4, 20, 12), speed: num("rt-speed", 10, 90, 40), stopMin: num("rt-stopmin", 0, 180, 40), fillLong: num("rt-filllong", 0, 100, 60) / 100, fillShort: num("rt-fillshort", 0, 100, 30) / 100, maxWait: Math.round(num("rt-wait", 1, 30, 3)) });
+  logActivity("Route planning settings saved", "", `${st} stops a trip · ${R.dayHrs} h day at ${R.speed} km/h, ${R.stopMin} min a stop · worth running from ${Math.round(R.fillLong * 100)}% (long) / ${Math.round(R.fillShort * 100)}% (short) · send after ${R.maxWait} days · minimum ${rs(R.minOrder)} (${R.minBasis === "gst" ? "incl. GST" : "before GST"}) · suggest within ${R.nearKm} km`); render(); toast("Planning settings saved");
 };
 ACT.vehEdit = (el) => {
   if (!CAN_EDIT) return; const R = D.routing || {}, v = (R.vehicles || []).find((x) => x.id === (el && el.dataset.id)) || null, trs = logi().transporters.map((t) => t.name);
