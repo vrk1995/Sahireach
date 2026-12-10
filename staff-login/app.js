@@ -5377,7 +5377,7 @@ ACT.inbEmail = async (el) => {
 /* ===== PRODUCT CATALOGUE for distributors, made from the live stock (Stock → Product catalogue) =====
    The same design as the October catalogue: a cover, "The range" page, then each category with a card per
    product (trade price and MRP). In it: every product in stock, plus the ones still being ordered that are out
-   of stock for now ("arriving soon"); never a product set to Don't order that has no stock, a retired old pack,
+   of stock for now; never a product you are not ordering (set to Don't order, or an old pack counted as its new one), a retired old pack,
    or one with no distributor price. Best sellers: the products the plan counts as Hero in that category, and
    always at least the two highest-selling ones (last 90 days). New: products first taken in the last 2 months
    (from the first sale, order or purchase), unless they were already in a catalogue given out before that;
@@ -5446,7 +5446,7 @@ function catBuild(mode) {
     if (!s.sap || ret.has(s.sap)) return;
     const r = replBySap[s.sap] || {}, avail = stockSplit(s, P).avail, has = avail > 1e-9, dont = r.cls === "Don't order" || r.rule === "Don't order" || r.cls === "Same SKU";
     const nm = catName(s.name || (catBySap[s.sap] || {}).name);
-    if (!has && dont) { left.dont.push(nm.short); return; }
+    if (dont) { left.dont.push(nm.short); return; } /* not ordering it: left out, stock or not */
     if (!has && mode === "stock") { left.noStock.push(nm.short); return; }
     const p = price(s.sap); if (p == null || !(p > 0)) { left.noPrice.push(nm.short); return; }
     out.push({ sap: s.sap, name: s.name, short: nm.short, pack: nm.pack, ml: nm.ml, cat: s.cat || (catBySap[s.sap] || {}).cat || "", price: Math.round(p), mrp: s.mrp || (catBySap[s.sap] || {}).mrp || null, has, sold: sold[s.sap] || 0, perDay: r.perDay || 0, cls: r.cls || "", isNew: catIsNew(s.sap, first, start) });
@@ -5474,8 +5474,8 @@ function catSheetHtml() {
   return `<div class="banner info">${ic("info", "sm")}<span>The October catalogue's design, made from today's stock and prices. <b>Best seller</b>: the plan's Hero products in each category, and always the two best-selling ones (last 90 days). <b>New</b>: taken in the last 2 months${CAN_EDIT ? "; tap New on a product to switch it on or off" : ""}.</span></div>
     <div class="chips" style="margin:0">${chip("range", `In stock + still ordered (${catBuild("range").items.length})`)}${chip("stock", `In stock now only (${catBuild("stock").items.length})`)}</div>
     <div class="tiles tiles-4"><div class="tile"><div class="tile-label">Products</div><div class="tile-value">${n}</div><div class="tile-sub">${B.inStock} in stock now</div></div><div class="tile"><div class="tile-label">Categories</div><div class="tile-value">${B.secs.length}</div><div class="tile-sub">one page or two each</div></div><div class="tile"><div class="tile-label">Best sellers</div><div class="tile-value">${hb}</div><div class="tile-sub">at least 2 a category</div></div><div class="tile"><div class="tile-label">New</div><div class="tile-value">${nw}</div><div class="tile-sub">taken in 2 months</div></div></div>
-    ${B.secs.map((g, i) => `<div><div class="group-label"><span>${String(i + 1).padStart(2, "0")} · ${esc(g.d.title)}</span><span>${g.items.length} products · ${g.heroes} best seller${g.heroes === 1 ? "" : "s"}${g.news ? ` · ${g.news} new` : ""}</span></div><div class="group">${g.items.map((x) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(x.short)}${x.hero ? ` <span class="pill good" style="height:20px;font-size:11px">Best seller</span>` : ""}${!x.has ? ` <span class="pill plain" style="height:20px;font-size:11px">Arriving soon</span>` : ""}</div><div class="row-sub">${esc(x.pack || "")} · your price Rs ${nf(x.price)} · MRP ${x.mrp ? "Rs " + nf(x.mrp) : "–"}</div></span>${CAN_EDIT ? `<button class="chip" data-act="catNew" data-sap="${esc(x.sap)}" aria-pressed="${x.isNew}">New</button>` : x.isNew ? `<span class="pill tint">New</span>` : ""}</div>`).join("")}</div></div>`).join("")}
-    ${B.left.dont.length || B.left.noPrice.length || B.left.noStock.length ? `<div class="row-sub">${[B.left.noStock.length ? `Out of stock, left out: ${B.left.noStock.map(esc).join(", ")}.` : "", B.left.dont.length ? `Not ordered and no stock, left out: ${B.left.dont.map(esc).join(", ")}.` : "", B.left.noPrice.length ? `No distributor price yet, left out: ${B.left.noPrice.map(esc).join(", ")}.` : ""].filter(Boolean).join(" ")}</div>` : ""}`;
+    ${B.secs.map((g, i) => `<div><div class="group-label"><span>${String(i + 1).padStart(2, "0")} · ${esc(g.d.title)}</span><span>${g.items.length} products · ${g.heroes} best seller${g.heroes === 1 ? "" : "s"}${g.news ? ` · ${g.news} new` : ""}</span></div><div class="group">${g.items.map((x) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(x.short)}${x.hero ? ` <span class="pill good" style="height:20px;font-size:11px">Best seller</span>` : ""}</div><div class="row-sub">${esc(x.pack || "")} · your price Rs ${nf(x.price)} · MRP ${x.mrp ? "Rs " + nf(x.mrp) : "–"}</div></span>${CAN_EDIT ? `<button class="chip" data-act="catNew" data-sap="${esc(x.sap)}" aria-pressed="${x.isNew}">New</button>` : x.isNew ? `<span class="pill tint">New</span>` : ""}</div>`).join("")}</div></div>`).join("")}
+    ${B.left.dont.length || B.left.noPrice.length || B.left.noStock.length ? `<div class="row-sub">${[B.left.noStock.length ? `Out of stock, left out: ${B.left.noStock.map(esc).join(", ")}.` : "", B.left.dont.length ? `Not being ordered, left out: ${B.left.dont.map(esc).join(", ")}.` : "", B.left.noPrice.length ? `No distributor price yet, left out: ${B.left.noPrice.map(esc).join(", ")}.` : ""].filter(Boolean).join(" ")}</div>` : ""}`;
 }
 ACT.catMode = (el) => { S.cat.mode = el.dataset.v; part("sheet-body", catSheetHtml()); };
 ACT.catNew = (el) => {
@@ -5596,7 +5596,7 @@ function catDraw(B, A) {
         if (hero) { fill(C.heroBg); stroke(C.teal, 1.5); } else { fill(C.white); stroke(C.hair, 0.75); }
         doc.roundedRect(cx, cy, cw, ch, 10, 10, "FD");
         const nameY = cy + (b.compact ? 19.5 : 23); let fs = 11.4; font("Outfit", "medium", fs, C.navy); if (b.compact) while (fs > 9 && doc.getTextWidth(x.short) > cw - 26) { fs -= 0.4; doc.setFontSize(fs); } const nl = doc.splitTextToSize(x.short, cw - 26).slice(0, b.compact ? 1 : 2); nl.forEach((s, i) => text(s, cx + 13, nameY + i * 13.2));
-        font("Outfit", "light", 8.4, C.ink2); text(x.pack + (x.has ? "" : "  ·  arriving soon"), cx + 13, nameY + (nl.length - 1) * 13.2 + 16.4);
+        font("Outfit", "light", 8.4, C.ink2); text(x.pack, cx + 13, nameY + (nl.length - 1) * 13.2 + 16.4);
         const ly = cy + ch - (b.compact ? 29 : 34), py = cy + ch - (b.compact ? 11 : 15.4);
         caps("Your price", cx + 13, ly, 5.6, C.slate); caps("MRP", cx + cw - 12.5, ly, 5.6, C.slate, { align: "right" });
         font("Outfit", "bold", 16, hero ? C.tealD : C.navy); text(`Rs ${Math.round(x.price)}`, cx + 13, py); doc.setTextColor(...C.navy); text(x.mrp ? `Rs ${Math.round(x.mrp)}` : "–", cx + cw - 12.5, py, { align: "right" });
