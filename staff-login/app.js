@@ -3180,7 +3180,7 @@ VIEWS.stock = () => {
     : tab === "ageing" ? ageingHtml()
     : tab === "purchases" ? purchasesHtml() : missedHtml();
   return `<div class="page">
-    <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
+    <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="catSheet">${ic("doc", "sm")} Product catalogue</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
     <div class="tiles"><div class="tile"><div class="tile-label">Current stock</div><div class="tile-value">${nf(crates, 0)}<small>crates</small></div><div class="tile-sub">At Tropicana now, SahiReach stock</div></div><div class="tile"><div class="tile-label">Reserved</div><div class="tile-value" ${T.res > 0.05 ? 'style="color:var(--warn)"' : ""}>${nf(T.res, 0)}<small>crates</small></div><div class="tile-sub">${nPend ? `${nPend} order${nPend > 1 ? "s" : ""} not yet dispatched` : "No orders waiting"}${T.held > 0.05 ? ` · ${nf(T.held, 0)} for Swiggy / Zepto` : ""}</div></div><div class="tile"><div class="tile-label">Available for sale</div><div class="tile-value" style="color:var(--good)">${nf(T.avail, 0)}<small>crates</small></div><div class="tile-sub">${inStock} of ${own.length} products can be sold</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Current stock at cost</div><div class="tile-value">₹${lakh(cost)}<small>L</small></div><div class="tile-sub">₹${lakh(T.vAvail)} L available for sale</div></div>` : ""}<div class="tile"><div class="tile-label">Quick commerce stock</div><div class="tile-value">${nf(qcCr, 0)}<small>crates</small></div><div class="tile-sub">${QT.res > 0.05 ? `${nf(QT.res, 0)} reserved · ${nf(QT.avail, 0)} available` : "Shared by Swiggy and Zepto"}</div></div><button class="tile" data-act="stockLow"><div class="tile-label"><span>Below reorder point</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--bad)">${low}</div><div class="tile-sub">Hero and Core products to reorder</div></button>${(() => { const T = slowSum(slowRows()); return `<button class="tile tile-wide-sm" data-act="slowList"><div class="tile-label"><span>Slow moving</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--warn)">${T.n}</div><div class="tile-sub">${SEE_MONEY ? `₹${lakh(T.value)} L tied up · ` : ""}${nf(T.crates, 0)} crates to push</div></button>`; })()}</div>
     ${(() => { const R = (D.recon || {}).last; if (!R) return ""; const open = R.own.open + R.qcs.open; return `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="reconSheet"><span class="attn-ic ${open ? "warn" : "tint"}">${ic(open ? "alert" : "check")}</span><span class="grow"><div class="row-title">Checked with Tropicana's statement for ${esc(fmtDate(R.date || R.asOf))}</div><div class="row-sub">SahiReach ${R.own.match} of ${R.own.n} match · quick commerce ${R.qcs.match} of ${R.qcs.n} match${open ? ` · <b style="color:var(--warn)">${open} to look at</b>` : " · nothing to look at"}${R.ask && R.ask.length ? ` · ${R.ask.length} code${R.ask.length > 1 ? "s" : ""} to link` : ""}</div></span>${ic("chevR", "sm chev")}</button>`; })()}
     ${seg("stockTab", tab, [["own", "Own stock"], ["inbound", "On the way", inbOpen().length || null], ["slow", "Slow moving"], ["ageing", "Stock ageing"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
@@ -5374,6 +5374,250 @@ ACT.inbEmail = async (el) => {
   mailSheet([m], "Email the cold store");
 };
 
+/* ===== PRODUCT CATALOGUE for distributors, made from the live stock (Stock → Product catalogue) =====
+   The same design as the October catalogue: a cover, "The range" page, then each category with a card per
+   product (trade price and MRP). In it: every product in stock, plus the ones still being ordered that are out
+   of stock for now ("arriving soon"); never a product set to Don't order that has no stock, a retired old pack,
+   or one with no distributor price. Best sellers: the products the plan counts as Hero in that category, and
+   always at least the two highest-selling ones (last 90 days). New: products first taken in the last 2 months
+   (from the first sale, order or purchase), unless they were already in a catalogue given out before that;
+   each can be switched on or off by hand. The PDF is drawn with jsPDF in the Outfit and Manrope fonts. */
+const CAT_ASSETS = (HOST && HOST.catAssets) || "https://sahireach.com/staff-login/vendor/";
+/* the catalogue given out on 4 Oct 2026: these products were already in the range then, so they are not new */
+const CAT_SEED = { date: "2026-10-04", saps: "5301202 5301196 5301191 5301193 5301195 5300447 5300432 5300359 5301201 5301175 5301190 5301174 5301179 5301200 5301213 5301212 5300367 5301207 5301270 5301261 5301257 5301259 5301355 5301249 5301110 5301111 5301102 5301241 5301233 5301243 5301219 5301236 5301245 5301250 5301246 5301251 5301238 5301182 5301031 5301020 5301040 5300014 5301361 5301180 5300470 5301185 5300012 5300471 5300954 5300035 5300970 5301188 5301362 5300622 5301187 5301173 5301172 5301186 4501405 5300971 5300029 5301120 5300187 5301199 5300234 5300022 5300965 5300449 5300967 5300101 5301354 5301364 5300154 5300039 5300791 5300019 5301370 5300966 5301352 5301229 5300287".split(" ") };
+/* the catalogue's sections: which of your stock categories go in each, and their words */
+const CAT_SECTIONS = [
+  { key: "bulk", title: "Bulk Packs", range: "Bulk Packs (4 Litre)", eyebrow: "Family & Foodservice", re: /bulk|paper pack|4000|4 ?l(itre)?s?\b/i, desc: () => "Four-litre catering tubs for restaurants, banquet halls and catering.", callout: () => "All prices are per pack, exclusive of applicable taxes." },
+  { key: "judwa", title: "Judwa Combo Packs", eyebrow: "Twin Packs", re: /judwa/i, desc: () => "Two 700 ml packs in one sleeve. A strong value proposition at the counter." },
+  { key: "t500", title: "Tubs - 500 ml", eyebrow: "Take Home", re: /tubs? ?500|500 ?ml/i, desc: (L) => `The everyday oval tub. ${catWords(L.length, true)} flavour${L.length > 1 ? "s" : ""}${L.length > 2 ? `, from ${L[0].short.replace(/ Oval Tub$/i, "")} and ${L[1].short.replace(/ Oval Tub$/i, "")} through to ${L[L.length - 1].short.replace(/ Oval Tub$/i, "")}` : ""}.` },
+  { key: "t1l", title: "Tubs - 1 Litre", eyebrow: "Family Size", re: /tubs? ?1000|1 ?l(itre)?\b|1000 ?ml/i, desc: (L) => `The premium litre range. ${catWords(L.length, true)} flavour${L.length > 1 ? "s" : ""} for the weekly household shop.` },
+  { key: "t125", title: "Tubs - 6 x 125 ml", eyebrow: "Multipack", re: /tubs? ?125|125 ?ml/i, desc: () => "Six single-serve cups to a box. Festive and premium flavours." },
+  { key: "cones", title: "Cones", eyebrow: "Impulse", re: /cone/i, desc: (L) => { const ml = L.map((x) => x.ml).filter(Boolean); return ml.length > 1 && Math.min(...ml) < Math.max(...ml) ? `Wafer cones from ${Math.min(...ml)} ml minis to the ${Math.max(...ml)} ml flagship. The highest-turnover impulse format.` : "Wafer cones: the highest-turnover impulse format."; } },
+  { key: "cups", title: "Cups", eyebrow: "Single Serve", re: /cup|sundae|tubs? ?100/i, desc: (L) => { const ml = L.map((x) => x.ml).filter(Boolean); return ml.length > 1 ? `Cups and sundaes, from ${Math.min(...ml)} ml singles to shareable ${Math.max(...ml)} ml doubles.` : "Cups and sundaes for the visi-cooler."; }, callout: () => "Cups and sundaes sit best in the visi-cooler at eye level." },
+  { key: "spec", title: "Specialities", eyebrow: "Something Different", re: /ball|sip ?up|sandwich|cassat/i, desc: () => "Formats that give an outlet something no one else nearby has.", callout: () => "Speciality formats are what a new outlet leads with." },
+  { key: "sticks", title: "Sticks & Bars", eyebrow: "On The Go", re: /stick|bar|candy|candies|dolly|kulfi|sorbet/i, desc: () => "Chocobars, kulfis, sorbets and candies. The deepest impulse assortment we carry.", callout: (L) => { const b = L.filter((x) => x.hero); return b.length >= 2 ? `${catWords(b.length, true)} of these ${catWords(L.length)} are best sellers. ${b[0].short} and ${b[1].short} between them account for the largest share of stick volume.` : "Sticks and bars: the deepest impulse assortment we carry."; } },
+];
+const CAT_OTHER = { key: "other", title: "More Favourites", eyebrow: "Also Available", re: /.*/, desc: () => "More of the range, ready to order." };
+/* small numbers in words: "Nine categories, eighty-one products." */
+function catWords(n, cap) {
+  const a = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"], t = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const w = (x) => (x < 20 ? a[x] : x < 100 ? t[Math.floor(x / 10)] + (x % 10 ? "-" + a[x % 10] : "") : a[Math.floor(x / 100)] + " hundred" + (x % 100 ? " and " + w(x % 100) : ""));
+  const s = n >= 0 && n < 1000 ? w(n) : String(n); return cap ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+/* "New MRP-Belgian Chocolate(1x1Ltr)Ov. tub" → "Belgian Chocolate Oval Tub", pack "1 x 1 Litre" */
+function catName(raw) {
+  let s = " " + String(raw || "") + " ", pack = "", ml = null;
+  const m = s.match(/\(\s*(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(ml|ltrs?|litres?|liters?|l)\s*\)/i);
+  if (m) {
+    const n = +m[1], v = +m[2], u = m[3].toLowerCase(), isL = !/^ml$/.test(u);
+    pack = `${n} x ${v} ${isL ? (v > 1 ? "Litres" : "Litre") : "ml"}`; ml = isL ? v * 1000 : v;
+    s = s.replace(m[0], " ");
+  }
+  s = s.replace(/\bnew\s*mrp\s*[-–]?\s*/i, " ").replace(/^\s*np\s*[-–]\s*|^\s*np\s+/i, " ").replace(/^\s*new\s+/i, " ")
+    .replace(/\(\s*fd\s*\)|\bf\.\s*d\.?/gi, " ").replace(/\(\s*new\s*\)/gi, " ").replace(/\bbulk\b/gi, " ")
+    .replace(/\bov(el|al)?\.?\s*tub\b/gi, "Oval Tub").replace(/\bpre\./gi, "Premium").replace(/\bstraw\.\s*/gi, "Strawberry ").replace(/\bchoc\.\s*/gi, "Choc. ")
+    .replace(/\s+-\s+/g, " ").replace(/\s+/g, " ").trim();
+  s = s.split(" ").map((w) => (/^(de|n|and|of|&)$/i.test(w) ? (w.toLowerCase() === "n" ? "N" : w.toLowerCase()) : /^[a-z]/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(" ").replace(/^\w/, (c) => c.toUpperCase());
+  return { short: s || String(raw || ""), pack, ml };
+}
+/* when each product was first taken: first sale, order or purchase */
+function catFirstSeen() {
+  const f = {}, put = (sap, d) => { d = String(d || "").slice(0, 10); if (!sap || !d) return; if (!f[sap] || d < f[sap]) f[sap] = d; };
+  (D.salesBefore || []).forEach((r) => put(r.sap, r.date));
+  D.orders.forEach((o) => (linesByOrder[o.id] || []).forEach((l) => put(l.sap, o.time)));
+  D.purchases.forEach((p) => put(p.sap, p.invDate || p.time));
+  return f;
+}
+const catCut = () => { const t = toDate(ymd(NOW())); return ymd(new Date(t.getFullYear(), t.getMonth() - 2, t.getDate())); };
+function catIsNew(sap, first, start) {
+  const ov = ((D.catalogue || {}).newOv || {})[sap]; if (ov != null) return !!ov;
+  const cut = catCut(), logs = [CAT_SEED].concat((D.catalogue || {}).log || []);
+  if (logs.some((g) => g.date <= cut && (g.saps || []).includes(sap))) return false; /* already given out in a catalogue more than 2 months ago */
+  if (D.purchases.some((p) => p.sap === sap && /^yes$/i.test(p.isNew || "") && String(p.invDate || p.time || "").slice(0, 10) >= cut)) return true;
+  const d = first[sap]; return !!d && d >= cut && d > addDays(start, 30);
+}
+/* everything that goes in: sections with their products in order, best sellers and new marked */
+function catBuild(mode) {
+  const P = pendingEA(), ret = skuRetiredSet(), first = catFirstSeen(), start = Object.values(first).sort()[0] || ymd(NOW());
+  const since = addDays(ymd(NOW()), -90), sold = {};
+  salesFacts().forEach((f) => { if (f.ch === "gt" && f.sap && f.date >= since && f.value > 0) sold[f.sap] = (sold[f.sap] || 0) + f.value; });
+  const out = [], left = { dont: [], noPrice: [], noStock: [] };
+  D.stock.forEach((s) => {
+    if (!s.sap || ret.has(s.sap)) return;
+    const r = replBySap[s.sap] || {}, avail = stockSplit(s, P).avail, has = avail > 1e-9, dont = r.cls === "Don't order" || r.rule === "Don't order" || r.cls === "Same SKU";
+    const nm = catName(s.name || (catBySap[s.sap] || {}).name);
+    if (!has && dont) { left.dont.push(nm.short); return; }
+    if (!has && mode === "stock") { left.noStock.push(nm.short); return; }
+    const p = price(s.sap); if (p == null || !(p > 0)) { left.noPrice.push(nm.short); return; }
+    out.push({ sap: s.sap, name: s.name, short: nm.short, pack: nm.pack, ml: nm.ml, cat: s.cat || (catBySap[s.sap] || {}).cat || "", price: Math.round(p), mrp: s.mrp || (catBySap[s.sap] || {}).mrp || null, has, sold: sold[s.sap] || 0, perDay: r.perDay || 0, cls: r.cls || "", isNew: catIsNew(s.sap, first, start) });
+  });
+  const listed = new Map(out.map((x) => [x.sap, x]));
+  for (let i = out.length - 1; i >= 0; i--) { const r = replBySap[out[i].sap] || {}, nx = r.same && listed.get(r.same); if (nx && nx.pack === out[i].pack) { left.linked = (left.linked || []).concat(out[i].short); out.splice(i, 1); } }
+  const secs = CAT_SECTIONS.map((d) => ({ d, items: [] })), other = { d: CAT_OTHER, items: [] };
+  out.forEach((x) => { const s = secs.find((g) => g.d.re.test(x.cat)) || other; s.items.push(x); });
+  if (other.items.length) secs.push(other);
+  const S2 = secs.filter((g) => g.items.length);
+  S2.forEach((g) => {
+    const by = (a, b) => b.sold - a.sold || b.perDay - a.perDay || a.short.localeCompare(b.short);
+    const top = g.items.slice().sort(by).slice(0, Math.min(2, g.items.length));
+    g.items.forEach((x) => { x.hero = x.cls === "Hero" || top.includes(x); });
+    g.items.sort((a, b) => (a.hero !== b.hero ? (a.hero ? -1 : 1) : by(a, b)));
+    g.heroes = g.items.filter((x) => x.hero).length; g.news = g.items.filter((x) => x.isNew).length;
+  });
+  return { secs: S2, items: out, left, mode, inStock: out.filter((x) => x.has).length };
+}
+/* ---------- the sheet: what goes in, before the PDF ---------- */
+ACT.catSheet = () => { S.cat = S.cat || { mode: "range" }; openSheet("Product catalogue", catSheetHtml(), `<button class="btn btn-secondary" data-act="closeSheet">Close</button><button class="btn btn-primary" data-act="catPdf">${ic("doc", "sm")} Download PDF</button>`); };
+function catSheetHtml() {
+  const B = catBuild(S.cat.mode), n = B.items.length, hb = B.items.filter((x) => x.hero).length, nw = B.items.filter((x) => x.isNew).length;
+  const chip = (v, l) => `<button class="chip" data-act="catMode" data-v="${v}" aria-pressed="${S.cat.mode === v}">${l}</button>`;
+  return `<div class="banner info">${ic("info", "sm")}<span>The October catalogue's design, made from today's stock and prices. <b>Best seller</b>: the plan's Hero products in each category, and always the two best-selling ones (last 90 days). <b>New</b>: taken in the last 2 months${CAN_EDIT ? "; tap New on a product to switch it on or off" : ""}.</span></div>
+    <div class="chips" style="margin:0">${chip("range", `In stock + still ordered (${catBuild("range").items.length})`)}${chip("stock", `In stock now only (${catBuild("stock").items.length})`)}</div>
+    <div class="tiles tiles-4"><div class="tile"><div class="tile-label">Products</div><div class="tile-value">${n}</div><div class="tile-sub">${B.inStock} in stock now</div></div><div class="tile"><div class="tile-label">Categories</div><div class="tile-value">${B.secs.length}</div><div class="tile-sub">one page or two each</div></div><div class="tile"><div class="tile-label">Best sellers</div><div class="tile-value">${hb}</div><div class="tile-sub">at least 2 a category</div></div><div class="tile"><div class="tile-label">New</div><div class="tile-value">${nw}</div><div class="tile-sub">taken in 2 months</div></div></div>
+    ${B.secs.map((g, i) => `<div><div class="group-label"><span>${String(i + 1).padStart(2, "0")} · ${esc(g.d.title)}</span><span>${g.items.length} products · ${g.heroes} best seller${g.heroes === 1 ? "" : "s"}${g.news ? ` · ${g.news} new` : ""}</span></div><div class="group">${g.items.map((x) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(x.short)}${x.hero ? ` <span class="pill good" style="height:20px;font-size:11px">Best seller</span>` : ""}${!x.has ? ` <span class="pill plain" style="height:20px;font-size:11px">Arriving soon</span>` : ""}</div><div class="row-sub">${esc(x.pack || "")} · your price Rs ${nf(x.price)} · MRP ${x.mrp ? "Rs " + nf(x.mrp) : "–"}</div></span>${CAN_EDIT ? `<button class="chip" data-act="catNew" data-sap="${esc(x.sap)}" aria-pressed="${x.isNew}">New</button>` : x.isNew ? `<span class="pill tint">New</span>` : ""}</div>`).join("")}</div></div>`).join("")}
+    ${B.left.dont.length || B.left.noPrice.length || B.left.noStock.length ? `<div class="row-sub">${[B.left.noStock.length ? `Out of stock, left out: ${B.left.noStock.map(esc).join(", ")}.` : "", B.left.dont.length ? `Not ordered and no stock, left out: ${B.left.dont.map(esc).join(", ")}.` : "", B.left.noPrice.length ? `No distributor price yet, left out: ${B.left.noPrice.map(esc).join(", ")}.` : ""].filter(Boolean).join(" ")}</div>` : ""}`;
+}
+ACT.catMode = (el) => { S.cat.mode = el.dataset.v; part("sheet-body", catSheetHtml()); };
+ACT.catNew = (el) => {
+  if (!CAN_EDIT) return; const C = (D.catalogue = D.catalogue || {}); C.newOv = C.newOv || {};
+  const sap = el.dataset.sap, now = el.getAttribute("aria-pressed") !== "true"; C.newOv[sap] = now;
+  logActivity("Catalogue: New badge " + (now ? "on" : "off"), sap, catName((stockBySap[sap] || {}).name).short); part("sheet-body", catSheetHtml());
+};
+/* ---------- the PDF ---------- */
+const CAT_C = { navy: [12, 31, 58], teal: [33, 192, 160], tealD: [16, 150, 128], slate: [52, 69, 92], soft: [226, 245, 240], bg: [249, 248, 245], ink2: [96, 106, 120], hair: [222, 226, 231], white: [255, 255, 255], heroBg: [240, 250, 247] };
+async function catAsset(path, as) {
+  const r = await fetch(CAT_ASSETS + path); if (!r.ok) throw new Error("Could not load " + path);
+  const buf = await r.arrayBuffer(), b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return as === "jpg" ? "data:image/jpeg;base64," + btoa(s) : btoa(s);
+}
+const CAT_FONTS = [["Outfit", "light", "fonts/Outfit_300Light.ttf"], ["Outfit", "normal", "fonts/Outfit_400Regular.ttf"], ["Outfit", "medium", "fonts/Outfit_500Medium.ttf"], ["Outfit", "bold", "fonts/Outfit_600SemiBold.ttf"], ["Manrope", "normal", "fonts/Manrope_400Regular.ttf"], ["Manrope", "bold", "fonts/Manrope_700Bold.ttf"]];
+let CAT_LOADED = null;
+async function catLoad() {
+  if (CAT_LOADED) return CAT_LOADED;
+  await loadScriptOnce(JSPDF_SRC, () => !!(window.jspdf && window.jspdf.jsPDF));
+  const fonts = await Promise.all(CAT_FONTS.map((f) => catAsset(f[2])));
+  const [hangyo, logo] = await Promise.all([catAsset("catalogue/hangyo.jpg", "jpg"), catAsset("catalogue/sahireach-logo.jpg", "jpg")]);
+  CAT_LOADED = { fonts, hangyo, logo }; return CAT_LOADED;
+}
+ACT.catPdf = async (el) => {
+  const B = catBuild(S.cat ? S.cat.mode : "range"); if (!B.items.length) { toast("Nothing to put in the catalogue", "info"); return; }
+  if (el) el.disabled = true; toast("Making the catalogue…", "doc");
+  let A; try { A = await catLoad(); } catch (e) { if (el) el.disabled = false; toast("Could not load the catalogue fonts. Check your internet and try again.", "alert"); return; }
+  const doc = catDraw(B, A), when = ymd(NOW());
+  doc.save(`SahiReach Product Catalogue ${MONTH_LONG[+when.slice(5, 7) - 1]} ${when.slice(0, 4)}.pdf`);
+  const C = (D.catalogue = D.catalogue || {}); C.log = [{ date: when, saps: B.items.map((x) => x.sap), n: B.items.length, mode: B.mode, by: ME.name }].concat(C.log || []).slice(0, 24);
+  logActivity("Product catalogue downloaded", `${B.items.length} products`, `${B.secs.length} categories · ${B.items.filter((x) => x.hero).length} best sellers · ${B.items.filter((x) => x.isNew).length} new · ${B.mode === "stock" ? "in stock now" : "in stock + still ordered"}`);
+  if (el) el.disabled = false;
+};
+function catDraw(B, A) {
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: "pt", format: "a4", compress: true }), W = 595.28, H = 841.89, C = CAT_C, L = 41.7, R = W - 41.7;
+  CAT_FONTS.forEach((f, i) => { const fn = f[2].split("/").pop(); doc.addFileToVFS(fn, A.fonts[i]); doc.addFont(fn, f[0], f[1]); });
+  const font = (fam, st, size, col) => { doc.setFont(fam, st); doc.setFontSize(size); doc.setTextColor(...(col || C.navy)); };
+  const fill = (c) => doc.setFillColor(...c), stroke = (c, w) => { doc.setDrawColor(...c); doc.setLineWidth(w || 0.75); };
+  const alpha = (a) => doc.setGState(new doc.GState({ opacity: a }));
+  const text = (s, x, y, o) => doc.text(String(s), x, y, Object.assign({ baseline: "alphabetic" }, o || {}));
+  const caps = (s, x, y, size, col, o) => { font("Manrope", "bold", size, col); text(String(s).toUpperCase(), x, y, Object.assign({ charSpace: size * 0.22 }, o || {})); };
+  const capsW = (s, size) => { doc.setFont("Manrope", "bold"); doc.setFontSize(size); return doc.getTextWidth(String(s).toUpperCase()) + size * 0.22 * (String(s).length - 1); };
+  const poly = (pts, style) => { const [x0, y0] = pts[0]; doc.lines(pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]), x0, y0, [1, 1], style, true); };
+  const bg = () => { fill(C.bg); doc.rect(0, 0, W, H, "F"); };
+  const blob = (x, y, r, c, a) => { alpha(a); fill(c); doc.circle(x, y, r, "F"); alpha(1); };
+  const img = (data, x, y, w, h, r) => { doc.saveGraphicsState(); doc.roundedRect(x, y, w, h, r, r, null); doc.clip(); doc.discardPath(); doc.addImage(data, "JPEG", x, y, w, h); doc.restoreGraphicsState(); };
+  const when = ymd(NOW()), monthYr = `${MONTH_LONG[+when.slice(5, 7) - 1]} ${when.slice(0, 4)}`, n = B.items.length;
+  /* ---- cover ---- */
+  bg(); fill(C.navy); poly([[0, 0], [W, 0], [W, 287.8], [0, 518.1]], "F");
+  blob(518, 57.6, 82.8, C.teal, 0.28); blob(467.8, 190.7, 77.7, C.teal, 0.2);
+  fill(C.teal); poly([[0, 518.1], [W, 287.8], [W, 308], [0, 541.5]], "F");
+  font("Outfit", "bold", 17.3, C.white); text("Sahi", L, 66); const sw = doc.getTextWidth("Sahi"); doc.setTextColor(...C.teal); text("Reach", L + sw, 66);
+  stroke([42, 111, 108], 0.8); doc.roundedRect(L, 138.2, 249.7, 23, 11.5, 11.5, "S"); caps("Super stockist & distribution partner", L + 12.5, 152.6, 7, C.teal);
+  font("Outfit", "bold", 56, C.white); text("Product", L - 2, 223); text("Catalog", L - 2, 277);
+  font("Outfit", "light", 14.4, [200, 208, 218]); text("Extending Reach. Creating Growth.", L, 313);
+  fill(C.white); doc.roundedRect(L, 636, 172.7, 120.9, 10, 10, "F"); { const ih = 100, iw = ih * (721 / 522); doc.addImage(A.logo, "JPEG", L + (172.7 - iw) / 2, 636 + 10.5, iw, ih); }
+  font("Outfit", "normal", 10.8, C.navy); text(B.mode === "stock" ? `${n} products currently in stock` : `${n} products · ${B.inStock} in stock now`, L, 781.5);
+  caps(`Trade price list · ${monthYr}`, L, 797, 6.8, C.ink2);
+  caps("Authorised superstockist of", R, 719, 6.6, C.ink2, { align: "right" });
+  img(A.hangyo, R - 120.9, 731.2, 120.9, 68, 7);
+  /* ---- the range ---- */
+  doc.addPage(); bg(); blob(568.5, 777, 108, C.soft, 0.8);
+  caps("The range", L, 55.4, 7, C.teal);
+  const k = B.secs.length, t1 = `${catWords(k, true)} categor${k === 1 ? "y" : "ies"},`, t2 = `${catWords(n)} product${n === 1 ? "" : "s"}.`;
+  font("Outfit", "bold", 36, C.navy); const tl = doc.splitTextToSize(t1, 420).concat(doc.splitTextToSize(t2, 420)); tl.forEach((s, i) => text(s, L, 104 + i * 43.5));
+  let y = 104 + (tl.length - 1) * 43.5 + 31;
+  font("Manrope", "normal", 10.3, C.ink2);
+  const para = `${B.mode === "stock" ? "Every item listed here is currently in stock and available for order." : "Every item listed here is in stock or on its way, and available for order."} Pack sizes follow the printed pack. Two prices are shown for each product: your trade price, and the printed retail price your outlets sell at.`;
+  doc.splitTextToSize(para, 345).forEach((s, i) => text(s, L, y + i * 19.4)); y += doc.splitTextToSize(para, 345).length * 19.4 + 8;
+  const tileY = 707.4, rowH = Math.min(45.7, (tileY - 24 - y) / k);
+  stroke(C.hair, 0.6); doc.line(L, y, R, y);
+  B.secs.forEach((g, i) => {
+    const yy = y + i * rowH, mid = yy + rowH / 2 + 4;
+    caps(String(i + 1).padStart(2, "0"), L + 3, mid - 0.5, 7.6, C.teal);
+    font("Outfit", "medium", Math.min(15, rowH * 0.36), C.navy); text(g.d.range || g.d.title, L + 37.5, mid + 1);
+    font("Manrope", "normal", 9.3, C.ink2); text(`${g.items.length} product${g.items.length === 1 ? "" : "s"}`, 428, mid, { align: "right" });
+    fill(C.teal); doc.circle(481, mid - 2.6, 2.3, "F"); caps(`${g.heroes} best seller${g.heroes === 1 ? "" : "s"}`, 488.5, mid - 0.3, 6.9, C.tealD);
+    if (g.news) caps(`${g.news} new`, R - 1, mid + 9.5, 5.6, C.navy, { align: "right" });
+    stroke(C.hair, 0.6); doc.line(L, yy + rowH, R, yy + rowH);
+  });
+  const hb = B.items.filter((x) => x.hero).length, nw = B.items.filter((x) => x.isNew).length;
+  fill(C.navy); doc.roundedRect(L, tileY, 249.7, 108, 12, 12, "F");
+  font("Outfit", "bold", 27, C.teal); text(String(hb), L + 19.4, tileY + 40);
+  font("Manrope", "normal", 9.6, [214, 222, 232]); doc.splitTextToSize("Best sellers across the range, marked with a badge wherever they appear.", 205).forEach((s, i) => text(s, L + 19.4, tileY + 66.5 + i * 15.6));
+  fill(C.white); stroke(C.hair, 0.75); doc.roundedRect(L + 261.2, tileY, 249.7, 108, 12, 12, "FD");
+  font("Outfit", "bold", 27, C.navy); text(nw ? String(nw) : "2", L + 280.6, tileY + 40);
+  font("Manrope", "normal", 9.6, C.ink2); doc.splitTextToSize(nw ? `New product${nw === 1 ? "" : "s"} taken in the last two months, marked New. Every card shows your trade price and the printed MRP.` : "Prices per product: your trade price and the printed MRP, shown on every card.", 205).forEach((s, i) => text(s, L + 280.6, tileY + 66.5 + i * 15.6));
+  /* ---- the categories: sections flow down the pages, a long one carries on to the next ---- */
+  const GAP = 8, CW = (R - L - 2 * GAP) / 3, HEAD = 65.5, BOTTOM = H - 40, CALLOUT_Y = 742.5;
+  const pages = []; let cur = null;
+  const newPage = () => { cur = { blocks: [], y: 39.6 }; pages.push(cur); };
+  newPage();
+  B.secs.forEach((g, si) => {
+    const compact = g.items.length > 15, CH = compact ? 89 : 109.4, rows = []; for (let i = 0; i < g.items.length; i += 3) rows.push(g.items.slice(i, i + 3));
+    let first = true;
+    while (rows.length) {
+      const fit = Math.floor((BOTTOM - (cur.y + HEAD) + GAP) / (CH + GAP));
+      const fresh = Math.floor((BOTTOM - (39.6 + HEAD) + GAP) / (CH + GAP));
+      if (cur.blocks.length && fit < rows.length && rows.length <= fresh) { newPage(); continue; } /* it fits whole on the next page: start it there */
+      if (fit < Math.min(rows.length, 2) && cur.blocks.length) { newPage(); continue; }
+      const take = rows.splice(0, Math.max(1, fit));
+      cur.blocks.push({ g, si, rows: take, y: cur.y, CH, compact, cont: !first, last: !rows.length });
+      cur.y += HEAD + take.length * CH + (take.length - 1) * GAP + 32; first = false;
+      if (rows.length) newPage();
+    }
+  });
+  pages.forEach((pg, pi) => {
+    doc.addPage(); bg();
+    if (pi % 2) blob(-10, 40, 70, C.soft, 0.7); else blob(W + 10, 610, 75, C.soft, 0.7);
+    pg.blocks.forEach((b) => {
+      const g = b.g, sy = b.y;
+      caps(`${String(b.si + 1).padStart(2, "0")}  /  ${g.d.eyebrow}`, L - 7.2, sy, 6.8, C.teal);
+      font("Outfit", "bold", 23, C.navy); text(g.d.title + (b.cont ? " (continued)" : ""), L - 7.2, sy + 32.4);
+      if (!b.cont) { font("Manrope", "normal", 8.6, C.ink2); doc.splitTextToSize(g.d.desc(g.items), 210).slice(0, 2).forEach((s, i) => text(s, R + 13, sy + 17.3 + i * 15.8, { align: "right" })); }
+      stroke(C.navy, 1.1); doc.line(L - 7.2, sy + 49, R + 13, sy + 49);
+      b.rows.forEach((row, ri) => row.forEach((x, ci) => {
+        const cx = L - 7.2 + ci * (CW + GAP + 4.8), cy = sy + HEAD + ri * (b.CH + GAP), cw = CW + 4.8, ch = b.CH, hero = x.hero;
+        if (hero) { fill(C.heroBg); stroke(C.teal, 1.5); } else { fill(C.white); stroke(C.hair, 0.75); }
+        doc.roundedRect(cx, cy, cw, ch, 10, 10, "FD");
+        const nameY = cy + (b.compact ? 19.5 : 23); let fs = 11.4; font("Outfit", "medium", fs, C.navy); if (b.compact) while (fs > 9 && doc.getTextWidth(x.short) > cw - 26) { fs -= 0.4; doc.setFontSize(fs); } const nl = doc.splitTextToSize(x.short, cw - 26).slice(0, b.compact ? 1 : 2); nl.forEach((s, i) => text(s, cx + 13, nameY + i * 13.2));
+        font("Outfit", "light", 8.4, C.ink2); text(x.pack + (x.has ? "" : "  ·  arriving soon"), cx + 13, nameY + (nl.length - 1) * 13.2 + 16.4);
+        const ly = cy + ch - (b.compact ? 29 : 34), py = cy + ch - (b.compact ? 11 : 15.4);
+        caps("Your price", cx + 13, ly, 5.6, C.slate); caps("MRP", cx + cw - 12.5, ly, 5.6, C.slate, { align: "right" });
+        font("Outfit", "bold", 16, hero ? C.tealD : C.navy); text(`Rs ${Math.round(x.price)}`, cx + 13, py); doc.setTextColor(...C.navy); text(x.mrp ? `Rs ${Math.round(x.mrp)}` : "–", cx + cw - 12.5, py, { align: "right" });
+        if (hero) { const bw = 69, bx = cx + cw - 11.5 - bw; fill(C.teal); doc.roundedRect(bx, cy - 8.6, bw, 17.2, 8.6, 8.6, "F"); caps("Best seller", bx + bw / 2, cy + 2.3, 5.9, C.navy, { align: "center" }); }
+        if (x.isNew) { const bw = capsW("New", 5.9) + 18, bx = cx + 13; fill(C.navy); doc.roundedRect(bx, cy - 8.6, bw, 17.2, 8.6, 8.6, "F"); caps("New", bx + bw / 2, cy + 2.3, 5.9, C.teal, { align: "center" }); }
+      }));
+    });
+    /* the closing note of the last section on the page, when there is room for it */
+    const lb = pg.blocks[pg.blocks.length - 1], end = lb ? lb.y + HEAD + lb.rows.length * lb.CH + (lb.rows.length - 1) * GAP : 0;
+    if (lb && lb.last && lb.g.d.callout && end + 14 <= CALLOUT_Y) {
+      const x0 = L - 7.2, w0 = R + 13 - x0, h0 = 65;
+      fill(C.navy); doc.roundedRect(x0, CALLOUT_Y, w0, h0, 17, 17, "F");
+      doc.saveGraphicsState(); doc.roundedRect(x0, CALLOUT_Y, w0, h0, 17, 17, null); doc.clip(); doc.discardPath(); blob(x0 + w0 - 40, CALLOUT_Y + h0 / 2, 65, C.tealD, 0.35); doc.restoreGraphicsState();
+      fill(C.teal); doc.circle(x0 + 34.8, CALLOUT_Y + h0 / 2, 12.5, "F"); fill(C.slate); doc.circle(x0 + 66.5, CALLOUT_Y + h0 / 2, 12.5, "F"); fill(C.tealD); doc.circle(x0 + 98.9, CALLOUT_Y + h0 / 2, 12.5, "F");
+      font("Manrope", "normal", 10.4, C.white); const cl = doc.splitTextToSize(lb.g.d.callout(lb.g.items), 340).slice(0, 2); cl.forEach((s, i) => text(s, x0 + 131.6, CALLOUT_Y + h0 / 2 + 3.6 - (cl.length - 1) * 8.2 + i * 16.4));
+    }
+  });
+  doc.setProperties({ title: `SahiReach Product Catalogue ${monthYr}`, author: CO.name || "SahiReach LLP", subject: "Trade price list" });
+  return doc;
+}
+
 /* ===== TOD & NOTES ===== */
 function todState() {
   const by = {}; let total = 0;
@@ -5610,7 +5854,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
