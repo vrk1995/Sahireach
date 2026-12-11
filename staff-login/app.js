@@ -639,9 +639,15 @@ ACT.dropPaste = async (el) => {
 };
 function dropPasteOpen(z, msg) {
   const box = $("#" + z.dataset.drop + "-paste"); if (!box) return;
-  box.hidden = false; box.innerHTML = `<input class="input drop-paste-in" inputmode="none" autocomplete="off" aria-label="Paste the file here" placeholder="Touch and hold here, then tap Paste"><span class="drop-sub">${esc(msg || "Your phone keeps copied files to itself until you paste them into a box like this one.")}</span>`;
-  const f = box.querySelector("input"); setTimeout(() => f && f.focus(), 30);
-  f.addEventListener("input", () => { if (f.value) { f.value = ""; toast("That pasted text. Copy the file itself, then paste here.", "info"); } });
+  const android = /android/i.test(navigator.userAgent);
+  box.hidden = false; box.innerHTML = `<div class="input drop-paste-in" contenteditable="true" role="textbox" aria-label="Paste the file here" data-ph="Touch and hold here, then tap Paste"></div><span class="drop-sub">${esc(msg || (android ? "Android phones rarely copy files. Easier: in WhatsApp, Files or Gmail tap Share → SahiReach (install SahiReach on your home screen once: Chrome menu → Install app). Or tap Choose file." : "Copy the file (in Files or WhatsApp: Share → Copy), then touch and hold in this box and tap Paste. Or tap Choose file."))}</span>`;
+  const f = box.querySelector(".drop-paste-in"); setTimeout(() => f && f.focus(), 30);
+  /* a phone that drops a pasted picture into the box: take it as the file */
+  f.addEventListener("input", async () => {
+    const img = f.querySelector("img"); f.innerHTML = "";
+    if (img && img.src) { try { const b = await (await fetch(img.src)).blob(); const file = new File([b], "Pasted file." + (DROP_EXT[b.type] || "png"), { type: b.type }); if (dropDeliver(z, file, "paste")) dropPasteClose(z); return; } catch (e) { /* fall through */ } }
+    toast("That pasted text, not the file. Copy the file itself, or use Share → SahiReach.", "info");
+  });
 }
 function dropPasteClose(z) { const box = $("#" + z.dataset.drop + "-paste"); if (box) { box.hidden = true; box.innerHTML = ""; } }
 
@@ -665,7 +671,9 @@ document.addEventListener("drop", (e) => {
 /* paste: a copied file (or screenshot) goes to the zone; pasted text keeps working as normal */
 document.addEventListener("paste", (e) => {
   const cd = e.clipboardData; if (!cd || !CAN_EDIT) return;
-  const files = [...(cd.files || [])]; if (!files.length) return;
+  const files = [...(cd.files || [])];
+  if (!files.length) [...(cd.items || [])].forEach((it) => { if (it.kind === "file") { const f = it.getAsFile(); if (f) files.push(f); } }); /* phones list a pasted file here */
+  if (!files.length) { const box = e.target && e.target.closest && e.target.closest(".drop-paste-in"); if (box) { e.preventDefault(); toast("That pasted text, not the file. Copy the file itself, or use Share → SahiReach.", "info"); } return; }
   const z = dropTarget(document.activeElement); if (!z) return;
   /* a copied file in Finder also puts its name on the clipboard as text: in a text box, the file still wins */
   e.preventDefault(); if (dropDeliver(z, files[0], "paste")) dropPasteClose(z);
@@ -9699,6 +9707,64 @@ function applyData(nd) {
   const t = {}; D.purchases.forEach((p) => { if (p.supplier !== "Hangyo" || /QC/i.test(p.pool || "") || !p.sap || !(p.ea > 0) || !(p.rate > 0)) return; const a = (t[p.sap] = t[p.sap] || [0, 0]); a[0] += p.rate * p.ea; a[1] += p.ea; }); Object.keys(t).forEach((k) => { avgBuy[k] = t[k][0] / t[k][1]; });
   REPL_AT = null; if (typeof MP_CACHE !== "undefined") MP_CACHE.t = 0;
 }
+
+/* ===== FILES SHARED FROM THE PHONE (WhatsApp, Files, Gmail → Share → SahiReach) =====
+   The phone hands the file to the tool's service worker, which keeps it and opens the tool. Here it is picked up
+   and you say what it is: a distributor order, a Swiggy / Zepto PO, a Hangyo invoice or challan, or Tropicana's
+   statement. It then goes into that screen exactly as if you had chosen the file there. A shared message (text)
+   goes to "Read an order". */
+const SHARE_KINDS = [
+  { k: "order", l: "Distributor order", sub: "Read it into a new order", ic: "orders", ok: (f) => !f || /\.(pdf|xlsx?|csv|txt)$/i.test(f.name) || /^image\//.test(f.type), zone: "imp-file", open: () => ACT.importOrderGo() },
+  { k: "qc", l: "Swiggy or Zepto PO", sub: "Add it as a quick commerce PO", ic: "bolt", ok: (f) => f && /\.pdf$/i.test(f.name), zone: "qn-pdf", open: () => { S.qcTab = "add"; go("quick"); } },
+  { k: "inb", l: "Hangyo invoice or challan", sub: "Stock on the way", ic: "truck", ok: (f) => f && /\.(pdf|xlsx?|csv)$/i.test(f.name), zone: "inb-file", open: () => { S.stockTab = "inbound"; go("stock"); ACT.inbAdd0(); } },
+  { k: "trop", l: "Tropicana statement", sub: "Check stock with Tropicana", ic: "check", ok: (f) => f && /\.(xlsx?|csv)$/i.test(f.name), zone: "tc-file", open: () => { go("stock"); ACT.reconSheet(); } },
+];
+/* a first guess from the file name */
+function shareGuess(f) {
+  const n = String((f && f.name) || "");
+  if (/swiggy|zepto|kcopo|^p\d{6,}|instamart/i.test(n)) return "qc";
+  if (/^si\d{6,}|hangyo|invoice|challan|\bdc\b/i.test(n)) return "inb";
+  if (/sahireach_ls|ledger|statement/i.test(n) && /\.(xlsx?|csv)$/i.test(n)) return "trop";
+  return "order";
+}
+let SHARED = null;
+async function shareTake() {
+  if (!/[?&]share=1\b/.test(location.search)) return;
+  try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* keep going */ }
+  if (typeof caches === "undefined") return;
+  let file = null, text = "";
+  try {
+    const c = await caches.open("sr-share-v1");
+    for (const k of await c.keys()) {
+      const r = await c.match(k);
+      if (/\/text$/.test(k.url)) text = await r.text();
+      else if (!file) { const b = await r.blob(); file = new File([b], decodeURIComponent(r.headers.get("x-name") || "Shared file"), { type: b.type || r.headers.get("content-type") || "" }); }
+      await c.delete(k);
+    }
+  } catch (e) { return; }
+  if (file || text) shareAsk(file, text);
+}
+function shareAsk(file, text) {
+  if (!CAN_EDIT) { toast("Only the owner and staff can add files to the tool.", "info"); return; }
+  SHARED = { file, text }; const g = shareGuess(file), kinds = SHARE_KINDS.filter((x) => x.ok(file)).sort((a, b) => (a.k === g ? -1 : b.k === g ? 1 : 0));
+  openSheet("Where does this go?", `<div class="card card-pad"><div class="hstack gap-12">${ic("doc")}<span class="grow" style="min-width:0"><div class="row-title clip">${esc(file ? file.name : "A shared message")}</div><div class="row-sub">${file ? dropSize(file.size || 0) + " · shared from your phone" : esc(text.slice(0, 120))}</div></span></div></div>
+    <div class="group">${kinds.map((x, i) => `<button class="row" data-act="shareTo" data-k="${x.k}"><span class="attn-ic ${i === 0 ? "tint" : ""}">${ic(x.ic)}</span><span class="grow"><div class="row-title">${esc(x.l)}${i === 0 ? ` <span class="pill tint" style="height:20px;font-size:11px">likely</span>` : ""}</div><div class="row-sub">${esc(x.sub)}</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div>`,
+    `<button class="btn btn-secondary" data-act="closeSheet">Not now</button>`);
+}
+ACT.shareTo = (el) => {
+  const K = SHARE_KINDS.find((x) => x.k === el.dataset.k), sh = SHARED; if (!K || !sh) return;
+  closeSheet(); setTimeout(() => {
+    K.open();
+    let n = 0; const put = () => {
+      if (!sh.file && K.k === "order") { const t = $("#imp-text"); if (t) { t.value = sh.text; t.dispatchEvent(new Event("input", { bubbles: true })); SHARED = null; return; } }
+      const z = document.querySelector(`[data-drop="${K.zone}"]`);
+      if (z && sh.file) { dropDeliver(z, sh.file, "share"); SHARED = null; return; }
+      if (++n < 20) setTimeout(put, 100); else toast("Could not open that screen. Choose the file there instead.", "alert");
+    };
+    setTimeout(put, 120);
+  }, 380);
+};
+setTimeout(shareTake, 400);
 
 /* ===== saving: every change is written to the database a moment after it is made ===== */
 function snapshot() {

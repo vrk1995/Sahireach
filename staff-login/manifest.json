@@ -1,0 +1,27 @@
+{
+  "name": "SahiReach Order Tool",
+  "short_name": "SahiReach",
+  "id": "/staff-login/",
+  "start_url": "/staff-login/",
+  "scope": "/staff-login/",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#0c1f3a",
+  "icons": [
+    { "src": "/staff-login/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/staff-login/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "share_target": {
+    "action": "/staff-login/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        { "name": "file", "accept": ["application/pdf", ".pdf", "application/vnd.ms-excel", ".xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx", "text/csv", ".csv", "text/plain", ".txt", "image/*"] }
+      ]
+    }
+  }
+}

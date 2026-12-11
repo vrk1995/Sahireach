@@ -748,3 +748,6 @@ table.t .btn-plain:hover { color: var(--tint); }
 .chart .today-lbl { fill: var(--ink-3); font-weight: 600; font-size: 11px; }
 
 .new-build { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60; width: min(560px, calc(100% - 32px)); box-shadow: var(--shadow-2); }
+
+.drop-paste-in { min-height: 44px; display: flex; align-items: center; cursor: text; -webkit-user-select: text; user-select: text; }
+.drop-paste-in:empty::before { content: attr(data-ph); color: var(--ink-3); }
