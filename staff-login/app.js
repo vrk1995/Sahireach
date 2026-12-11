@@ -572,6 +572,9 @@ function recomputeRepl() {
 ICONS.upload = '<path d="M12 15.5V4.5"/><path d="m7.5 9 4.5-4.5L16.5 9"/><path d="M4.5 14.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>';
 const DROP_TOUCH = typeof matchMedia === "function" && matchMedia("(hover: none)").matches;
 const DROP_KEY = /Mac|iPhone|iPad/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent) ? "⌘V" : "Ctrl+V";
+/* iPhones give a web page only the name of a copied PDF, never the file: Choose file is the way there */
+const DROP_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const DROP_IOS_HOW = "On iPhone, a copied PDF reaches a website only as its name, so paste can't bring it in. Tap Choose file → Recents or Browse. From WhatsApp: open the PDF → Share → Save to Files, then Choose file.";
 const dropSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 /* o: { input, dataIn, accept, title, sub, file, compact } */
 function dropZone(o) {
@@ -579,7 +582,7 @@ function dropZone(o) {
   return `<div class="drop${o.compact ? " compact" : ""}${o.file ? " has" : ""}" data-drop="${esc(o.input)}" data-act="dropPick" data-for="${esc(o.input)}" role="button" tabindex="0" aria-label="${esc(o.title)}. Choose a file, drop one here, or paste it.">
     <input id="${esc(o.input)}" type="file" accept="${esc(o.accept)}" hidden data-in="${esc(o.dataIn)}">
     <span class="drop-ic">${ic("upload")}</span>
-    <span class="drop-text"><span class="drop-title">${esc(o.title)}</span><span class="drop-sub" id="${esc(o.input)}-name">${name || esc(o.sub || "")}</span></span>
+    <span class="drop-text"><span class="drop-title">${esc(o.title)}</span><span class="drop-sub" id="${esc(o.input)}-name">${name || esc(o.sub || "")}</span>${DROP_IOS && !o.file ? `<span class="drop-sub drop-ios">iPhone: tap Choose file → Recents or Browse. A PDF in WhatsApp: Share → Save to Files first.</span>` : ""}</span>
     <span class="drop-end">${DROP_TOUCH ? `<span class="drop-btns"><span class="btn btn-secondary btn-sm drop-btn">Choose file</span><button type="button" class="btn btn-secondary btn-sm drop-btn" data-act="dropPaste" data-for="${esc(o.input)}">${ic("copy", "sm")} Paste</button></span>` : `<span class="btn btn-secondary btn-sm drop-btn">Choose file</span><span class="drop-or">or drop · <kbd>${DROP_KEY}</kbd></span>`}</span>
     <span class="drop-paste" id="${esc(o.input)}-paste" hidden></span>
   </div>`;
@@ -632,7 +635,7 @@ ACT.dropPaste = async (el) => {
         other = other || f;
       }
       if (other) { dropDeliver(z, other, "paste"); return; }
-      if (textOnly) { dropPasteOpen(z, `The clipboard has text, not a file (${items.map((it) => it.types.join(", ")).join("; ")}). Copy the file itself (in Files or WhatsApp: Share → Copy), then tap Paste again, or paste it here.`); return; }
+      if (textOnly) { dropPasteOpen(z, DROP_IOS ? DROP_IOS_HOW : `The clipboard has text, not a file (${items.map((it) => it.types.join(", ")).join("; ")}). Copy the file itself (in Files or WhatsApp: Share → Copy), then tap Paste again, or paste it here.`); return; }
     } catch (e) { /* refused, or this phone does not share files this way */ }
   }
   dropPasteOpen(z);
@@ -640,12 +643,13 @@ ACT.dropPaste = async (el) => {
 /* "Your phone pasted: text/plain ("IMG_2231.PDF")" */
 function dropWhat(cd) {
   const types = [...(cd.types || [])].filter((t) => t !== "Files"), items = [...(cd.items || [])].map((i) => i.kind + ":" + i.type), t = (cd.getData && (cd.getData("text/plain") || cd.getData("text/uri-list"))) || "";
+  if (DROP_IOS) return DROP_IOS_HOW;
   return `Your phone pasted ${types.length ? types.join(", ") : items.length ? items.join(", ") : "nothing"}${t ? ` (“${t.slice(0, 70)}”)` : ""}, not the file itself. Please send me a screenshot of this message. Meanwhile: Choose file, or Share → SahiReach.`;
 }
 function dropPasteOpen(z, msg) {
   const box = $("#" + z.dataset.drop + "-paste"); if (!box) return;
   const android = /android/i.test(navigator.userAgent);
-  box.hidden = false; box.innerHTML = `<div class="input drop-paste-in" contenteditable="true" role="textbox" aria-label="Paste the file here" data-ph="Touch and hold here, then tap Paste"></div><span class="drop-sub">${esc(msg || (android ? "Android phones rarely copy files. Easier: in WhatsApp, Files or Gmail tap Share → SahiReach (install SahiReach on your home screen once: Chrome menu → Install app). Or tap Choose file." : "Copy the file (in Files or WhatsApp: Share → Copy), then touch and hold in this box and tap Paste. Or tap Choose file."))}</span>`;
+  box.hidden = false; box.innerHTML = `<div class="input drop-paste-in" contenteditable="true" role="textbox" aria-label="Paste the file here" data-ph="Touch and hold here, then tap Paste"></div><span class="drop-sub">${esc(msg || (DROP_IOS ? DROP_IOS_HOW : android ? "Android phones rarely copy files. Easier: in WhatsApp, Files or Gmail tap Share → SahiReach (install SahiReach on your home screen once: Chrome menu → Install app). Or tap Choose file." : "Copy the file (in Files or WhatsApp: Share → Copy), then touch and hold in this box and tap Paste. Or tap Choose file."))}</span>`;
   const f = box.querySelector(".drop-paste-in"); setTimeout(() => f && f.focus(), 30);
   /* a phone that drops a pasted picture into the box: take it as the file */
   f.addEventListener("input", async () => {
@@ -4572,10 +4576,11 @@ function hpoDoc(po) {
   const line = (x, pool) => { const boxes = x.boxes != null ? x.boxes : (x.crates || 0) * (x.upc || 0), rate = x.value && boxes ? x.value / boxes : ssRate(x.sap); return { sap: x.sap, name: x.product || x.name, trop: String(((pool === "qc" ? qcBySap[x.sap] : stockBySap[x.sap]) || {}).trop || "").replace(/^TBD$/i, ""), cat: cat(x.sap), upc: x.upc || (stockBySap[x.sap] || catBySap[x.sap] || {}).upc || null, crates: x.crates || 0, boxes, rate: rate != null ? rate : null, amount: rate != null ? boxes * rate : null }; };
   if (po) {
     const L = D.hpoLog.filter((l) => l.po === po); if (!L.length) return null;
-    return { po, date: L[0].placed, draft: false, own: L.filter((l) => !/QC/i.test(l.pool)).map((l) => line(l, "own")), qc: L.filter((l) => /QC/i.test(l.pool)).map((l) => line(l, "qc")) };
+    /* quick commerce stock is Hangyo's own: it is not on the PDF that goes to Hangyo */
+    return { po, date: L[0].placed, draft: false, own: L.filter((l) => !/QC/i.test(l.pool) && l.status !== "Closed short").map((l) => line(l, "own")), qc: [] };
   }
   recomputeRepl();
-  return { po: "Draft", date: iso(NOW()), draft: true, own: D.repl.rows.filter((r) => r.final > 0).map((r) => line({ sap: r.sap, name: r.name, upc: r.upc, crates: r.final }, "own")), qc: qcPOLines().map((q) => line({ sap: q.sap, name: q.name, upc: q.upc, crates: q.final }, "qc")) };
+  return { po: "Draft", date: iso(NOW()), draft: true, own: D.repl.rows.filter((r) => r.final > 0).map((r) => line({ sap: r.sap, name: r.name, upc: r.upc, crates: r.final }, "own")), qc: [] };
 }
 const pdfMoney = (n) => (n == null ? "" : Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const pdfNum = (n, d = 0) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: d });
