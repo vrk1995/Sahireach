@@ -216,6 +216,9 @@ button.row:hover, a.row:hover, .row.tap:hover { background: var(--fill-2); }
 .row-title { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
 .row-sub { font-size: 13px; color: var(--ink-2); margin-top: 1px; }
 .row-end { margin-left: auto; text-align: right; flex: none; display: flex; align-items: center; gap: 10px; }
+/* a row of buttons at the end of a row: may wrap, and on a phone sits under the text, left aligned */
+.row-end.run-btns { flex: 0 1 auto; min-width: 0; max-width: 100%; justify-content: flex-end; }
+@media (max-width: 720px) { .row-end.run-btns { flex: 1 1 100%; margin-left: 0; justify-content: flex-start; } }
 .row-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .row .chev { color: var(--ink-3); }
 .group-label { font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 0 6px 8px; display: flex; justify-content: space-between; gap: 10px; }
