@@ -5860,7 +5860,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
@@ -6380,7 +6380,7 @@ VIEWS.logistics = () => {
       <div class="tile"><div class="tile-label">Logistics cost · ${esc(R.label)}</div><div class="tile-value">${rs(cur.cost)}</div>${prev ? deltaChip(chgTxt(cur.cost, prev.cost, R.cmp)) : ""}<div class="tile-sub">${cur.n} trip${cur.n === 1 ? "" : "s"}${cur.missing ? ` · <span style="color:var(--warn)">${cur.missing} without a cost</span>` : ""}</div></div>
       <div class="tile"><div class="tile-label">Share of invoiced sales</div><div class="tile-value">${cur.pct != null ? pct(cur.pct, 2) : "–"}</div>${ptsChg ? `<span class="delta ${cur.pct > prev.pct ? "down" : "up"}">${esc(ptsChg.replace("▲", "↑").replace("▼", "↓"))}</span>` : ""}<div class="tile-sub">On ${rs(cur.rev)} of sales carried</div></div>
       <div class="tile"><div class="tile-label">Cost per crate</div><div class="tile-value">${cur.perCrate != null ? rs2(cur.perCrate) : "–"}</div><div class="tile-sub">${nf(cur.crates)} crates carried</div></div>
-      <div class="tile"><div class="tile-label">Kilometres run</div><div class="tile-value">${nf(cur.km)}<small>km</small></div><div class="tile-sub">${cur.km ? rs2(cur.cost / cur.km) + " per km overall" : "Both ways"}</div></div></div>
+      <div class="tile"><div class="tile-label">Kilometres run</div><div class="tile-value">${nf(cur.km)}<small>km</small></div><div class="tile-sub">${cur.km ? rs2(cur.cost / cur.km) + " per km overall" : "Both ways"}${(() => { const x = tripDiffSum(trips); return x.n ? ` · <span style="color:var(${x.p > 0.1 ? "--bad" : x.p > 0.04 ? "--warn" : "--good"});font-weight:600">${x.d >= 0 ? nf(x.d, 0) + " km over" : nf(-x.d, 0) + " km under"} the routes${x.p != null ? ` (${x.d >= 0 ? "+" : "−"}${pct(Math.abs(x.p), 0)})` : ""}</span> on ${x.n} trip${x.n > 1 ? "s" : ""}` : ""; })()}</div></div></div>
     <div class="grid-2">
       ${chartCard("logiMonths", "Cost and share of sales, by month", "Bars: logistics cost in ₹ thousand · line: % of invoiced sales", `<span><i style="background:var(--s-gt)"></i>Cost</span><span><i style="background:var(--s-swiggy)"></i>% of sales</span>`, logiChart(months), monthTable)}
       <div class="card"><div class="card-head"><div><div class="card-title">By type and route</div><div class="card-sub">${esc(R.label)} · like the Overall pivot sheet</div></div></div><div class="card-pad" style="padding-top:6px">${tbl(["Type · route", "Trips", "Revenue", "Cost", "%"], byTR.map((x) => [esc(x.k.replace("|–", "").replace("|", " · ")), x.n, rs(x.rev), rs(x.cost), pctCell(x.pct)]), ["Total", cur.n, rs(cur.rev), rs(cur.cost), cur.pct != null ? pct(cur.pct, 1) : "–"])}</div></div>
@@ -6390,8 +6390,8 @@ VIEWS.logistics = () => {
       <div class="card"><div class="card-head"><div><div class="card-title">${kmMonths.length ? esc(kmMonths.map((x) => x.t.name).join(", ")) + ": km by month" : "Per-km transporters"}</div><div class="card-sub">To check the monthly bill · both ways</div></div></div><div class="card-pad" style="padding-top:6px">${kmMonths.length ? kmMonths.map((x) => tbl(["Month", "Trips", "Km", `Amount at ₹${x.t.rate}/km`], x.rows.map((r) => [esc(r.label), r.n, nf(r.km), rs(r.km * x.t.rate)]), ["Total", x.rows.reduce((a, r) => a + r.n, 0), nf(x.rows.reduce((a, r) => a + r.km, 0)), rs(x.rows.reduce((a, r) => a + r.km, 0) * x.t.rate)])).join("") : `<div class="empty">No per-km trips in this period.</div>`}</div></div>
     </div>
     <div><div class="group-label"><span>Trips · ${esc(R.label)}</span><span>${trips.length}</span></div>
-      ${trips.length ? `<div class="dg" style="--cols:84px minmax(0,2fr) 70px 70px 104px 92px 70px minmax(90px,130px);--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span class="c-hide">Date</span><span>Sellers</span><span class="r c-hide">Crates</span><span class="r c-hide">Km</span><span class="r c-hide">Revenue</span><span class="r">Cost</span><span class="r c-hide">%</span><span class="c-hide">Transporter</span></div>
-      ${trips.map((t) => `<button class="dg-row" data-act="tripForm" data-id="${esc(t.id)}"><span class="c-hide num">${fmtDate(t.date)}</span><span><div class="strong clip">${esc(t.sellers || "–")}</div><div class="row-sub clip"><span class="mob-only">${fmtDate(t.date)} · </span>${esc(t.type)}${t.route && t.type !== "QC" ? " · " + esc(t.route) : ""}${t.halting ? ` · ${nf(t.halting, 1)} h halting` : ""}${t.note ? " · " + esc(t.note) : ""}${(t.orders || []).length + (t.qc || []).length ? ` · ${(t.orders || []).length + (t.qc || []).length} linked` : ""}${typeof tripCredits === "function" && tripCredits(t.id).n ? ` · ${tripCredits(t.id).n} credit note${tripCredits(t.id).n > 1 ? "s" : ""} taken off` : ""}</div></span><span class="r c-hide">${t.crates != null ? nf(t.crates) : "–"}</span><span class="r c-hide">${t.km != null ? nf(t.km) : "–"}</span><span class="r c-hide">${t.revenue != null ? rs(t.revenue) : "–"}</span><span class="r strong">${t.cost != null ? rs(t.cost) : `<span class="pill warn">Add cost</span>`}<div class="row-sub mob-only">${tripPct(t) != null ? pct(tripPct(t), 1) : ""}</div></span><span class="r c-hide">${pctCell(tripPct(t))}</span><span class="c-hide clip">${esc(t.transporter || "–")}</span></button>`).join("")}</div>` : `<div class="group"><div class="empty"><div class="big">No trips here</div>Change the filters, or log a trip.</div></div>`}</div>
+      ${trips.length ? `<div class="dg" style="--cols:84px minmax(0,2fr) 64px 64px 72px 70px 100px 88px 60px minmax(90px,130px);--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span class="c-hide">Date</span><span>Sellers</span><span class="r c-hide">Crates</span><span class="r c-hide">Km</span><span class="r c-hide" title="The km the route should have taken: the stops in the shortest order (or yours), or what Google Maps shows">Expected</span><span class="r c-hide" title="Km driven against expected">Over</span><span class="r c-hide">Revenue</span><span class="r">Cost</span><span class="r c-hide">%</span><span class="c-hide">Transporter</span></div>
+      ${trips.map((t) => `<button class="dg-row" data-act="tripForm" data-id="${esc(t.id)}"><span class="c-hide num">${fmtDate(t.date)}</span><span><div class="strong clip">${esc(t.sellers || "–")}</div><div class="row-sub clip"><span class="mob-only">${fmtDate(t.date)} · </span>${esc(t.type)}${t.route && t.type !== "QC" ? " · " + esc(t.route) : ""}${t.halting ? ` · ${nf(t.halting, 1)} h halting` : ""}${t.note ? " · " + esc(t.note) : ""}${(t.orders || []).length + (t.qc || []).length ? ` · ${(t.orders || []).length + (t.qc || []).length} linked` : ""}${typeof tripCredits === "function" && tripCredits(t.id).n ? ` · ${tripCredits(t.id).n} credit note${tripCredits(t.id).n > 1 ? "s" : ""} taken off` : ""}</div></span><span class="r c-hide">${t.crates != null ? nf(t.crates) : "–"}</span><span class="r c-hide">${t.km != null ? nf(t.km) : "–"}</span><span class="r c-hide">${(() => { const e = tripExp(t); return e ? nf(e.km, 0) + (e.from === "google" ? "" : `<span class="row-sub" style="display:block">estimate</span>`) : `<span class="dim">–</span>`; })()}</span><span class="r c-hide">${tripDiffCell(t)}</span><span class="r c-hide">${t.revenue != null ? rs(t.revenue) : "–"}</span><span class="r strong">${t.cost != null ? rs(t.cost) : `<span class="pill warn">Add cost</span>`}<div class="row-sub mob-only">${tripPct(t) != null ? pct(tripPct(t), 1) : ""}</div></span><span class="r c-hide">${pctCell(tripPct(t))}</span><span class="c-hide clip">${esc(t.transporter || "–")}</span></button>`).join("")}</div>` : `<div class="group"><div class="empty"><div class="big">No trips here</div>Change the filters, or log a trip.</div></div>`}</div>
   </div>`;
 };
 ACT.logiF = (el) => { S.logi[el.dataset.f] = el.dataset.v; render(); };
@@ -6476,7 +6476,8 @@ function tripBody() {
       <div class="field"><label class="label">Note</label><input class="input" value="${esc(T.note || "")}" data-in="tripF" data-f="note" placeholder="Optional"></div>
     </div>
     ${SEE_MONEY ? `<div class="hstack gap-12 wrap" style="margin-top:14px" id="trip-sum">${tripSum(T)}</div>` : `<div id="trip-sum"></div>`}</div></div>`}
-    ${T.selfPickup ? `<div id="trip-sum"></div>` : ""}`;
+    ${T.selfPickup ? `<div id="trip-sum"></div>` : ""}
+    <div id="trip-route">${typeof tripRouteHtml === "function" ? tripRouteHtml(T) : ""}</div>`;
 }
 IN.tripSelf = (el) => { tripSelfSet(S.trip, el.checked); tripRedraw(); };
 const tripSum = (T) => { if (!SEE_MONEY) return ""; const p = T.revenue > 0 && T.cost != null ? T.cost / T.revenue : null; return `<span class="pill ${p == null ? "plain" : p > 0.06 ? "bad" : p > 0.045 ? "warn" : "good"}">${p != null ? pct(p, 2) + " of revenue" : "Add revenue and cost to see the %"}</span>${T.crates > 0 && T.cost != null ? `<span class="pill plain">${rs2(T.cost / T.crates)} per crate</span>` : ""}${T.km > 0 && T.cost != null ? `<span class="pill plain">${rs2(T.cost / T.km)} per km</span>` : ""}`; };
@@ -6489,6 +6490,7 @@ IN.tripF = (el) => {
   if (f === "transporter") { const tr = transporterOf(v); T.own.cost = false; if (tr && tr.mode === "km" && T.odoStart == null) T.odoStart = lastOdo(tr.name); if (tr && tr.mode !== "km") T.cost = null; }
   if (f === "odoStart" || f === "odoEnd") T.own.km = false;
   tripCalc(T);
+  if (["km", "odoStart", "odoEnd", "orders"].includes(f) && typeof tripRouteHtml === "function") setTimeout(() => part("trip-route", tripRouteHtml(S.trip)), 0);
   if (["transporter", "date", "type"].includes(f) || el.tagName === "SELECT") tripRedraw();
   else { part("trip-sum", tripSum(T)); ["km", "cost"].forEach((k) => { if (k === f) return; const i = document.querySelector(`#trip-body [data-in="tripF"][data-f="${k}"]`); if (i && document.activeElement !== i) i.value = T[k] != null ? T[k] : ""; }); const rt = document.querySelector(`#trip-body [data-in="tripF"][data-f="route"]`); if (rt) rt.value = T.route || ""; }
 };
@@ -6502,7 +6504,7 @@ ACT.tripSave = () => {
   if (!T.date) { toast("Add the date", "alert"); return; }
   if (!T.sellers && !T.orders.length && !T.qc.length) { toast("Tick what went on the trip, or type the sellers", "alert"); return; }
   let nid = T.id; if (!nid) { const base = "TRIP-" + T.date.replace(/-/g, "") + "-" + stamp(NOW()).slice(-6); nid = base; let k = 1; while (L.trips.some((x) => x.id === nid)) nid = base + "-" + ++k; }
-  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
+  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), stopOrder: Array.isArray(T.stopOrder) && T.stopOrder.length ? T.stopOrder.slice() : undefined, expKm: T.expKm != null && T.expKm > 0 ? T.expKm : undefined, source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
   const i = L.trips.findIndex((x) => x.id === rec.id); if (i >= 0) { rec.source = L.trips[i].source || rec.source; L.trips[i] = rec; } else L.trips.push(rec);
   logActivity(i >= 0 ? "Trip updated" : "Trip logged", fmtDate(rec.date), `${rec.sellers} · ${rec.cost != null ? rs(rec.cost) : "cost not added"}${tripPct(rec) != null ? " · " + pct(tripPct(rec), 1) : ""}`);
   S.trip = null; closeSheet(); if (S.route === "logistics") render(); else render();
@@ -8745,7 +8747,7 @@ ACT.aceVyUndo = (el) => {
 ACT.acvTemplate = async (el) => {
   const X = await acXlsx(el); if (!X) return; const t = acToday(), fy = acFYStart(t);
   const head = [{ t: "Date", z: AC_X.DATE }, { t: "Type" }, { t: "Party or account" }, { t: "Amount", r: 1, z: AC_X.RS }, { t: "Bank or cash" }, { t: "Reference" }, { t: "Note" }, { t: "Debit account" }, { t: "Credit account" }];
-  const ex = [[acD(addDays(fy, -1)), "Opening Dr", "HDFC current account", 250000, "", "", "Bank balance on 31 March", "", ""], [acD(addDays(fy, -1)), "Opening Cr", "Partners' capital", 250000, "", "", "", "", ""], [acD(fy), "Money in", "Supreme Traders Kerala LLP", 50000, "HDFC", "UTR123", "", "", ""], [acD(fy), "Money out", "Hangyo", 100000, "HDFC", "", "", "", ""], [acD(fy), "Expense", "Rent", 15000, "Cash", "", "Office rent", "", ""], [acD(fy), "Journal", "", 5000, "", "", "Depreciation on freezers", "Office and general expenses", "Freezers"]];
+  const ex = [[acD(addDays(fy, -1)), "Opening Dr", "HDFC current account", 250000, "", "", "Bank balance on 31 March", "", ""], [acD(addDays(fy, -1)), "Opening Cr", "Partners' capital", 250000, "", "", "", "", ""], [acD(fy), "Money in", "ABC Distributors", 50000, "HDFC", "UTR123", "", "", ""], [acD(fy), "Money out", "Hangyo", 100000, "HDFC", "", "", "", ""], [acD(fy), "Expense", "Rent", 15000, "Cash", "", "Office rent", "", ""], [acD(fy), "Journal", "", 5000, "", "", "Depreciation on freezers", "Office and general expenses", "Freezers"]];
   const L = ilLedgerRows("SahiReach accounts template", "One line per entry. Delete the example lines, fill yours, save, and upload in Accounts → Upload accounting data.", [], head, ex, null);
   const help = [["Type", "What it is", "Fill in"], ["Money in", "Money received", "Party, amount, bank or cash"], ["Money out", "Money paid", "Party (or what it was for), amount, bank or cash"], ["Expense", "A cost paid", "What it was for (rent, salary, fuel…), amount, bank or cash"], ["Purchase", "A purchase bill (amount incl. 5% GST)", "Supplier, amount, reference"], ["Sale", "A sale invoice (amount incl. 5% GST)", "Distributor, amount, invoice number"], ["Credit note", "Sales return / rate difference to a distributor", "Party, amount incl. GST, note number"], ["Debit note", "Stock returned to Hangyo", "Amount incl. GST, note number"], ["Opening Dr", "Opening balance: what we have or are owed", "Account, amount (date: the day before the books start)"], ["Opening Cr", "Opening balance: what we owe, partners' capital", "Account, amount"], ["Journal", "Anything else", "Amount, Debit account, Credit account (names as in Accounts)"]];
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ilSheet(X, L.rows, [13, 13, 32, 15, 18, 14, 30, 28, 28], L.merges), "Entries");
@@ -9427,6 +9429,89 @@ ACT.rtGoOne = (el) => {
   toast(later ? `${shortOf(o.dist)} sent later · trips planned again` : `${shortOf(o.dist)} back in the plan`, later ? "clock" : "truck");
 };
 document.addEventListener("keydown", (e) => { const c = e.target && e.target.closest && e.target.closest('.check[data-act="rtGoOne"], .check[data-act="rtHoldTrip"]'); if (c && (e.key === " " || e.key === "Enter")) { e.preventDefault(); c.click(); } });
+
+/* ===== LOGISTICS: the km a trip should have taken, against the km driven =====
+   A distributor trip's stops are where its orders were delivered (their delivery locations; distributors at the
+   same spot are one stop). It starts and ends at the cold store. Expected km: the shortest order of those stops
+   (or the order you set), estimated from the pins (straight line × the road factor), or the km Google Maps
+   shows if you type it in. The route opens in Google Maps in that order, to check it on the real roads. */
+function tripStops(t) {
+  const dep = (D.routing || {}).depot || null, stops = [], miss = [];
+  const put = (name, loc) => {
+    if (!loc) { miss.push(shortOf(name)); return; }
+    let s = stops.find((x) => rtSame(x, loc));
+    if (!s) { s = { key: loc.id || `${loc.lat},${loc.lng}`, lat: loc.lat, lng: loc.lng, place: loc.place || loc.name || "", district: loc.district || "", approx: !!loc.approx, names: [] }; stops.push(s); }
+    if (!s.names.includes(shortOf(name))) s.names.push(shortOf(name));
+  };
+  if ((t.orders || []).length) (t.orders || []).forEach((id) => { const o = orderById(id); if (o) put(o.dist, rtLocOf(o)); });
+  else tripSellerDists(t.sellers).forEach((d) => put(d.name, rtLocs(d)[0] || null)); /* a trip logged before the tool: its sellers' names */
+  return { dep, stops, miss: [...new Set(miss)] };
+}
+/* "Name A, Name B + Name C" → those distributors (by their short name or the start of their name) */
+function tripSellerDists(txt) {
+  const out = []; String(txt || "").split(/[,+&\/]| and /i).map((x) => key(x).trim()).filter((x) => x.length >= 3).forEach((w) => {
+    const d = D.distributors.find((x) => key(x.short || "") === w) || D.distributors.find((x) => key(x.name) === w) || D.distributors.find((x) => key(x.name).startsWith(w + " ") || key(x.short || "").startsWith(w));
+    if (d && !out.includes(d)) out.push(d);
+  });
+  return out;
+}
+function tripRoute(t) {
+  const R = tripStops(t); if (!R.dep || !R.stops.length) return Object.assign(R, { ok: false });
+  const best = rtPermBest(R.dep, R.stops);
+  let order = best.order, custom = false;
+  if (Array.isArray(t.stopOrder) && t.stopOrder.length) {
+    const o = t.stopOrder.map((k) => R.stops.find((s) => s.key === k)).filter(Boolean); R.stops.forEach((s) => { if (!o.includes(s)) o.push(s); });
+    custom = o.some((s, i) => s !== best.order[i]); order = o;
+  }
+  const legs = []; let prev = R.dep; order.forEach((s) => { legs.push(rtRoad(prev, s)); prev = s; }); legs.push(rtRoad(prev, R.dep));
+  const km = legs.reduce((a, b) => a + b, 0);
+  return Object.assign(R, { ok: true, order, legs, km, bestKm: best.km, custom, url: rtDirUrl(R.dep, order) });
+}
+/* the km to compare with: what you typed from Google Maps, else the estimate */
+function tripExp(t) {
+  if (t.type === "QC" || t.selfPickup) return null;
+  if (t.expKm != null && t.expKm > 0) return { km: t.expKm, from: "google" };
+  const R = tripRoute(t); return R.ok && !R.miss.length ? { km: R.km, from: "est" } : null;
+}
+function tripDiff(t) { const e = tripExp(t); if (!e || !(t.km > 0)) return null; return { exp: e.km, act: t.km, d: t.km - e.km, p: e.km > 0 ? (t.km - e.km) / e.km : null, from: e.from }; }
+const tripDiffCell = (t) => {
+  const x = tripDiff(t); if (!x) return `<span class="dim">–</span>`;
+  const bad = x.p > 0.15 && x.d > 15, warn = x.p > 0.05 && x.d > 5;
+  return `<span style="${bad ? "color:var(--bad);font-weight:600" : warn ? "color:var(--warn);font-weight:600" : "color:var(--good)"}">${x.d >= 0 ? "+" : "−"}${nf(Math.abs(x.d), 0)}${x.p != null ? `<span class="row-sub" style="display:block">${x.d >= 0 ? "+" : "−"}${pct(Math.abs(x.p), 0)}</span>` : ""}</span>`;
+};
+/* totals for the page: trips that have both an expected and an actual km */
+function tripDiffSum(trips) {
+  let exp = 0, act = 0, n = 0; trips.forEach((t) => { const x = tripDiff(t); if (!x) return; exp += x.exp; act += x.act; n++; });
+  return { exp, act, n, d: act - exp, p: exp > 0 ? (act - exp) / exp : null };
+}
+/* ---------- in the trip sheet: the route, its order, Google Maps, and the comparison ---------- */
+function tripRouteHtml(T) {
+  if (T.selfPickup || T.type === "QC") return "";
+  const R = tripRoute(T), money = SEE_MONEY;
+  if (!(T.orders || []).length && !tripSellerDists(T.sellers).length) return `<div><div class="group-label"><span>4 · Route check</span></div><div class="card card-pad row-sub">Tick the orders that went on this trip to see the km it should have taken.</div></div>`;
+  if (!R.dep) return `<div><div class="group-label"><span>4 · Route check</span></div><div class="banner warn">${ic("alert", "sm")}<span class="grow">Set where trips start (the cold store) to work out the expected km.</span>${CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="locEdit" data-depot="1">Set it</button>` : ""}</div></div>`;
+  const node = (n, cls, title, sub, leg) => `<div class="rt-node"><span class="rt-dot ${cls}">${n}</span><span class="grow" style="min-width:0"><div class="rt-head">${title}${leg != null ? `<span class="rt-leg">${nf(leg, 0)} km</span>` : ""}</div>${sub}</span></div>`;
+  const stopsHtml = R.ok ? R.order.map((s, i) => node(i + 1, "", `<div class="row-title clip">${esc(s.place || "Stop")}${s.district ? `<span class="dim" style="font-weight:500"> · ${esc(s.district)}</span>` : ""}</div>`, `<div class="hstack between gap-8" style="margin-top:4px"><span class="row-sub clip">${esc(s.names.join(", "))}${s.approx ? " · town centre" : ""}</span>${CAN_EDIT ? `<span class="hstack gap-4"><button class="btn btn-sm btn-secondary icon-only" data-act="tripStopMove" data-k="${esc(s.key)}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(s.place)} earlier" title="Earlier">↑</button><button class="btn btn-sm btn-secondary icon-only" data-act="tripStopMove" data-k="${esc(s.key)}" data-d="1" ${i === R.order.length - 1 ? "disabled" : ""} aria-label="Move ${esc(s.place)} later" title="Later">↓</button></span>` : ""}</div>`, R.legs[i])).join("") : "";
+  const E = tripExp(T), x = tripDiff(T);
+  const cmp = x ? `<div class="banner ${x.p > 0.15 && x.d > 15 ? "bad" : x.p > 0.05 && x.d > 5 ? "warn" : "good"}">${ic(x.d > 5 ? "alert" : "check", "sm")}<span><b>Driven ${nf(x.act, 0)} km against ${nf(x.exp, 0)} km expected: ${x.d >= 0 ? `${nf(x.d, 0)} km more` : `${nf(-x.d, 0)} km less`}${x.p != null ? ` (${x.d >= 0 ? "+" : "−"}${pct(Math.abs(x.p), 1)})` : ""}.</b>${money && T.rate && x.d > 0 ? ` About ${rs(x.d * T.rate)} at ₹${T.rate}/km.` : ""} ${x.from === "google" ? "Expected km as typed from Google Maps." : "Expected km is an estimate from the pins; open the route in Google Maps and type its km below for an exact figure."}</span></div>`
+    : `<div class="row-sub">${!(T.km > 0) ? "Add the km driven (odometer) above to compare." : ""}</div>`;
+  return `<div><div class="group-label"><span>4 · Route check: km it should have taken</span>${R.ok && R.custom ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="tripStopBest">Use the shortest order</button>` : `<span>${R.ok ? "shortest order" : ""}</span>`}</div>
+    <div class="card card-pad stack gap-12">
+      ${R.miss.length ? `<div class="banner warn">${ic("pin", "sm")}<span>No delivery location for <b>${esc(R.miss.join(", "))}</b>, so ${R.ok ? "they are not in" : "there is no"} route. Add it in the distributor's profile.</span></div>` : ""}
+      ${R.ok ? `<div class="rt-path">${node(ic("home", "sm"), "home", `<div class="row-title">${esc(R.dep.name || "Cold store")}</div>`, `<div class="row-sub">${esc(R.dep.place || "")} · start</div>`)}${stopsHtml}${node(ic("home", "sm"), "home", `<div class="row-title">Back to ${esc(R.dep.name || "the cold store")}</div>`, "", R.legs[R.legs.length - 1])}</div>
+      <div class="kv"><div><div class="k">Expected, this order</div><div class="v num">${nf(R.km, 0)} km</div></div>${R.custom ? `<div><div class="k">Shortest order</div><div class="v num">${nf(R.bestKm, 0)} km</div></div>` : ""}<div><div class="k">Driven</div><div class="v num">${T.km > 0 ? nf(T.km, 0) + " km" : "–"}</div></div></div>
+      <div class="hstack gap-8 wrap" style="align-items:flex-end"><a class="btn btn-secondary btn-sm" href="${esc(R.url)}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Check the route in Google Maps</a>
+        <div class="field" style="margin:0;min-width:180px"><label class="label" for="trip-expkm">Km Google Maps shows (optional)</label><input class="input num-in" id="trip-expkm" type="number" step="any" min="0" value="${T.expKm != null ? T.expKm : ""}" placeholder="${nf(R.km, 0)} estimated" data-in="tripExpKm" ${CAN_EDIT ? "" : "disabled"}></div></div>` : ""}
+      ${E || x ? cmp : ""}</div></div>`;
+}
+const tripRouteRedraw = () => part("trip-route", tripRouteHtml(S.trip));
+ACT.tripStopMove = (el) => {
+  const T = S.trip, R = tripRoute(T); if (!R.ok) return;
+  const keys = R.order.map((s) => s.key), i = keys.indexOf(el.dataset.k), j = i + +el.dataset.d; if (i < 0 || j < 0 || j >= keys.length) return;
+  [keys[i], keys[j]] = [keys[j], keys[i]]; T.stopOrder = keys; tripRouteRedraw();
+};
+ACT.tripStopBest = () => { delete S.trip.stopOrder; tripRouteRedraw(); };
+IN.tripExpKm = (el) => { S.trip.expKm = el.value === "" ? null : Math.max(0, +el.value); const sc = document.activeElement; part("trip-route", tripRouteHtml(S.trip)); const i = $("#trip-expkm"); if (i && sc && sc.id === "trip-expkm") { i.focus(); } };
 
 /* ===== shell markup (sidebar + phone tab bar), then first render ===== */
 (function buildShell() {
