@@ -632,11 +632,16 @@ ACT.dropPaste = async (el) => {
         other = other || f;
       }
       if (other) { dropDeliver(z, other, "paste"); return; }
-      if (textOnly) { dropPasteOpen(z, "The clipboard has text, not a file. Copy the file itself (in Files or WhatsApp: Share → Copy), then tap Paste again, or paste it here."); return; }
+      if (textOnly) { dropPasteOpen(z, `The clipboard has text, not a file (${items.map((it) => it.types.join(", ")).join("; ")}). Copy the file itself (in Files or WhatsApp: Share → Copy), then tap Paste again, or paste it here.`); return; }
     } catch (e) { /* refused, or this phone does not share files this way */ }
   }
   dropPasteOpen(z);
 };
+/* "Your phone pasted: text/plain ("IMG_2231.PDF")" */
+function dropWhat(cd) {
+  const types = [...(cd.types || [])].filter((t) => t !== "Files"), items = [...(cd.items || [])].map((i) => i.kind + ":" + i.type), t = (cd.getData && (cd.getData("text/plain") || cd.getData("text/uri-list"))) || "";
+  return `Your phone pasted ${types.length ? types.join(", ") : items.length ? items.join(", ") : "nothing"}${t ? ` (“${t.slice(0, 70)}”)` : ""}, not the file itself. Please send me a screenshot of this message. Meanwhile: Choose file, or Share → SahiReach.`;
+}
 function dropPasteOpen(z, msg) {
   const box = $("#" + z.dataset.drop + "-paste"); if (!box) return;
   const android = /android/i.test(navigator.userAgent);
@@ -673,7 +678,12 @@ document.addEventListener("paste", (e) => {
   const cd = e.clipboardData; if (!cd || !CAN_EDIT) return;
   const files = [...(cd.files || [])];
   if (!files.length) [...(cd.items || [])].forEach((it) => { if (it.kind === "file") { const f = it.getAsFile(); if (f) files.push(f); } }); /* phones list a pasted file here */
-  if (!files.length) { const box = e.target && e.target.closest && e.target.closest(".drop-paste-in"); if (box) { e.preventDefault(); toast("That pasted text, not the file. Copy the file itself, or use Share → SahiReach.", "info"); } return; }
+  if (!files.length) {
+    /* no file came: on a phone, show exactly what it handed over (so the way of copying can be put right) */
+    const box = e.target && e.target.closest && e.target.closest(".drop-paste-in"), z = dropTarget(document.activeElement), t = cd.getData("text/plain") || cd.getData("text/uri-list") || "";
+    if (box || (z && DROP_TOUCH && /\.(pdf|xlsx?|csv)\b|^(file|content):/i.test(t))) { e.preventDefault(); if (z) dropPasteOpen(z, dropWhat(cd)); }
+    return;
+  }
   const z = dropTarget(document.activeElement); if (!z) return;
   /* a copied file in Finder also puts its name on the clipboard as text: in a text box, the file still wins */
   e.preventDefault(); if (dropDeliver(z, files[0], "paste")) dropPasteClose(z);
@@ -3583,7 +3593,7 @@ IN.qcYours = (el) => { const q = qcBySap[el.dataset.sap]; q.yours = el.value ===
 ACT.poSheet = (el) => {
   const lines = D.hpoLog.filter((l) => l.po === el.dataset.po), g = lines[0];
   openSheet(esc(g.po), `<div class="card card-pad"><div class="kv"><div><div class="k">Placed</div><div class="v">${fmtDT(g.placed)}</div></div><div><div class="k">Stock pool</div><div class="v">${esc(g.pool)}</div></div><div><div class="k">Crates</div><div class="v num">${nf(lines.reduce((a, l) => a + (l.crates || 0), 0))}</div></div>${SEE_MONEY ? `<div><div class="k">Value at SS rate</div><div class="v num">${rs(lines.reduce((a, l) => a + (l.value || 0), 0))}</div></div>` : ""}</div></div>
-    <div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates)} crates · ${nf(l.boxes)} boxes${l.received ? " · " + nf(l.received) + " boxes received" : ""}${l.notes ? " · " + esc(l.notes) : ""}</div></span><span class="row-end">${statusPill(l.status)}</span></div>`).join("")}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Close</button><button class="btn btn-primary" data-act="hpoPdf" data-po="${esc(g.po)}">${ic("doc", "sm")} Download PDF</button>`);
+    <div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates)} crates · ${nf(l.boxes)} boxes${l.received ? " · " + nf(l.received) + " boxes received" : ""}${l.notes ? " · " + esc(l.notes) : ""}</div></span><span class="row-end">${statusPill(l.status)}</span></div>`).join("")}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Close</button>${CAN_EDIT && poOpenLines(g.po).length ? `<button class="btn btn-secondary" data-act="poReviseSheet" data-po="${esc(g.po)}">${ic("cycle", "sm")} Hangyo can't send all of it</button>` : ""}<button class="btn btn-primary" data-act="hpoPdf" data-po="${esc(g.po)}">${ic("doc", "sm")} Download PDF</button>`);
 };
 
 /* ===== SLOW-MOVING STOCK (own stock to push) ===== */
@@ -5718,6 +5728,94 @@ function catDraw(B, A) {
   return doc;
 }
 
+/* ===== AFTER THE HANGYO PO IS PLACED: Hangyo cannot send all of it =====
+   Hangyo says it is sending fewer crates (say 120 of 150), or that some products are out of stock. You enter what
+   Hangyo will send for each line (Out of stock = 0) and, if the truck is smaller, the new total. The tool then:
+   fills the space freed by products Hangyo cannot send with replacements (same kind of product first, then the
+   ones with the fewest days of stock, never more than the plan would hold), or, if the truck is smaller, cuts the
+   lines that matter least (Push, Tail, then Core, Hero; the most days of stock first). You can copy the revised
+   list to send to Hangyo and save it on the PO. */
+const poOpenLines = (po) => D.hpoLog.filter((l) => l.po === po && (l.status === "Open" || l.status === "Part received"));
+ACT.poReviseSheet = (el) => {
+  if (!CAN_EDIT) return; recomputeRepl();
+  const po = el.dataset.po, L = poOpenLines(po); if (!L.length) { toast("Nothing left open on this PO", "info"); return; }
+  S.por = { po, sends: {}, total: null };
+  openSheet(`Hangyo can't send all of ${esc(po)}`, `<div id="por-body" class="stack gap-16">${porBody()}</div>`, `<button class="btn btn-secondary" data-act="poSheet" data-po="${esc(po)}">Back</button><button class="btn btn-secondary" data-act="porCopy">${ic("copy", "sm")} Copy for Hangyo</button><button class="btn btn-primary" data-act="porSave">${ic("check", "sm")} Save revised PO</button>`);
+};
+/* the revision worked out: what each line now gets, what is cut, and what is added */
+function porPlan() {
+  const R = S.por, L = poOpenLines(R.po), C = replCfg(), ret = typeof skuRetiredSet === "function" ? skuRetiredSet() : new Set();
+  const orig = L.reduce((a, l) => a + (l.toCome != null ? l.toCome : l.crates || 0), 0);
+  const lines = L.map((l) => { const was = Math.round(l.toCome != null ? l.toCome : l.crates || 0), s = R.sends[l.sap + "|" + l.pool]; return { l, was, sends: s == null ? was : Math.max(0, Math.min(was, Math.round(s))), cut: 0 }; });
+  const total = R.total != null && R.total >= 0 ? Math.round(R.total) : orig;
+  const short = new Set(lines.filter((x) => x.sends < x.was).map((x) => x.l.sap)), cats = new Set(lines.filter((x) => x.sends < x.was).map((x) => (replBySap[x.l.sap] || stockBySap[x.l.sap] || {}).cat).filter(Boolean));
+  const onPO = {}; lines.forEach((x) => { if (/own/i.test(x.l.pool)) onPO[x.l.sap] = x; });
+  const adds = {}, have = (r) => r.stock + r.onOrder - (onPO[r.sap] ? onPO[r.sap].was - onPO[r.sap].sends + onPO[r.sap].cut : 0) + (adds[r.sap] || 0);
+  let gap = total - lines.reduce((a, x) => a + x.sends, 0);
+  if (gap > 0) {
+    /* replacements: products Hangyo has not said are short, worth ordering, with room under the plan's ceiling */
+    const cands = D.repl.rows.filter((r) => !ret.has(r.sap) && !short.has(r.sap) && r.perDay > 0 && r.upc > 0 && !["Don't order", "Same SKU"].includes(r.cls));
+    const room = (r) => { const lim = r.target + r.perDay * (r.cls === "Hero" ? C.heroExtra : r.cls === "Core" ? C.coreExtra : 0); return lim - have(r); };
+    while (gap > 0) {
+      const ok = cands.filter((r) => room(r) >= 1); if (!ok.length) break;
+      const same = ok.filter((r) => cats.has(r.cat)), pool = same.length ? same : ok;
+      pool.sort((a, b) => have(a) / a.perDay - have(b) / b.perDay || b.perDay - a.perDay);
+      const r = pool[0]; adds[r.sap] = (adds[r.sap] || 0) + 1; gap--;
+    }
+  } else if (gap < 0) {
+    /* a smaller truck: cut what matters least first */
+    let ex = -gap; const order = ["Push", "Tail", "No sales", "Core", "Hero"], clsOf = (x) => (replBySap[x.l.sap] || qcBySap[x.l.sap] || {}).cls || "Tail", per = (x) => (replBySap[x.l.sap] || qcBySap[x.l.sap] || {}).perDay || 0;
+    const cover = (x) => { const r = replBySap[x.l.sap]; return r && r.perDay > 0 ? have(r) / r.perDay : 1e9; };
+    for (const c of order) { while (ex > 0) { const pick = lines.filter((x) => clsOf(x) === c && x.sends - x.cut > 0).sort((a, b) => cover(b) - cover(a) || per(a) - per(b))[0]; if (!pick) break; pick.cut++; ex--; } }
+    lines.filter((x) => !order.includes(clsOf(x))).forEach((x) => { while (ex > 0 && x.sends - x.cut > 0) { x.cut++; ex--; } });
+    gap = -ex;
+  }
+  const add = Object.keys(adds).map((sap) => { const r = replBySap[sap], same = cats.has(r.cat); return { sap, r, crates: adds[sap], why: same ? `same kind as what Hangyo can't send (${r.cat})` : `runs lowest of the rest: ${nf(Math.max(0, r.stock + r.onOrder) / r.perDay, 1)} days of stock with what is coming` }; }).sort((a, b) => b.crates - a.crates);
+  const final = lines.reduce((a, x) => a + x.sends - x.cut, 0) + add.reduce((a, x) => a + x.crates, 0);
+  return { lines, add, orig, total, final, left: Math.max(0, total - final) };
+}
+function porBody() {
+  const R = S.por, P = porPlan(), money = SEE_MONEY;
+  const changed = P.lines.filter((x) => x.sends < x.was || x.cut > 0);
+  return `<div class="banner info">${ic("info", "sm")}<span>Enter what Hangyo says it will send. Mark a product <b>Out of stock</b>, change its crates, or type a smaller truck. The space left is filled with replacements; a smaller truck cuts what matters least.</span></div>
+    <div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="por-total">Crates Hangyo will send in total</label><input class="input num-in" id="por-total" type="number" min="0" step="1" value="${R.total != null ? R.total : ""}" placeholder="${nf(P.orig)} as ordered" data-in="porTotal"></div></div></div>
+    <div><div class="group-label"><span>What Hangyo can send, line by line</span><span>${nf(P.orig)} crates ordered</span></div><div class="group">${P.lines.map((x) => { const k = x.l.sap + "|" + x.l.pool, out = x.sends === 0; return `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="grow" style="min-width:160px"><div class="row-title clip">${esc(shortName(x.l.product))}${/qc/i.test(x.l.pool) ? ` <span class="pill plain" style="height:20px;font-size:11px">Swiggy / Zepto</span>` : ""}</div><div class="row-sub">Ordered ${nf(x.was)} crates${x.cut ? ` · <b style="color:var(--warn)">cut ${nf(x.cut)} for the smaller truck</b>` : ""}</div></span><span class="hstack gap-8"><button class="chip" data-act="porOut" data-k="${esc(k)}" aria-pressed="${out}">Out of stock</button><input class="input sm num-in" style="width:76px" type="number" min="0" max="${x.was}" step="1" value="${x.sends}" data-in="porSends" data-k="${esc(k)}" aria-label="Crates Hangyo sends of ${esc(shortName(x.l.product))}"></span></div>`; }).join("")}</div></div>
+    <div id="por-result">${porResult(P)}</div>`;
+}
+function porResult(P) {
+  const changed = P.lines.filter((x) => x.sends < x.was || x.cut > 0);
+  if (!changed.length && !P.add.length) return `<div class="row-sub">Nothing changed yet.</div>`;
+  return `<div class="tiles tiles-4"><div class="tile"><div class="tile-label">Ordered</div><div class="tile-value">${nf(P.orig)}<small>crates</small></div></div><div class="tile"><div class="tile-label">Hangyo sends</div><div class="tile-value">${nf(P.total)}<small>crates</small></div></div><div class="tile"><div class="tile-label">Replacements</div><div class="tile-value">${nf(P.add.reduce((a, x) => a + x.crates, 0))}<small>crates</small></div></div><div class="tile"><div class="tile-label">Revised PO</div><div class="tile-value">${nf(P.final)}<small>crates</small></div><div class="tile-sub">${P.left ? `<span style="color:var(--warn)">${nf(P.left)} crates not needed</span>` : "fills the truck"}</div></div></div>
+    ${P.add.length ? `<div><div class="group-label"><span>Replacement list · add these</span><span>${nf(P.add.reduce((a, x) => a + x.crates, 0))} crates</span></div><div class="group">${P.add.map((a) => `<div class="row"><span class="attn-ic good">${ic("plus", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(a.r.name))}</div><div class="row-sub">${esc(a.why)} · ${esc(a.r.cls || "")}</div></span><span class="row-end"><b class="num">${nf(a.crates)} cr</b></span></div>`).join("")}</div></div>` : ""}
+    ${changed.length ? `<div><div class="group-label"><span>Less than ordered</span></div><div class="group">${changed.map((x) => `<div class="row"><span class="attn-ic warn">${ic("minus", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(x.l.product))}</div><div class="row-sub">${x.sends === 0 ? "Out of stock at Hangyo" : x.sends < x.was ? `Hangyo sends ${nf(x.sends)} of ${nf(x.was)}` : ""}${x.cut ? `${x.sends < x.was ? " · " : ""}cut ${nf(x.cut)} for the smaller truck` : ""}</div></span><span class="row-end"><b class="num">${nf(x.sends - x.cut)} cr</b></span></div>`).join("")}</div></div>` : ""}
+    ${P.left ? `<div class="banner warn">${ic("info", "sm")}<span>${nf(P.left)} crates of space left: nothing else needs ordering now without overstocking.</span></div>` : ""}`;
+}
+const porRedraw = () => part("por-result", porResult(porPlan()));
+IN.porSends = (el) => { S.por.sends[el.dataset.k] = el.value === "" ? null : +el.value; const b = document.querySelector(`[data-act="porOut"][data-k="${CSS.escape(el.dataset.k)}"]`); if (b) b.setAttribute("aria-pressed", +el.value === 0); porRedraw(); };
+IN.porTotal = (el) => { S.por.total = el.value === "" ? null : +el.value; part("por-body", porBody()); const i = $("#por-total"); if (i) i.focus(); };
+ACT.porOut = (el) => { const k = el.dataset.k, on = el.getAttribute("aria-pressed") !== "true"; S.por.sends[k] = on ? 0 : null; part("por-body", porBody()); };
+function porText(P) {
+  const L = [`${S.por.po} revised`, ""];
+  if (P.add.length) { L.push("ADD (replacements):"); P.add.forEach((a) => L.push(`${a.crates} crates · ${a.r.name}${a.r.upc ? ` (${a.crates * a.r.upc} boxes)` : ""}`)); L.push(""); }
+  const ch = P.lines.filter((x) => x.sends < x.was || x.cut > 0); if (ch.length) { L.push("REDUCE / REMOVE:"); ch.forEach((x) => L.push(`${x.l.product}: ${x.was} → ${x.sends - x.cut} crates`)); L.push(""); }
+  L.push(`Total: ${P.final} crates`); return L.join("\n");
+}
+ACT.porCopy = () => { const P = porPlan(); copyText(porText(P), "Revised list copied. Paste it to Hangyo."); };
+ACT.porSave = () => {
+  if (!CAN_EDIT) return; const R = S.por, P = porPlan(); if (!P.lines.some((x) => x.sends < x.was || x.cut > 0) && !P.add.length) { toast("Nothing changed", "info"); return; }
+  const first = poOpenLines(R.po)[0] || D.hpoLog.find((l) => l.po === R.po), log = [];
+  P.lines.forEach((x) => {
+    const now = x.sends - x.cut; if (now >= x.was) return; const l = x.l, got = l.received && l.upc ? l.received / l.upc : 0;
+    l.notes = [l.notes, x.sends === 0 ? "Out of stock at Hangyo" : x.sends < x.was ? `Hangyo sends ${x.sends} of ${x.was}` : "", x.cut ? `cut ${x.cut} for a smaller truck` : ""].filter(Boolean).join(" · ");
+    l.crates = Math.round((got + now) * 1000) / 1000; l.boxes = l.crates * (l.upc || 0); l.toCome = now; l.value = l.boxes * (ssRate(l.sap) || 0);
+    if (now <= 0) l.status = "Closed short";
+    log.push(`${shortName(l.product)} ${x.was} → ${now}`);
+  });
+  P.add.forEach((a) => { const r = a.r; D.hpoLog.push({ placed: first.placed, po: R.po, pool: "Own stock", product: r.name, sap: r.sap, upc: r.upc, crates: a.crates, boxes: a.crates * (r.upc || 0), status: "Open", value: a.crates * (r.upc || 0) * (ssRate(r.sap) || 0), received: 0, toCome: a.crates, notes: "Replacement added after the PO" }); log.push(`+${a.crates} ${shortName(r.name)}`); });
+  logActivity("Hangyo PO revised", R.po, `${P.orig} → ${P.final} crates · ${log.join(", ")}`);
+  recomputeRepl(); closeSheet(); render(); ACT.poSheet({ dataset: { po: R.po } }); toast(`${R.po} revised: ${nf(P.final)} crates`, "check");
+};
+
 /* ===== TOD & NOTES ===== */
 function todState() {
   const by = {}; let total = 0;
@@ -5954,7 +6052,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
