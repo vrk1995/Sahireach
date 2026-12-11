@@ -203,7 +203,7 @@ function logActivity(action, ref, detail) { D.activity.unshift({ id: "A" + Date.
 
 /* ---- small shared builders ---- */
 const statusPill = (s) => {
-  const m = { Pending: "warn", Dispatched: "good", Cancelled: "bad", Open: "info", Delivered: "good", Lapsed: "bad", Received: "good", "Part received": "warn", "Closed short": "bad", Expected: "warn", Claimed: "info", Active: "good" };
+  const m = { Pending: "warn", "On hold": "warn", Dispatched: "good", Cancelled: "bad", Open: "info", Delivered: "good", Lapsed: "bad", Received: "good", "Part received": "warn", "Closed short": "bad", Expected: "warn", Claimed: "info", Active: "good" };
   return `<span class="pill ${m[s] || ""}">${esc(s)}</span>`;
 };
 const classPill = (c) => {
@@ -792,7 +792,8 @@ function attention(facts) {
   const out = [];
   const R = recomputeRepl(), cls = R.decision.includes("NOW") ? "bad" : R.decision.includes("SOON") ? "warn" : "tint", ob = R.orderBy ? (R.orderBy <= ymd(NOW()) ? "order today" : "order by " + fmtDate(R.orderBy)) : "";
   out.push({ ic: "cycle", cls, title: `Hangyo truck: ${R.decision.toLowerCase().replace(/^./, (c) => c.toUpperCase())}${ob && R.decision !== "HOLD" ? " · " + ob : ""}`, sub: `${R.belowRop} Hero/Core product${R.belowRop === 1 ? "" : "s"} below reorder point · plan is ${nf(R.total)} of ${nf(R.truck)} crates`, go: "replenish" });
-  const pend = pendingOrders();
+  const pend = pendingOrders(), held = D.orders.filter((o) => o.status === "On hold");
+  if (held.length) out.push({ ic: "clock", cls: "warn", act: "holdList", title: `${held.length} order${held.length > 1 ? "s" : ""} on hold`, sub: held.slice(0, 2).map((o) => `${shortOf(o.dist)}${o.hold && o.hold.reason ? " (" + o.hold.reason + ")" : ""}`).join(", ") + (held.length > 2 ? " and more" : "") + " · stock not reserved" });
   if (pend.length) out.push({ ic: "truck", cls: "tint", title: `${pend.length} order${pend.length > 1 ? "s" : ""} waiting to dispatch`, sub: `${nf(pend.reduce((a, o) => a + o.crates, 0), 2)} crates · ${rs(pend.reduce((a, o) => a + o.value, 0))}`, go: "dispatch" });
   const open = openQC(), soon = open.filter((p) => daysLeft(p) <= 3 && daysLeft(p) >= 0), exp = open.filter((p) => daysLeft(p) < 0);
   const byP = ["Swiggy", "Zepto"].map((p) => [p, open.filter((x) => x.platform === p).length]).filter((x) => x[1]);
@@ -1350,13 +1351,13 @@ function ordersList() {
   if (!list.length) return `<div class="group"><div class="empty"><div class="big">${tab === "Pending" ? "Nothing waiting" : "No orders found"}</div>${tab === "Pending" ? "Every order has been dispatched. New orders show up here until the truck leaves." : "Try another name or order number."}</div></div>`;
   const groups = []; let cur = null;
   list.forEach((o) => { const k = dayKey(toDate(when(o))); if (!cur || cur.k !== k) { cur = { k, label: (byDisp ? "Dispatched " : "") + dayLabel(when(o)).replace(/^(Today|Yesterday)$/, (m) => (byDisp ? m.toLowerCase() : m)), items: [] }; groups.push(cur); } cur.items.push(o); });
-  return groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + (o.status === "Cancelled" ? 0 : o.value), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${backPill(o) ? backPill(o) + " " : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${statusPill(o.status)}</span><span class="row-value">${rs(o.value)}</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
+  return groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + (o.status === "Cancelled" ? 0 : o.value), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${o.status === "On hold" && o.hold ? `<span class="pill warn" style="height:20px;font-size:11px">On hold</span> ${esc(o.hold.reason || "")} · ` : ""}${backPill(o) ? backPill(o) + " " : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${statusPill(o.status)}</span><span class="row-value">${rs(o.value)}</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
 }
 VIEWS.orders = () => {
   const count = (s) => D.orders.filter((o) => o.status === s).length;
   return `<div class="page narrow">
     <div class="page-head"><div><h1 class="title">Orders</h1><div class="subtitle">Every distributor order, newest first. Pending orders can still be edited or cancelled.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="importOrderGo">${ic("doc", "sm")} Paste or upload order</button><button class="btn btn-primary" data-act="newOrder">${ic("plus", "sm")} New order</button></div></div>
-    <div class="hstack gap-12 wrap">${seg("ordersTab", S.ordersTab, [["Pending", "Pending", count("Pending")], ["Dispatched", "Dispatched", count("Dispatched")], ["Cancelled", "Cancelled", count("Cancelled")], ["All", "All"]])}
+    <div class="hstack gap-12 wrap">${seg("ordersTab", S.ordersTab, [["Pending", "Pending", count("Pending")], ...(count("On hold") ? [["On hold", "On hold", count("On hold")]] : []), ["Dispatched", "Dispatched", count("Dispatched")], ["Cancelled", "Cancelled", count("Cancelled")], ["All", "All"]])}
       <div class="search">${ic("search", "sm")}<input class="input" id="orders-q" type="search" placeholder="Search distributor or order number" value="${esc(S.ordersQ)}" data-in="ordersQ" autocomplete="off"></div></div>
     <div id="orders-list" class="stack gap-20">${ordersList()}</div></div>`;
 };
@@ -1371,9 +1372,11 @@ function showOrder(id, confirmCancel, confirmUndo) {
   (o.undone || []).forEach((u) => tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>Dispatch undone</b><div class="row-sub">${fmtDT(u.at)}${u.by ? " by " + esc(u.by) : ""} · it had been marked dispatched ${fmtDT(u.was)}</div></div></div>`));
   if (o.status === "Dispatched") tl.push(`<div class="tl"><span class="tl-dot good"></span><div><b>Dispatched</b><div class="row-sub">${fmtDT(o.dispatched)}</div></div></div>`);
   if (o.status === "Cancelled") tl.push(`<div class="tl"><span class="tl-dot bad"></span><div><b>Cancelled</b><div class="row-sub">Stock went back on the shelf</div></div></div>`);
+  (o.holds || []).forEach((h) => tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>On hold</b><div class="row-sub">${fmtDT(h.on)} to ${fmtDT(h.off)}${h.by ? " · " + esc(h.by) : ""} · ${esc(h.reason || "")}</div></div></div>`));
+  if (o.status === "On hold" && o.hold) tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>On hold</b><div class="row-sub">Since ${fmtDT(o.hold.on)}${o.hold.by ? " · " + esc(o.hold.by) : ""} · ${esc(o.hold.reason || "")}</div></div></div>`);
   if (o.status === "Pending") tl.push(`<div class="tl"><span class="tl-dot"></span><div class="muted">Waiting for dispatch</div></div>`);
   const body = `
-    ${backBanner(o)}
+    ${holdBanner(o)}${backBanner(o)}
     <div class="card card-pad"><div class="hstack gap-12" style="align-items:flex-start"><span class="avatar lg soft">${esc(initials(o.dist))}</span><div class="grow"><div class="section-title" style="font-size:19px">${esc(o.dist)}</div><div class="row-sub">${esc(d.district || "")}${d.pay ? " · " + esc(d.pay) : ""}${d.credit != null ? " · " + d.credit + " days credit" : ""}</div><div style="margin-top:8px" class="hstack gap-8 wrap">${statusPill(o.status)}<span class="mono dim">${esc(o.id)}</span></div></div></div>
       <div class="divider" style="margin:16px 0"></div>
       <div class="kv"><div><div class="k">Ordered</div><div class="v">${fmtDT(o.time)}</div></div><div><div class="k">Dispatched</div><div class="v">${o.status === "Dispatched" && o.dispatched ? fmtDT(o.dispatched) : o.status === "Cancelled" ? "Cancelled" : "Not yet"}</div></div><div><div class="k">Crates</div><div class="v num">${nf(o.crates)}</div></div><div><div class="k">Value excl. GST</div><div class="v num">${rs2(o.value)}</div></div><div><div class="k">GST 5%</div><div class="v num">${rs2(o.value * 0.05)}</div></div><div><div class="k">Total incl. GST</div><div class="v num">${rs2(o.value * 1.05)}</div></div>${o.tod ? `<div><div class="k">TOD to claim</div><div class="v num">${rs2(o.tod)}</div></div>` : ""}</div></div>
@@ -1385,14 +1388,14 @@ function showOrder(id, confirmCancel, confirmUndo) {
     ${o.status === "Dispatched" ? `<div><div class="group-label"><span>Vyapar invoice</span></div><div class="group"><button class="row" data-act="aceInvOne" data-t="order" data-id="${id}" data-back="order"><span class="attn-ic ${o.inv ? "tint" : "warn"}">${ic("doc")}</span><span class="grow"><div class="row-title">${o.inv ? esc(o.inv) : "Add the invoice number"}</div><div class="row-sub">${o.ewb ? "E-way bill " + esc(o.ewb) : "E-way bill not recorded"} · as made in Vyapar</div></span>${ic("chevR", "sm chev")}</button></div></div>` : ""}
     ${lines.length ? `<div><div class="group-label"><span>${lines.length} line${lines.length > 1 ? "s" : ""}</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0))} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crate${l.crates === 1 ? "" : "s"} · ${nf(l.ea)} boxes × ${rs2(l.billed)}${l.tod ? ` · TOD ${rs2(l.tod)}` : ""}${l.qc > 0 ? ` · <span style="color:var(--tint);font-weight:600">${nf(l.qc, 2)} from quick commerce stock</span>` : ""}${l.part || (l.crates % 1 && Math.abs(l.crates % 1) > 1e-6) ? ` · <span style="color:var(--tint);font-weight:600">broken crate</span>` : ""}</div></span><span class="row-end"><span class="row-value">${rs2(l.value)}</span></span></div>`).join("")}</div></div>` : ""}
     ${missed.length ? `<div><div class="group-label"><span>Not supplied in full</span></div><div class="group">${missed.map((m) => `<div class="row"><span class="attn-ic warn" style="width:28px;height:28px">${ic("alert", "sm")}</span><span class="grow"><div class="row-title clip">${esc(shortName(m.product))}</div><div class="row-sub">${esc(m.reason)}</div></span>${typeof m.missed === "number" ? `<span class="row-end"><span class="pill warn plain">${m.missed} missed</span></span>` : ""}</div>`).join("")}</div></div>` : ""}`;
-  const foot = `<button class="btn btn-secondary" data-act="soPreview" data-id="${id}">${ic("doc", "sm")} Sales order</button>${o.status !== "Cancelled" && lines.length ? `<button class="btn btn-secondary" data-act="${o.status === "Dispatched" ? "emailDispatch" : "emailSO"}" data-id="${id}">${ic("arrowR", "sm")} ${o.status === "Dispatched" ? "Email: on its way" : "Email sales order"}</button>` : ""}${o.status === "Pending" ? `<button class="btn btn-danger" data-act="cancelOrderAsk" data-id="${id}">Cancel order</button><button class="btn btn-primary" data-act="editOrder" data-id="${id}">${ic("pencil", "sm")} Edit order</button>` : ""}${o.status === "Dispatched" && ROLE === "owner" ? `<button class="btn btn-secondary" data-act="undoDispatchAsk" data-id="${id}">${ic("undo", "sm")} Undo dispatch</button>` : ""}`;
+  const foot = `<button class="btn btn-secondary" data-act="soPreview" data-id="${id}">${ic("doc", "sm")} Sales order</button>${o.status !== "Cancelled" && lines.length ? `<button class="btn btn-secondary" data-act="${o.status === "Dispatched" ? "emailDispatch" : "emailSO"}" data-id="${id}">${ic("arrowR", "sm")} ${o.status === "Dispatched" ? "Email: on its way" : "Email sales order"}</button>` : ""}${o.status === "Pending" ? `<button class="btn btn-danger" data-act="cancelOrderAsk" data-id="${id}">Cancel order</button>${CAN_EDIT ? `<button class="btn btn-secondary" data-act="holdAsk" data-id="${id}">${ic("clock", "sm")} Put on hold</button>` : ""}<button class="btn btn-primary" data-act="editOrder" data-id="${id}">${ic("pencil", "sm")} Edit order</button>` : ""}${o.status === "On hold" ? `<button class="btn btn-danger" data-act="cancelOrderAsk" data-id="${id}">Cancel order</button>${CAN_EDIT ? `<button class="btn btn-primary" data-act="holdLiftAsk" data-id="${id}">${ic("check", "sm")} Lift hold</button>` : ""}` : ""}${o.status === "Dispatched" && ROLE === "owner" ? `<button class="btn btn-secondary" data-act="undoDispatchAsk" data-id="${id}">${ic("undo", "sm")} Undo dispatch</button>` : ""}`;
   openSheet("Order", body, lines.length || o.status !== "Cancelled" ? foot : "");
 }
 ACT.cancelOrderAsk = (el) => showOrder(el.dataset.id, true);
 function restoreStock(id) { (linesByOrder[id] || []).forEach((l) => { const st = stockBySap[l.sap]; if (st && st.upc) { st.ea += l.ea || 0; st.crates = st.ea / st.upc; st.pcs = st.ea * (st.ppe || 1); } }); }
 function cancelOrder(id) {
-  const o = orderById(id); if (!o || o.status !== "Pending") return;
-  restoreStock(id);
+  const o = orderById(id); if (!o || (o.status !== "Pending" && o.status !== "On hold")) return;
+  if (o.status === "Pending") restoreStock(id); /* an order on hold already gave its stock back */
   o.notes = `Cancelled ${fmtDT(NOW())}: was ${o.lines} lines, ${nf(o.crates)} crates, ${rs(o.value)}.`;
   o.status = "Cancelled"; delete linesByOrder[id];
   D.oos = D.oos.filter((x) => x.id !== id); D.tod.lines = D.tod.lines.filter((x) => x.id !== id);
@@ -2319,6 +2322,88 @@ function orderQCMoves(orders) {
   return Object.keys(need).map((sap) => { const q = qcBySap[sap]; const n = Math.min(need[sap], Math.ceil(gtFromQC(sap) - 1e-9), q ? Math.max(0, Math.floor((q.crates || 0) - qcHeld(sap).q + 1e-9)) : 0); return { sap, n, name: (stockBySap[sap] || q || { name: sap }).name, code: (q || {}).trop || "" }; }).filter((x) => x.n > 0);
 }
 
+/* ===== ORDERS ON HOLD =====
+   Putting a pending order on hold (with a reason) gives its stock back to the shelf at once, so other orders can
+   take it; the order keeps its lines as a record of what was asked. It is not dispatched, planned or reserved.
+   Lifting the hold takes what is in stock that day, up to what the order asked for (its lines plus anything it
+   was short of); you see what it will get before you confirm. Whatever it cannot get is logged as short. */
+const HOLD_REASONS = ["Payment pending", "Distributor asked to wait", "Credit limit reached", "Waiting for more products"];
+const onHold = () => D.orders.filter((o) => o.status === "On hold");
+ACT.holdAsk = (el) => {
+  if (!CAN_EDIT) return; const o = orderById(el.dataset.id); if (!o || o.status !== "Pending") return;
+  S.hold = { id: o.id, reason: "", why: "" };
+  openSheet("Put this order on hold", holdAskHtml(o), `<button class="btn btn-secondary" data-act="orderSheet" data-id="${esc(o.id)}">Back</button><button class="btn btn-primary" data-act="holdSave">${ic("clock", "sm")} Put on hold</button>`);
+};
+function holdAskHtml(o) {
+  const H = S.hold;
+  return `<div class="banner info">${ic("info", "sm")}<span><b>${esc(o.dist)} · ${nf(o.crates, 1)} crates.</b> Its stock goes back on the shelf now, so other orders can have it. When you lift the hold, it takes whatever is in stock that day, up to what it asked for.</span></div>
+    <div class="field"><div class="label">Why is it on hold?</div><div class="chips" style="margin:6px 0 0">${HOLD_REASONS.map((r) => `<button class="chip" data-act="holdReason" data-v="${esc(r)}" aria-pressed="${H.reason === r}">${esc(r)}</button>`).join("")}</div></div>
+    <div class="field"><label class="label" for="hold-why">Reason in your words${H.reason ? " (optional)" : ""}</label><input class="input" id="hold-why" value="${esc(H.why)}" placeholder="e.g. Will confirm after payment on Monday" data-in="holdWhy" maxlength="160"></div>
+    <div id="hold-err"></div>`;
+}
+ACT.holdReason = (el) => { S.hold.reason = S.hold.reason === el.dataset.v ? "" : el.dataset.v; $$('[data-act="holdReason"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === S.hold.reason)); };
+IN.holdWhy = (el) => { S.hold.why = el.value; };
+ACT.holdSave = () => {
+  if (!CAN_EDIT) return; const H = S.hold, o = H && orderById(H.id); if (!o || o.status !== "Pending") return;
+  const why = [H.reason, (H.why || "").trim()].filter(Boolean).join(" · ");
+  if (!why) { part("hold-err", `<div class="banner bad">${ic("alert", "sm")}<span>Pick a reason or type one.</span></div>`); return; }
+  restoreStock(o.id); /* its stock goes back on the shelf */
+  o.status = "On hold"; o.hold = { on: iso(NOW()), by: ME.name, reason: why };
+  delete S.picked[o.id]; if (o.later) delete o.later;
+  logActivity("Order put on hold", o.id, `${o.dist}: ${why} · ${nf(o.crates, 1)} crates back in stock`);
+  closeSheet(); render(); toast(`${shortOf(o.dist)} on hold · its stock is free for other orders`, "clock");
+  setTimeout(() => { if (typeof pendingBack === "function" && pendingBack().length) ACT.pendingBackSheet({ dataset: { next: 1 } }); }, 450);
+};
+/* what lifting the hold would give, on today's stock: up to what was asked (lines plus what was short) */
+function holdPlan(o) {
+  const P = pendingEA(), want = {}, rows = [];
+  (linesByOrder[o.id] || []).forEach((l) => { if (!l.sap) return; const w = (want[l.sap] = want[l.sap] || { l, ea: 0 }); w.ea += l.ea || 0; });
+  D.oos.filter((x) => x.id === o.id && typeof x.missed === "number" && x.missed > 0).forEach((x) => { const w = want[x.sap]; if (!w) return; const u = (stockBySap[x.sap] || {}).upc || 1; w.ea += Math.round(x.missed * u); }); /* the part it was short of */
+  Object.keys(want).forEach((sap) => {
+    const w = want[sap], st = stockBySap[sap], u = (st && st.upc) || 1, free = st ? Math.max(0, Math.floor(stockSplit(st, P).avail + 1e-9)) : 0;
+    const take = Math.min(w.ea, free);
+    rows.push({ sap, l: w.l, want: w.ea, free, take, short: w.ea - take, upc: u });
+  });
+  return { rows, take: rows.reduce((a, r) => a + r.take / r.upc, 0), want: rows.reduce((a, r) => a + r.want / r.upc, 0) };
+}
+ACT.holdLiftAsk = (el) => {
+  if (!CAN_EDIT) return; const o = orderById(el.dataset.id); if (!o || o.status !== "On hold") return;
+  const H = holdPlan(o), short = H.rows.filter((r) => r.short > 0);
+  openSheet("Lift the hold", `<div class="banner ${short.length ? "warn" : "good"}">${ic(short.length ? "alert" : "check", "sm")}<span><b>${esc(o.dist)} gets ${nf(H.take, 2)} of ${nf(H.want, 2)} crates from today's stock.</b>${short.length ? ` ${short.length} product${short.length > 1 ? "s are" : " is"} short and will be logged as missed.` : " Everything it asked for is in stock."}</span></div>
+    <div class="group">${H.rows.map((r) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(r.l.product))}</div><div class="row-sub">Asked ${nf(r.want / r.upc, 2)} cr · in stock ${nf(r.free / r.upc, 2)} cr</div></span><span class="row-end"><b class="num" style="color:var(${r.take <= 0 ? "--bad" : r.short > 0 ? "--warn" : "--good"})">${r.take <= 0 ? "none" : nf(r.take / r.upc, 2) + " cr"}</b></span></div>`).join("")}</div>
+    <div class="row-sub">On hold since ${fmtDT(o.hold.on)}${o.hold.by ? " by " + esc(o.hold.by) : ""}: ${esc(o.hold.reason || "")}. After lifting, it waits for dispatch like any order and can still be edited.</div>`,
+    `<button class="btn btn-secondary" data-act="orderSheet" data-id="${esc(o.id)}">Keep on hold</button><button class="btn btn-primary" data-act="holdLift" data-id="${esc(o.id)}">${ic("check", "sm")} Lift hold</button>`);
+};
+ACT.holdLift = (el) => {
+  if (!CAN_EDIT) return; const o = orderById(el.dataset.id); if (!o || o.status !== "On hold") return;
+  const H = holdPlan(o), now = iso(NOW()), lines = [];
+  H.rows.forEach((r) => {
+    const l = r.l, st = stockBySap[r.sap], old = l.ea || 0, perTod = old > 0 ? (l.tod || 0) / old : 0;
+    D.oos = D.oos.filter((x) => !(x.id === o.id && x.sap === r.sap));
+    if (r.take > 0) {
+      const ppe = (st && st.ppe) || 1;
+      Object.assign(l, { ea: r.take, crates: r.take / r.upc, pcs: r.take * ppe, qty: l.unit === "Crate" ? r.take / r.upc : l.unit === "Pieces" ? r.take * ppe : r.take, value: Math.round(r.take * (l.billed || 0) * 100) / 100, tod: Math.round(perTod * r.take * 100) / 100 });
+      delete l.qc; delete l.part;
+      if (st) { st.ea -= r.take; st.crates = st.ea / r.upc; st.pcs = st.ea * ((st && st.ppe) || 1); st.move = `${o.id} (${o.dist}): hold lifted, -${nf(r.take / r.upc, 2)} crates`; }
+      lines.push(l);
+      D.tod.lines.filter((t) => t.id === o.id && t.sap === r.sap).forEach((t) => { t.ea = r.take; t.crates = r.take / r.upc; t.amount = l.tod; });
+    } else D.tod.lines = D.tod.lines.filter((t) => !(t.id === o.id && t.sap === r.sap));
+    if (r.short > 0) D.oos.push({ time: now, id: o.id, dist: o.dist, product: l.product, sap: r.sap, askQty: r.want / r.upc, askUnit: "Crate", req: r.want / r.upc, avail: r.free / r.upc, missed: r.short / r.upc, value: (r.short) * (l.billed || 0), reason: r.take > 0 ? `Short when the hold was lifted - ${nf(r.short / r.upc, 2)} of ${nf(r.want / r.upc, 2)} crates` : "Out of stock when the hold was lifted" });
+  });
+  linesByOrder[o.id] = lines;
+  const val = lines.reduce((a, l) => a + (l.value || 0), 0);
+  Object.assign(o, { status: "Pending", lines: lines.length, crates: lines.reduce((a, l) => a + (l.crates || 0), 0), value: Math.round(val * 100) / 100, valueGst: Math.round(val * 1.05 * 100) / 100, tod: lines.reduce((a, l) => a + (l.tod || 0), 0) });
+  o.holds = (o.holds || []).concat([{ on: o.hold.on, by: o.hold.by, reason: o.hold.reason, off: now, offBy: ME.name }]); delete o.hold;
+  logActivity("Order hold lifted", o.id, `${o.dist}: got ${nf(H.take, 2)} of ${nf(H.want, 2)} crates from stock${H.rows.some((r) => r.short > 0) ? " · " + H.rows.filter((r) => r.short > 0).map((r) => shortName(r.l.product)).join(", ") + " short" : ""}`);
+  closeSheet(); showOrder(o.id); render(); toast(`${shortOf(o.dist)} is back in the queue with ${nf(o.crates, 2)} crates`, "truck");
+};
+/* the banner on an order that is on hold */
+function holdBanner(o) {
+  if (o.status !== "On hold" || !o.hold) return "";
+  return `<div class="banner warn" style="align-items:center;flex-wrap:wrap">${ic("clock", "sm")}<span class="grow" style="min-width:200px"><b>On hold since ${fmtDT(o.hold.on)}</b>${o.hold.by ? " by " + esc(o.hold.by) : ""}: ${esc(o.hold.reason || "")}. Its stock is free for other orders; lifting the hold takes what is in stock that day.</span>${CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="holdLiftAsk" data-id="${esc(o.id)}">Lift hold</button>` : ""}</div>`;
+}
+ACT.holdList = () => { S.ordersTab = "On hold"; go("orders"); };
+
 /* ===== DISPATCH ===== */
 const shortOf = (name) => (distByKey[key(name)] && distByKey[key(name)].short) || name;
 function pickedOrders() { return pendingOrders().filter((o) => S.picked[o.id]); }
@@ -2338,6 +2423,7 @@ VIEWS.dispatch = () => {
         <div class="stack gap-8" style="margin-top:16px"><button class="btn btn-primary btn-lg btn-block" data-act="makePick" ${sel.length ? "" : "disabled"}>${ic("doc", "sm")} Create pick list</button><button class="btn btn-secondary btn-block" data-act="dispatchAsk" ${sel.length ? "" : "disabled"}>${ic("truck", "sm")} Mark dispatched</button></div>
         <div id="dispatch-confirm"></div></div></div></div>`
       : `<div class="group"><div class="empty"><div class="big">All clear</div>Nothing is waiting to go out. Saved orders appear here straight away.<div style="margin-top:14px"><button class="btn btn-primary" data-act="newOrder">${ic("plus", "sm")} New order</button></div></div></div>`}
+    ${(() => { const h = D.orders.filter((o) => o.status === "On hold"); return h.length ? `<div><div class="group-label"><span>On hold · not going out, stock not reserved</span><span>${h.length}</span></div><div class="group">${h.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="attn-ic warn" style="width:30px;height:30px">${ic("clock", "sm")}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${esc((o.hold || {}).reason || "")} · since ${fmtDate((o.hold || {}).on || o.time)} · ${nf(o.crates, 1)} crates</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div></div>` : ""; })()}
     <div><div class="group-label"><span>Recently dispatched</span></div><div class="group">${recent.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="attn-ic tint" style="width:30px;height:30px">${ic("check", "sm")}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">Left ${fmtDT(o.dispatched)}</div></span><span class="row-end"><span class="row-value">${nf(o.crates)} crates</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div></div>`;
 };
 ACT.togglePick = (el, e) => { if (e.target.closest('[data-act="orderSheet"]')) return; S.picked[el.dataset.id] = !S.picked[el.dataset.id]; render(); };
@@ -5860,7 +5946,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));

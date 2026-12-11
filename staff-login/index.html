@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/staff-login/app.css?v=d68a160176">
+<link rel="stylesheet" href="/staff-login/app.css?v=8a496bec8e">
 <style>
 /* Sign-in screen. Everything behind it (the tool and its data) only arrives after sign-in. */
 .app[hidden], .tabbar[hidden] { display: none !important; }
@@ -215,7 +215,7 @@
       me: info.me, data: bundle.data, logo: "/logo.png", version: typeof bundle.version === "number" ? bundle.version : null, savedBy: bundle.saved_by || null, savedAt: bundle.saved_at || null,
       save: function (json, version) { return authed("/rest/v1/rpc/staff_workspace_save", '{"p_version":' + Number(version) + ',"p_data":' + json + "}"); },
       latest: function () { return authed("/rest/v1/rpc/staff_workspace_version", {}); },
-      build: "d68a160176",
+      build: "8a496bec8e",
       catAssets: "/staff-login/vendor/",
       buildNow: function () { return fetch("/staff-login/build.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) { return t ? t.trim() : null; }).catch(function () { return null; }); },
       pull: function () { return authed("/rest/v1/rpc/staff_workspace_get", {}).then(function (b) { return b && b.data ? { data: b.data, version: b.version, saved_by: b.saved_by || null } : null; }); },
@@ -246,7 +246,7 @@
     };
     /* the screens' code comes from this site (it holds no business data); the data came from the database above */
     await new Promise(function (ok, bad) {
-      var s = document.createElement("script"); s.src = "/staff-login/app.js?v=d68a160176";
+      var s = document.createElement("script"); s.src = "/staff-login/app.js?v=8a496bec8e";
       s.onload = function () { $("gate").remove(); $("app").hidden = false; $("tabbar").hidden = false; ok(); };
       s.onerror = function () { bad(new Error("Could not load the tool. Check your internet connection and try again.")); };
       document.body.appendChild(s);
