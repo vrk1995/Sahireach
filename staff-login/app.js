@@ -2478,9 +2478,11 @@ function showPick(editing) {
   const foot = editing
     ? `<button class="btn btn-secondary" data-act="pickEditCancel">Cancel</button><button class="btn btn-primary" data-act="pickEditSave">${ic("check", "sm")} Save changes</button>`
     : `<button class="btn btn-secondary" data-act="pickEdit">${ic("pencil", "sm")} Edit</button><button class="btn btn-secondary" data-act="pickExcel">${ic("doc", "sm")} Excel</button><button class="btn btn-secondary" data-act="emailPick">${ic("arrowR", "sm")} Email</button><button class="btn btn-secondary" data-act="copyPick">${ic("copy", "sm")} WhatsApp</button><button class="btn btn-primary" data-act="dispatchNow">${ic("truck", "sm")} Mark dispatched</button>`;
-  openSheet(editing ? "Edit pick list" : "Pick list for Tropicana", `<div id="xfer-confirm"></div>` + head + (editing ? note : "") + pickTable(P, editing) + (editing ? "" : note + pickQCHtml(P)), foot, true);
+  openSheet(editing ? "Edit pick list" : "Pick list for Tropicana", `<div id="xfer-confirm"></div>` + (editing ? "" : pickOddBanner(pickOdd(P.orders))) + head + (editing ? note : "") + pickTable(P, editing) + (editing ? "" : note + pickQCHtml(P)), foot, true);
 }
 ACT.makePick = () => {
+  const odd = pickOdd(pickedOrders()); /* an order that doesn't go this way: ask first */
+  if (odd.length && S.pickOddOk !== pickOddKey(odd)) { S.pickOddAsk = odd.map((x) => x.o.id); pickOddAsk(odd); return; }
   S.pickDate = null; S.pickQC = null; const P = buildPick(); if (!P.orders.length) return;
   S.pickList = P;
   logActivity("Pick list made", `${P.orders.length} order(s)`, `${P.rows.length} products, ${nf(P.total, 2)} crates`);
@@ -3234,6 +3236,48 @@ function qcReturnedHtml() {
   return `<div><div class="group-label"><span>Returned to Hangyo${all.length ? " · " + nf(all.reduce((a, r) => a + qrCr(r), 0), 1) + " crates in all" : ""}</span>${CAN_EDIT ? `<button class="btn btn-secondary btn-sm" data-act="qrStart">${ic("plus", "sm")} Return stock to Hangyo</button>` : `<span>latest ${L.length}</span>`}</div>
     ${L.length ? `<div class="group">${L.map((r) => `<button class="row" data-act="qrView" data-id="${esc(r.id)}"><span class="grow"><div class="row-title clip">${r.ref ? esc(r.ref) : "Returned to Hangyo"}${r.status === "Cancelled" ? ` <span class="pill plain" style="height:20px;font-size:11px">Cancelled</span>` : ""}</div><div class="row-sub">${fmtDate(r.date)} · ${r.lines.length} line${r.lines.length > 1 ? "s" : ""} · ${nf(qrCr(r), 1)} crates · ${esc(r.reason || "")}</div></span>${ic("chevR", "sm chev")}</button>`).join("")}</div>` : `<div class="group"><div class="empty">Nothing returned yet. Stock that goes back to Hangyo is recorded here.</div></div>`}</div>`;
 }
+
+/* ---------- pick list sense check: an order that doesn't belong on this truck ---------- */
+/* An order is out of the way when taking it adds a big detour to the truck (over 40 km, and over half of what the
+   rest of the trip drives) and it lies in a different direction from the cold store than every other stop.
+   So Kollam with Alappuzha is fine (same road south), Kollam with Kothamangalam and Njarakkal is not.
+   An order someone marked "send later" in the route plan is also asked about. */
+function pickOdd(orders) {
+  const out = [], C = rtCfg(), dep = C.depot;
+  orders.forEach((o) => { if (o.later) out.push({ o, why: "was marked “send later” in the route plan" }); });
+  if (!dep) return out;
+  const stops = [];
+  orders.forEach((o) => {
+    const l = rtLocOf(o); if (!l || l.lat == null || l.lng == null) return;
+    const p = { lat: +l.lat, lng: +l.lng }; let s = stops.find((x) => rtSame(x, p));
+    if (!s) { s = { lat: p.lat, lng: p.lng, place: l.place || l.name || "", district: l.district || "", orders: [] }; stops.push(s); }
+    s.orders.push(o);
+  });
+  if (stops.length < 2) return out;
+  const bear = (x) => (Math.atan2(x.lng - dep.lng, x.lat - dep.lat) * 180) / Math.PI;
+  const angle = (a, b) => { const d = Math.abs(bear(a) - bear(b)) % 360; return d > 180 ? 360 - d : d; };
+  const total = rtPermBest(dep, stops).km;
+  stops.forEach((s) => {
+    const rest = stops.filter((x) => x !== s), restKm = rtPermBest(dep, rest).km, extra = total - restKm;
+    if (restKm < 30 || extra <= Math.max(40, 0.5 * restKm)) return;
+    if (rest.some((y) => rtRoad(dep, y) > 15 && angle(s, y) <= 45)) return; /* roughly the same way as another stop */
+    const where = s.place && s.district && !new RegExp(s.district, "i").test(s.place) ? s.place + ", " + s.district : s.place || s.district;
+    const others = [...new Set(rest.map((x) => x.district).filter(Boolean))];
+    s.orders.forEach((o) => { if (!out.some((x) => x.o === o)) out.push({ o, km: extra, why: `is in ${esc(where) || "a different area"}, out of the way: about ${nf(Math.round(extra / 5) * 5)} km more driving for this truck${others.length ? ` (the others are around ${esc(others.join(", "))})` : ""}` }); });
+  });
+  return out;
+}
+const pickOddKey = (odd) => odd.map((x) => x.o.id).sort().join("|");
+const pickOddList = (odd) => `<div class="group">${odd.map((x) => `<div class="row"><span class="grow"><div class="row-title">${esc(x.o.dist)}</div><div class="row-sub">${x.why}</div></span><span class="row-end"><div class="row-value">${nf(x.o.crates, 2)} crates</div></span></div>`).join("")}</div>`;
+/* asked before the pick list is made */
+function pickOddAsk(odd) {
+  openSheet("Check this pick list", `<div class="banner warn">${ic("alert", "sm")}<span><b>${odd.length > 1 ? "These orders don't" : "This order doesn't"} look right for this truck.</b> Are you sure ${odd.length > 1 ? "they go" : "it goes"} with the others?</span></div>${pickOddList(odd)}<div class="row-sub" style="margin-top:8px">Taking ${odd.length > 1 ? "them" : "it"} off keeps ${odd.length > 1 ? "them" : "it"} waiting for a truck going that way (see Dispatch → Route plan).</div>`,
+    `<button class="btn btn-secondary" data-act="pickOddKeep">Yes, keep ${odd.length > 1 ? "them" : "it"}</button><button class="btn btn-primary" data-act="pickOddDrop">${ic("x", "sm")} Take ${odd.length > 1 ? "them" : "it"} off</button>`, true);
+}
+ACT.pickOddDrop = () => { (S.pickOddAsk || []).forEach((id) => { delete S.picked[id]; }); S.pickOddAsk = null; closeSheet(); render(); if (pickedOrders().length) ACT.makePick(); else toast("Taken off. Nothing left on the pick list", "info"); };
+ACT.pickOddKeep = () => { const odd = pickOdd(pickedOrders()); S.pickOddOk = pickOddKey(odd); S.pickOddAsk = null; logActivity("Pick list: out-of-the-way order kept", odd.map((x) => shortOf(x.o.dist)).join(", "), "Asked to check, kept on the truck"); ACT.makePick(); };
+/* the warning on the pick list and in the email preview */
+const pickOddBanner = (odd) => (odd && odd.length ? `<div class="banner warn" style="margin-bottom:10px">${ic("alert", "sm")}<span><b>Out of the way:</b> ${odd.map((x) => esc(shortOf(x.o.dist))).join(", ")}. ${odd.length > 1 ? "They don't" : "It doesn't"} go the same way as the other orders.</span></div>` : "");
 
 /* ===== STOCK ===== */
 /* search and product type, shared by the quick commerce stock and the replenishment lists */
@@ -6412,17 +6456,21 @@ function mailSheet(list, title) {
 }
 function mailFormHtml() {
   const m = MAIL[S.mailI], many = MAIL.length > 1;
-  return `${many ? `<div class="hstack gap-8 wrap" style="margin-bottom:10px">${MAIL.map((x, i) => `<button class="chip" data-act="mailPick" data-i="${i}" aria-pressed="${i === S.mailI}">${esc(shortOf(x.who || "Email " + (i + 1)))}${x.to.length ? "" : " ⚠"}</button>`).join("")}</div>` : ""}
+  return `${m.odd && m.odd.length ? pickOddBanner(m.odd) + (S.mailOddAsk ? `<div class="confirm" id="mail-odd-ask" style="margin-bottom:10px"><span><b>Send it anyway?</b> ${m.odd.map((x) => esc(shortOf(x.o.dist))).join(", ")} ${m.odd.length > 1 ? "go" : "goes"} on this truck with the others.</span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="mailOddNo">No, go back</button><button class="btn btn-sm btn-primary" data-act="mailOddYes">Yes, send it</button></span></div>` : "") : ""}${many ? `<div class="hstack gap-8 wrap" style="margin-bottom:10px">${MAIL.map((x, i) => `<button class="chip" data-act="mailPick" data-i="${i}" aria-pressed="${i === S.mailI}">${esc(shortOf(x.who || "Email " + (i + 1)))}${x.to.length ? "" : " ⚠"}</button>`).join("")}</div>` : ""}
   <div class="card card-pad"><div class="form-grid"><div class="field full"><label class="label" for="mail-to">To</label><input class="input" id="mail-to" value="${esc(m.to.join(", "))}" placeholder="${m.kind.includes("pick") ? "Tropicana email (save it in Setup → Company & QC)" : "Distributor email (save it in their details)"}" data-in="mailTo"></div>
   <div class="field full"><label class="label" for="mail-subj">Subject</label><input class="input" id="mail-subj" value="${esc(m.subject)}" data-in="mailSubj"></div></div>
   <div class="row-sub" style="margin-top:8px">From SahiReach · replies come to hello@sahireach.com${m.cc && m.cc.length ? " · copy to " + esc(m.cc.join(", ")) : ""}${bccList().length ? " · a copy goes to " + esc(bccList().join(", ")) : ""}${m.attachments && m.attachments.length ? " · attached: " + esc(m.attachments.map((a) => a.filename).join(", ")) : ""}</div></div>`;
 }
 ACT.mailPick = (el) => { S.mailI = +el.dataset.i; part("mail-form", mailFormHtml()); const f = $("#mail-iframe"); if (f) f.srcdoc = MAIL[S.mailI].html; };
+ACT.mailOddNo = () => { S.mailOddAsk = false; closeSheet(); toast("Not sent. Untick the order on Dispatch and make the pick list again", "info"); };
+ACT.mailOddYes = () => { S.mailOddAsk = false; MAIL.forEach((m) => { if (m.odd && m.odd.length && !m.oddOk) { m.oddOk = true; logActivity("Pick list: out-of-the-way order sent", m.odd.map((x) => shortOf(x.o.dist)).join(", "), "Confirmed again before emailing Tropicana"); } }); part("mail-form", mailFormHtml()); const b = $('[data-act="mailSend"]'); if (b) ACT.mailSend(b); };
 IN.mailTo = (el) => { MAIL[S.mailI].to = emails(el.value); MAIL[S.mailI].toTyped = el.value; };
 IN.mailSubj = (el) => { MAIL[S.mailI].subject = el.value; };
 ACT.mailSend = async (el) => {
   if (!HOST || !HOST.sendEmail) return;
   const todo = MAIL.filter((m) => !m.sent);
+  /* a pick list with an out-of-the-way order: asked a second time before it goes to Tropicana */
+  if (todo.some((m) => m.odd && m.odd.length && !m.oddOk)) { S.mailOddAsk = true; part("mail-form", mailFormHtml()); const q = $("#mail-odd-ask"); if (q) q.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   const missing = todo.filter((m) => !m.to.length);
   if (missing.length === todo.length) { toast("Add an email address first", "alert"); return; }
   el.disabled = true; let ok = 0, fail = 0, lastErr = "";
@@ -6459,7 +6507,8 @@ async function xlsxBase64(aoa, cols, sheet) {
 ACT.emailPick = async () => {
   const P = S.pickList; if (!P) return;
   const aoa = pickAoa(P, { noVehicle: true }), b64 = await xlsxBase64(aoa.rows, aoa.cols, "Pick List");
-  mailSheet([pickEmail(P, b64)], "Email pick list to Tropicana");
+  const m = pickEmail(P, b64); m.odd = pickOdd(P.orders); S.mailOddAsk = false;
+  mailSheet([m], "Email pick list to Tropicana");
 };
 ACT.emailQCPick = async () => {
   const Dl = qcDelivery(); if (!Dl.rows.length) return;
