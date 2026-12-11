@@ -5589,11 +5589,10 @@ function catIsNew(sap, first, start) {
   if (D.purchases.some((p) => p.sap === sap && /^yes$/i.test(p.isNew || "") && String(p.invDate || p.time || "").slice(0, 10) >= cut)) return true;
   const d = first[sap]; return !!d && d >= cut && d > addDays(start, 30);
 }
-/* on order from Hangyo: an open Hangyo PO line still to come, or an invoice on the way / delivered awaiting GRN */
+/* on the way: Hangyo's invoice is added (Stock → On the way) and the stock is not received yet.
+   Only ordered on a Hangyo PO is not enough: the factory may not send it. */
 function catOnOrder(sap) {
-  const po = D.hpoLog.some((l) => l.sap === sap && /own/i.test(l.pool || "") && (l.status === "Open" || l.status === "Part received") && ((l.boxes || (l.crates || 0) * (l.upc || 0)) - (l.received || 0)) > 0);
-  const inb = (D.inbound || []).some((d) => !/QC/i.test(d.pool || "") && (d.status === "On the way" || d.status === "Delivered") && (d.lines || []).some((l) => l.sap === sap && l.ea > 0));
-  return po || inb;
+  return (D.inbound || []).some((d) => !/QC/i.test(d.pool || "") && (d.status === "On the way" || d.status === "Delivered") && (d.lines || []).some((l) => l.sap === sap && l.ea > 0));
 }
 /* everything that goes in: sections with their products in order, best sellers and new marked */
 function catBuild(mode) {
@@ -5606,7 +5605,7 @@ function catBuild(mode) {
     const r = replBySap[s.sap] || {}, avail = stockSplit(s, P).avail, has = avail > 1e-9, dont = r.cls === "Don't order" || r.rule === "Don't order" || r.cls === "Same SKU";
     const nm = catName(s.name || (catBySap[s.sap] || {}).name);
     if (dont) { left.dont.push(nm.short); return; } /* not ordering it: left out, stock or not */
-    if (!has && (mode === "stock" || !catOnOrder(s.sap))) { left.noStock.push(nm.short); return; } /* out of stock: only if it is on order from Hangyo */
+    if (!has && (mode === "stock" || !catOnOrder(s.sap))) { left.noStock.push(nm.short); return; } /* out of stock: only if its invoice is on the way */
     const p = price(s.sap); if (p == null || !(p > 0)) { left.noPrice.push(nm.short); return; }
     out.push({ sap: s.sap, name: s.name, short: nm.short, pack: nm.pack, ml: nm.ml, cat: s.cat || (catBySap[s.sap] || {}).cat || "", price: Math.round(p), mrp: s.mrp || (catBySap[s.sap] || {}).mrp || null, has, sold: sold[s.sap] || 0, perDay: r.perDay || 0, cls: r.cls || "", isNew: catIsNew(s.sap, first, start) });
   });
@@ -5631,10 +5630,10 @@ function catSheetHtml() {
   const B = catBuild(S.cat.mode), n = B.items.length, hb = B.items.filter((x) => x.hero).length, nw = B.items.filter((x) => x.isNew).length;
   const chip = (v, l) => `<button class="chip" data-act="catMode" data-v="${v}" aria-pressed="${S.cat.mode === v}">${l}</button>`;
   return `<div class="banner info">${ic("info", "sm")}<span>The October catalogue's design, made from today's stock and prices. <b>Best seller</b>: the plan's Hero products in each category, and always the two best-selling ones (last 90 days). <b>New</b>: taken in the last 2 months${CAN_EDIT ? "; tap New on a product to switch it on or off" : ""}.</span></div>
-    <div class="chips" style="margin:0">${chip("range", `In stock + on order from Hangyo (${catBuild("range").items.length})`)}${chip("stock", `In stock now only (${catBuild("stock").items.length})`)}</div>
+    <div class="chips" style="margin:0">${chip("range", `In stock + on the way (invoice added) (${catBuild("range").items.length})`)}${chip("stock", `In stock now only (${catBuild("stock").items.length})`)}</div>
     <div class="tiles tiles-4"><div class="tile"><div class="tile-label">Products</div><div class="tile-value">${n}</div><div class="tile-sub">${B.inStock} in stock now</div></div><div class="tile"><div class="tile-label">Categories</div><div class="tile-value">${B.secs.length}</div><div class="tile-sub">one page or two each</div></div><div class="tile"><div class="tile-label">Best sellers</div><div class="tile-value">${hb}</div><div class="tile-sub">at least 2 a category</div></div><div class="tile"><div class="tile-label">New</div><div class="tile-value">${nw}</div><div class="tile-sub">taken in 2 months</div></div></div>
     ${B.secs.map((g, i) => `<div><div class="group-label"><span>${String(i + 1).padStart(2, "0")} · ${esc(g.d.title)}</span><span>${g.items.length} products · ${g.heroes} best seller${g.heroes === 1 ? "" : "s"}${g.news ? ` · ${g.news} new` : ""}</span></div><div class="group">${g.items.map((x) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(x.short)}${x.hero ? ` <span class="pill good" style="height:20px;font-size:11px">Best seller</span>` : ""}</div><div class="row-sub">${esc(x.pack || "")} · your price Rs ${nf(x.price)} · MRP ${x.mrp ? "Rs " + nf(x.mrp) : "–"}</div></span>${CAN_EDIT ? `<button class="chip" data-act="catNew" data-sap="${esc(x.sap)}" aria-pressed="${x.isNew}">New</button>` : x.isNew ? `<span class="pill tint">New</span>` : ""}</div>`).join("")}</div></div>`).join("")}
-    ${B.left.dont.length || B.left.noPrice.length || B.left.noStock.length ? `<div class="row-sub">${[B.left.noStock.length ? `Out of stock${S.cat.mode === "stock" ? "" : " and not on order from Hangyo"}, left out: ${B.left.noStock.map(esc).join(", ")}.` : "", B.left.dont.length ? `Not being ordered, left out: ${B.left.dont.map(esc).join(", ")}.` : "", B.left.noPrice.length ? `No distributor price yet, left out: ${B.left.noPrice.map(esc).join(", ")}.` : ""].filter(Boolean).join(" ")}</div>` : ""}`;
+    ${B.left.dont.length || B.left.noPrice.length || B.left.noStock.length ? `<div class="row-sub">${[B.left.noStock.length ? `Out of stock${S.cat.mode === "stock" ? "" : " and not on the way"}, left out: ${B.left.noStock.map(esc).join(", ")}.` : "", B.left.dont.length ? `Not being ordered, left out: ${B.left.dont.map(esc).join(", ")}.` : "", B.left.noPrice.length ? `No distributor price yet, left out: ${B.left.noPrice.map(esc).join(", ")}.` : ""].filter(Boolean).join(" ")}</div>` : ""}`;
 }
 ACT.catMode = (el) => { S.cat.mode = el.dataset.v; part("sheet-body", catSheetHtml()); };
 ACT.catNew = (el) => {
@@ -5702,7 +5701,7 @@ function catDraw(B, A) {
   font("Outfit", "bold", 36, C.navy); const tl = doc.splitTextToSize(t1, 420).concat(doc.splitTextToSize(t2, 420)); tl.forEach((s, i) => text(s, L, 104 + i * 43.5));
   let y = 104 + (tl.length - 1) * 43.5 + 31;
   font("Manrope", "normal", 10.3, C.ink2);
-  const para = `${B.mode === "stock" ? "Every item listed here is currently in stock and available for order." : "Every item listed here is in stock or on order, and available for order."} Pack sizes follow the printed pack. Two prices are shown for each product: your trade price, and the printed retail price your outlets sell at.`;
+  const para = `${B.mode === "stock" ? "Every item listed here is currently in stock and available for order." : "Every item listed here is in stock or on its way to us, and available for order."} Pack sizes follow the printed pack. Two prices are shown for each product: your trade price, and the printed retail price your outlets sell at.`;
   doc.splitTextToSize(para, 345).forEach((s, i) => text(s, L, y + i * 19.4)); y += doc.splitTextToSize(para, 345).length * 19.4 + 8;
   const tileY = 707.4, rowH = Math.min(45.7, (tileY - 24 - y) / k);
   stroke(C.hair, 0.6); doc.line(L, y, R, y);
