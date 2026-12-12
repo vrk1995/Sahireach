@@ -3607,11 +3607,13 @@ ACT.makePO = () => {
 ACT.copyPO = () => copyText(["OWN STOCK"].concat(D.repl.rows.filter((r) => r.final > 0).map((r) => `${r.name}\t${r.final} crates\t${r.final * (r.upc || 0)} boxes`), ["", "QUICK COMMERCE STOCK"], qcPOLines().map((q) => `${q.name}\t${q.final} crates\t${q.final * (q.upc || 0)} boxes`)).join("\n"), "PO lines copied");
 ACT.placePO = () => {
   recomputeRepl();
-  const now = NOW(), po = "HPO-" + stamp(now), push = (r, pool) => D.hpoLog.push({ placed: iso(now), po, pool, product: r.name, sap: r.sap, upc: r.upc, crates: r.final, boxes: r.final * (r.upc || 0), status: "Open", value: r.final * (r.upc || 0) * (ssRate(r.sap) || 0), received: 0, toCome: r.final });
   const own = D.repl.rows.filter((r) => r.final > 0), qc = qcPOLines();
+  /* the quick commerce crates this truck carries: the total typed on the Truck plan, else the QC lines (kept for a later revision) */
+  const qcTruck = D.repl.qcCrates != null && D.repl.qcCrates !== "" ? +D.repl.qcCrates : qc.reduce((a, q) => a + q.final, 0);
+  const now = NOW(), po = "HPO-" + stamp(now), push = (r, pool) => D.hpoLog.push({ placed: iso(now), po, pool, product: r.name, sap: r.sap, upc: r.upc, crates: r.final, boxes: r.final * (r.upc || 0), status: "Open", value: r.final * (r.upc || 0) * (ssRate(r.sap) || 0), received: 0, toCome: r.final, qcTruck });
   if (!own.length && !qc.length) { toast("Nothing on the plan to order", "info"); return; }
   own.forEach((r) => push(r, "Own stock")); qc.forEach((q) => push(q, "QC stock"));
-  logActivity("Hangyo PO placed", po, `Own ${nf(own.reduce((a, r) => a + r.final, 0))} crates, QC ${nf(qc.reduce((a, q) => a + q.final, 0))} crates`);
+  logActivity("Hangyo PO placed", po, `Own ${nf(own.reduce((a, r) => a + r.final, 0))} crates, QC ${nf(qc.reduce((a, q) => a + q.final, 0))} crates${qcTruck !== qc.reduce((a, q) => a + q.final, 0) ? ` · Swiggy / Zepto on the truck: ${nf(qcTruck)} crates` : ""}`);
   clearOverrides({ yours: true, qcYours: true, qcTotal: true, adj: true });
   S.replTab = "orders"; render(); ACT.poSheet({ dataset: { po } }); toast("PO marked as placed. Download its PDF here.");
 };
@@ -5782,12 +5784,17 @@ function catDraw(B, A) {
    fills the space freed by products Hangyo cannot send with replacements (same kind of product first, then the
    ones with the fewest days of stock, never more than the plan would hold), or, if the truck is smaller, cuts the
    lines that matter least (Push, Tail, then Core, Hero; the most days of stock first). You can copy the revised
-   list to send to Hangyo and save it on the PO. */
+   list to send to Hangyo and save it on the PO.
+   Quick commerce on the truck: the Swiggy / Zepto crates planned for this truck (the total typed on the Truck plan,
+   kept on the PO when it is placed) and what Hangyo now sends. Fewer quick commerce crates leave room on the truck,
+   filled with SahiReach stock the same way (121 planned, 86 sent: 35 crates of replacements). */
 const poOpenLines = (po) => D.hpoLog.filter((l) => l.po === po && (l.status === "Open" || l.status === "Part received"));
+/* the quick commerce crates this PO's truck carries: kept on the PO when placed (or after a revision); else the QC lines */
+const poQCTruck = (po) => { const L = D.hpoLog.filter((l) => l.po === po), k = L.find((l) => l.qcTruck != null); return k ? +k.qcTruck : null; };
 ACT.poReviseSheet = (el) => {
   if (!CAN_EDIT) return; recomputeRepl();
   const po = el.dataset.po, L = poOpenLines(po); if (!L.length) { toast("Nothing left open on this PO", "info"); return; }
-  S.por = { po, sends: {}, total: null };
+  S.por = { po, sends: {}, total: null, qcWas: poQCTruck(po), qcNow: null };
   openSheet(`Hangyo can't send all of ${esc(po)}`, `<div id="por-body" class="stack gap-16">${porBody()}</div>`, `<button class="btn btn-secondary" data-act="poSheet" data-po="${esc(po)}">Back</button><button class="btn btn-secondary" data-act="porCopy">${ic("copy", "sm")} Copy for Hangyo</button><button class="btn btn-primary" data-act="porSave">${ic("check", "sm")} Save revised PO</button>`);
 };
 /* the revision worked out: what each line now gets, what is cut, and what is added */
@@ -5796,10 +5803,14 @@ function porPlan() {
   const orig = L.reduce((a, l) => a + (l.toCome != null ? l.toCome : l.crates || 0), 0);
   const lines = L.map((l) => { const was = Math.round(l.toCome != null ? l.toCome : l.crates || 0), s = R.sends[l.sap + "|" + l.pool]; return { l, was, sends: s == null ? was : Math.max(0, Math.min(was, Math.round(s))), cut: 0 }; });
   const total = R.total != null && R.total >= 0 ? Math.round(R.total) : orig;
+  /* quick commerce planned vs now: the difference is room for (or taken from) SahiReach stock */
+  const qcLinesCr = L.filter((l) => /qc/i.test(l.pool || "")).reduce((a, l) => a + (l.toCome != null ? l.toCome : l.crates || 0), 0);
+  const qcWas = R.qcWas != null && R.qcWas >= 0 ? Math.round(R.qcWas) : null, qcNow = R.qcNow != null && R.qcNow >= 0 ? Math.round(R.qcNow) : null;
+  const qcFree = qcWas != null && qcNow != null ? qcWas - qcNow : 0;
   const short = new Set(lines.filter((x) => x.sends < x.was).map((x) => x.l.sap)), cats = new Set(lines.filter((x) => x.sends < x.was).map((x) => (replBySap[x.l.sap] || stockBySap[x.l.sap] || {}).cat).filter(Boolean));
   const onPO = {}; lines.forEach((x) => { if (/own/i.test(x.l.pool)) onPO[x.l.sap] = x; });
   const adds = {}, have = (r) => r.stock + r.onOrder - (onPO[r.sap] ? onPO[r.sap].was - onPO[r.sap].sends + onPO[r.sap].cut : 0) + (adds[r.sap] || 0);
-  let gap = total - lines.reduce((a, x) => a + x.sends, 0);
+  let gap = total + qcFree - lines.reduce((a, x) => a + x.sends, 0);
   if (gap > 0) {
     /* replacements: products Hangyo has not said are short, worth ordering, with room under the plan's ceiling */
     const cands = D.repl.rows.filter((r) => !ret.has(r.sap) && !short.has(r.sap) && r.perDay > 0 && r.upc > 0 && !["Don't order", "Same SKU"].includes(r.cls));
@@ -5820,37 +5831,42 @@ function porPlan() {
   }
   const add = Object.keys(adds).map((sap) => { const r = replBySap[sap], same = cats.has(r.cat); return { sap, r, crates: adds[sap], why: same ? `same kind as what Hangyo can't send (${r.cat})` : `runs lowest of the rest: ${nf(Math.max(0, r.stock + r.onOrder) / r.perDay, 1)} days of stock with what is coming` }; }).sort((a, b) => b.crates - a.crates);
   const final = lines.reduce((a, x) => a + x.sends - x.cut, 0) + add.reduce((a, x) => a + x.crates, 0);
-  return { lines, add, orig, total, final, left: Math.max(0, total - final) };
+  return { lines, add, orig, total, final, left: Math.max(0, total + qcFree - final), qcWas, qcNow, qcFree, qcLinesCr, space: total + qcFree };
 }
 function porBody() {
   const R = S.por, P = porPlan(), money = SEE_MONEY;
   const changed = P.lines.filter((x) => x.sends < x.was || x.cut > 0);
   return `<div class="banner info">${ic("info", "sm")}<span>Enter what Hangyo says it will send. Mark a product <b>Out of stock</b>, change its crates, or type a smaller truck. The space left is filled with replacements; a smaller truck cuts what matters least.</span></div>
-    <div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="por-total">Crates Hangyo will send in total</label><input class="input num-in" id="por-total" type="number" min="0" step="1" value="${R.total != null ? R.total : ""}" placeholder="${nf(P.orig)} as ordered" data-in="porTotal"></div></div></div>
+    <div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="por-total">All PO crates Hangyo will send (only if the truck is smaller)</label><input class="input num-in" id="por-total" type="number" min="0" step="1" value="${R.total != null ? R.total : ""}" placeholder="${nf(P.orig)} as ordered" data-in="porTotal"></div></div></div>
+    <div class="card card-pad"><div class="section-title" style="font-size:15px;margin-bottom:4px">Swiggy / Zepto crates on this truck</div><div class="row-sub" style="margin-bottom:12px">If Hangyo sends fewer quick commerce crates than planned, the room left is filled with SahiReach stock.</div><div class="form-grid"><div class="field"><label class="label" for="por-qcwas">Planned</label><input class="input num-in" id="por-qcwas" type="number" min="0" step="1" value="${R.qcWas != null ? R.qcWas : ""}" placeholder="the total you typed" data-in="porQC" data-k="qcWas"><div class="row-sub" style="margin-top:4px">${poQCTruck(R.po) != null ? "Kept from when the PO was placed" : `The total you typed on the Truck plan (products on the PO: ${nf(P.qcLinesCr)} crates)`}</div></div><div class="field"><label class="label" for="por-qcnow">Hangyo now sends</label><input class="input num-in" id="por-qcnow" type="number" min="0" step="1" value="${R.qcNow != null ? R.qcNow : ""}" placeholder="crates" data-in="porQC" data-k="qcNow"><div class="row-sub" id="por-qcmsg" style="margin-top:4px">${porQCMsg(P)}</div></div></div></div>
     <div><div class="group-label"><span>What Hangyo can send, line by line</span><span>${nf(P.orig)} crates ordered</span></div><div class="group">${P.lines.map((x) => { const k = x.l.sap + "|" + x.l.pool, out = x.sends === 0; return `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="grow" style="min-width:160px"><div class="row-title clip">${esc(shortName(x.l.product))}${/qc/i.test(x.l.pool) ? ` <span class="pill plain" style="height:20px;font-size:11px">Swiggy / Zepto</span>` : ""}</div><div class="row-sub">Ordered ${nf(x.was)} crates${x.cut ? ` · <b style="color:var(--warn)">cut ${nf(x.cut)} for the smaller truck</b>` : ""}</div></span><span class="hstack gap-8"><button class="chip" data-act="porOut" data-k="${esc(k)}" aria-pressed="${out}">Out of stock</button><input class="input sm num-in" style="width:76px" type="number" min="0" max="${x.was}" step="1" value="${x.sends}" data-in="porSends" data-k="${esc(k)}" aria-label="Crates Hangyo sends of ${esc(shortName(x.l.product))}"></span></div>`; }).join("")}</div></div>
     <div id="por-result">${porResult(P)}</div>`;
 }
 function porResult(P) {
   const changed = P.lines.filter((x) => x.sends < x.was || x.cut > 0);
-  if (!changed.length && !P.add.length) return `<div class="row-sub">Nothing changed yet.</div>`;
+  if (!changed.length && !P.add.length && !P.qcFree) return `<div class="row-sub">Nothing changed yet.</div>`;
   return `<div class="tiles tiles-4"><div class="tile"><div class="tile-label">Ordered</div><div class="tile-value">${nf(P.orig)}<small>crates</small></div></div><div class="tile"><div class="tile-label">Hangyo sends</div><div class="tile-value">${nf(P.total)}<small>crates</small></div></div><div class="tile"><div class="tile-label">Replacements</div><div class="tile-value">${nf(P.add.reduce((a, x) => a + x.crates, 0))}<small>crates</small></div></div><div class="tile"><div class="tile-label">Revised PO</div><div class="tile-value">${nf(P.final)}<small>crates</small></div><div class="tile-sub">${P.left ? `<span style="color:var(--warn)">${nf(P.left)} crates not needed</span>` : "fills the truck"}</div></div></div>
+    ${P.qcFree ? `<div class="banner ${P.qcFree > 0 ? "info" : "warn"}">${ic("info", "sm")}<span><b>Swiggy / Zepto: ${nf(P.qcWas)} → ${nf(P.qcNow)} crates.</b> ${P.qcFree > 0 ? `${nf(P.qcFree)} crates of room on the truck for SahiReach stock: the replacement list below fills it.` : `${nf(-P.qcFree)} crates more quick commerce: SahiReach stock is cut to make room.`}</span></div>` : ""}
     ${P.add.length ? `<div><div class="group-label"><span>Replacement list · add these</span><span>${nf(P.add.reduce((a, x) => a + x.crates, 0))} crates</span></div><div class="group">${P.add.map((a) => `<div class="row"><span class="attn-ic good">${ic("plus", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(a.r.name))}</div><div class="row-sub">${esc(a.why)} · ${esc(a.r.cls || "")}</div></span><span class="row-end"><b class="num">${nf(a.crates)} cr</b></span></div>`).join("")}</div></div>` : ""}
     ${changed.length ? `<div><div class="group-label"><span>Less than ordered</span></div><div class="group">${changed.map((x) => `<div class="row"><span class="attn-ic warn">${ic("minus", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(x.l.product))}</div><div class="row-sub">${x.sends === 0 ? "Out of stock at Hangyo" : x.sends < x.was ? `Hangyo sends ${nf(x.sends)} of ${nf(x.was)}` : ""}${x.cut ? `${x.sends < x.was ? " · " : ""}cut ${nf(x.cut)} for the smaller truck` : ""}</div></span><span class="row-end"><b class="num">${nf(x.sends - x.cut)} cr</b></span></div>`).join("")}</div></div>` : ""}
     ${P.left ? `<div class="banner warn">${ic("info", "sm")}<span>${nf(P.left)} crates of space left: nothing else needs ordering now without overstocking.</span></div>` : ""}`;
 }
-const porRedraw = () => part("por-result", porResult(porPlan()));
+const porQCMsg = (P) => (P.qcFree > 0 ? `<b style="color:var(--tint)">${nf(P.qcFree)} crates of room for SahiReach stock</b>` : P.qcFree < 0 ? `<b style="color:var(--warn)">${nf(-P.qcFree)} crates more: SahiReach stock is cut</b>` : P.qcWas == null ? "Type both to see the room it leaves" : "Same as planned");
+const porRedraw = () => { const P = porPlan(); part("por-result", porResult(P)); const m = $("#por-qcmsg"); if (m) m.innerHTML = porQCMsg(P); };
+IN.porQC = (el) => { S.por[el.dataset.k] = el.value === "" ? null : Math.max(0, +el.value || 0); porRedraw(); };
 IN.porSends = (el) => { S.por.sends[el.dataset.k] = el.value === "" ? null : +el.value; const b = document.querySelector(`[data-act="porOut"][data-k="${CSS.escape(el.dataset.k)}"]`); if (b) b.setAttribute("aria-pressed", +el.value === 0); porRedraw(); };
 IN.porTotal = (el) => { S.por.total = el.value === "" ? null : +el.value; part("por-body", porBody()); const i = $("#por-total"); if (i) i.focus(); };
 ACT.porOut = (el) => { const k = el.dataset.k, on = el.getAttribute("aria-pressed") !== "true"; S.por.sends[k] = on ? 0 : null; part("por-body", porBody()); };
 function porText(P) {
   const L = [`${S.por.po} revised`, ""];
+  if (P.qcFree) L.push(`Quick commerce (Swiggy / Zepto): ${P.qcWas} → ${P.qcNow} crates`, P.qcFree > 0 ? `So ${P.qcFree} crates more SahiReach stock:` : `So ${-P.qcFree} crates less SahiReach stock:`, "");
   if (P.add.length) { L.push("ADD (replacements):"); P.add.forEach((a) => L.push(`${a.crates} crates · ${a.r.name}${a.r.upc ? ` (${a.crates * a.r.upc} boxes)` : ""}`)); L.push(""); }
   const ch = P.lines.filter((x) => x.sends < x.was || x.cut > 0); if (ch.length) { L.push("REDUCE / REMOVE:"); ch.forEach((x) => L.push(`${x.l.product}: ${x.was} → ${x.sends - x.cut} crates`)); L.push(""); }
   L.push(`Total: ${P.final} crates`); return L.join("\n");
 }
 ACT.porCopy = () => { const P = porPlan(); copyText(porText(P), "Revised list copied. Paste it to Hangyo."); };
 ACT.porSave = () => {
-  if (!CAN_EDIT) return; const R = S.por, P = porPlan(); if (!P.lines.some((x) => x.sends < x.was || x.cut > 0) && !P.add.length) { toast("Nothing changed", "info"); return; }
+  if (!CAN_EDIT) return; const R = S.por, P = porPlan(); if (!P.lines.some((x) => x.sends < x.was || x.cut > 0) && !P.add.length && !P.qcFree) { toast("Nothing changed", "info"); return; }
   const first = poOpenLines(R.po)[0] || D.hpoLog.find((l) => l.po === R.po), log = [];
   P.lines.forEach((x) => {
     const now = x.sends - x.cut; if (now >= x.was) return; const l = x.l, got = l.received && l.upc ? l.received / l.upc : 0;
@@ -5860,6 +5876,7 @@ ACT.porSave = () => {
     log.push(`${shortName(l.product)} ${x.was} → ${now}`);
   });
   P.add.forEach((a) => { const r = a.r; D.hpoLog.push({ placed: first.placed, po: R.po, pool: "Own stock", product: r.name, sap: r.sap, upc: r.upc, crates: a.crates, boxes: a.crates * (r.upc || 0), status: "Open", value: a.crates * (r.upc || 0) * (ssRate(r.sap) || 0), received: 0, toCome: a.crates, notes: "Replacement added after the PO" }); log.push(`+${a.crates} ${shortName(r.name)}`); });
+  if (P.qcNow != null) { D.hpoLog.forEach((l) => { if (l.po === R.po) l.qcTruck = P.qcNow; }); if (P.qcFree) log.unshift(`Swiggy / Zepto ${P.qcWas} → ${P.qcNow}`); }
   logActivity("Hangyo PO revised", R.po, `${P.orig} → ${P.final} crates · ${log.join(", ")}`);
   recomputeRepl(); closeSheet(); render(); ACT.poSheet({ dataset: { po: R.po } }); toast(`${R.po} revised: ${nf(P.final)} crates`, "check");
 };
