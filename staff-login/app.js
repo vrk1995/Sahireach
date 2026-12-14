@@ -5456,7 +5456,7 @@ const inbById = (id) => inbList().find((d) => d.id === id);
 ACT.inbView = (el) => {
   const d = inbById(el.dataset.id); if (!d) return; const money = SEE_MONEY;
   openSheet(esc(inbDocName(d)), `<div class="card card-pad"><div class="kv"><div><div class="k">Date</div><div class="v">${fmtDate(d.date)}</div></div><div><div class="k">Stock for</div><div class="v">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</div></div><div><div class="k">Status</div><div class="v">${esc(d.status)}</div></div>${money && d.taxable ? `<div><div class="k">Taxable value</div><div class="v num">${rs2(d.taxable)}</div></div>` : ""}${d.po ? `<div><div class="k">Hangyo PO</div><div class="v">${esc(d.po)}</div></div>` : ""}</div>${d.file ? `<div class="row-sub" style="margin-top:10px">From ${esc(d.file)} · added ${fmtDT(d.created)}${d.by ? " by " + esc(d.by) : ""}</div>` : ""}</div>
-    ${(d.diff || []).length ? `<div class="banner warn">${ic("alert", "sm")}<span><b>Received differently from the ${d.kind === "challan" ? "challan" : "invoice"}:</b> ${d.diff.map((x) => `${esc(shortName(x.name))} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))} box${Math.abs(x.got - x.ea) === 1 ? "" : "es"}`).join(", ")}. Raise it with Hangyo.</span></div>` : ""}
+    ${(d.diff || []).length ? `<div class="banner warn">${ic("alert", "sm")}<span><b>Received differently from the ${d.kind === "challan" ? "challan" : "invoice"}:</b> ${d.diff.map((x) => `${esc(shortName(x.name))} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))} box${Math.abs(x.got - x.ea) === 1 ? "" : "es"}${x.extra ? ` (not on the ${d.kind === "challan" ? "challan" : "invoice"}${x.instead ? ", in place of " + esc(shortName(x.instead)) : ""})` : ""}`).join(", ")}. Raise it with Hangyo.</span></div>` : ""}
     <div><div class="group-label"><span>${d.lines.length} products</span><span>${nf(d.lines.reduce((a, l) => a + l.ea, 0))} boxes</span></div><div class="group">${d.lines.map((l) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub clip">${nf(l.ea)} boxes${inbCr(l) != null ? " · " + nf(inbCr(l), 2) + " crates" : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.got != null && l.got !== l.ea ? ` · <b style="color:var(--warn)">received ${nf(l.got)}</b>` : ""}${l.rateNote && money ? ` · <span style="color:var(--warn)">${esc(l.rateNote)}</span>` : ""}</div></span>${money && l.value ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`,
     `${d.status !== "Received" && CAN_EDIT ? `<button class="btn btn-secondary" data-act="inbCancel" data-id="${esc(d.id)}">${ic("trash", "sm")} Remove</button>` : ""}<button class="btn btn-secondary" data-act="inbExcel" data-id="${esc(d.id)}">${ic("doc", "sm")} Cold store Excel</button>${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbDelivered" data-id="${esc(d.id)}">${ic("truck", "sm")} Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}`);
 };
@@ -5465,29 +5465,74 @@ ACT.inbCancel = (el) => { const d = inbById(el.dataset.id); if (!d || !CAN_EDIT 
 ACT.inbDelivered = (el) => { const d = inbById(el.dataset.id); if (!d || !CAN_EDIT) return; d.status = "Delivered"; d.deliveredOn = ymd(NOW()); logActivity("Stock delivered", d.no, inbDocName(d)); render(); ACT.inbGrn({ dataset: { id: d.id } }); };
 ACT.inbGrn = (el) => {
   const d = inbById(el.dataset.id); if (!d || !CAN_EDIT) return;
-  S.grnI = { id: d.id, got: d.lines.map((l) => l.ea), date: d.deliveredOn || ymd(NOW()) };
+  S.grnI = { id: d.id, got: d.lines.map((l) => l.ea), date: d.deliveredOn || ymd(NOW()), extra: [], manual: {} };
   openSheet(`GRN · ${esc(inbDocName(d))}`, inbGrnBody(d), `<button class="btn btn-secondary" data-act="closeSheet">Later</button><button class="btn btn-primary" data-act="inbGrnSave" data-id="${esc(d.id)}">${ic("check", "sm")} Save GRN: add to stock</button>`);
 };
+/* lines that differ from the document, and products that came but are not on it */
+function inbGrnSum(d) {
+  const G = S.grnI, n = d.lines.filter((l, i) => Math.abs(G.got[i] - l.ea) > 1e-9).length + G.extra.filter((e) => e.got > 0).length, doc = d.kind === "challan" ? "challan" : "invoice";
+  return n ? `<div class="banner warn">${ic("alert", "sm")}<span>${n} line${n > 1 ? "s" : ""} different from the ${doc}.</span></div>` : `<div class="row-sub" style="color:var(--good);font-weight:600">${ic("check", "sm")} Everything as billed.</div>`;
+}
+/* a product that came but is not on the invoice (say Belgian Chocolate Cone in place of Chocolate Cone) */
+function inbGrnProducts(d) {
+  const ret = typeof skuRetiredSet === "function" ? skuRetiredSet() : new Set(), seen = new Set(), mine = [], other = [];
+  (inbIsQC(d) ? D.qcStock.concat(D.stock) : D.stock).forEach((s) => { if (!s.sap || seen.has(s.sap) || ret.has(s.sap)) return; seen.add(s.sap); mine.push([s.sap, s.name]); });
+  (D.catalog || []).forEach((c) => { if (!c.sap || seen.has(c.sap) || ret.has(c.sap) || !c.upc) return; seen.add(c.sap); other.push([c.sap, c.name]); });
+  const by = (a, b) => shortName(a[1]).localeCompare(shortName(b[1]));
+  return [mine.sort(by), other.sort(by)];
+}
+function inbGrnXSub(d, e) {
+  const u = inbUpc(e.sap), L = e.instead !== "" && e.instead != null ? d.lines[+e.instead] : null;
+  return `${e.sap ? `${u ? `${nf(e.got / u, 2)} crates · ` : `<span style="color:var(--warn)">no boxes-per-crate set for this product</span> · `}` : ""}<b style="color:var(--warn)">not on the ${d.kind === "challan" ? "challan" : "invoice"}</b>${L ? ` · in place of ${esc(shortName(L.name || L.raw))}` : ""}`;
+}
+function inbGrnExtraHtml(d) {
+  const G = S.grnI, [mine, other] = inbGrnProducts(d), doc = d.kind === "challan" ? "challan" : "invoice";
+  const opt = (L, v) => L.map(([sap, name]) => `<option value="${esc(sap)}"${sap === v ? " selected" : ""}>${esc(shortName(name))}</option>`).join("");
+  return `${G.extra.length ? `<div><div class="group-label"><span>Came but not on the ${doc}</span><span id="grn-x-tot">${nf(G.extra.reduce((a, e) => a + (e.got || 0), 0))} boxes</span></div><div class="group">${G.extra.map((e, j) => `<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-start"><span class="grow" style="min-width:200px"><select class="select" data-in="grnXSap" data-j="${j}" aria-label="Product that came"><option value="">Choose the product that came</option><optgroup label="In your stock list">${opt(mine, e.sap)}</optgroup>${other.length ? `<optgroup label="Other Hangyo products">${opt(other, e.sap)}</optgroup>` : ""}</select>
+      <select class="select sm" style="margin-top:6px" data-in="grnXFor" data-j="${j}" aria-label="In place of"><option value="">Extra, not in place of anything</option>${d.lines.map((l, i) => `<option value="${i}"${String(e.instead) === String(i) ? " selected" : ""}>In place of ${esc(shortName(l.name || l.raw))}</option>`).join("")}</select>
+      <div class="row-sub" style="margin-top:4px" id="grn-x-l-${j}">${inbGrnXSub(d, e)}</div></span><span class="row-end" style="align-items:flex-start"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${e.got || ""}" placeholder="0" data-in="grnXGot" data-j="${j}" aria-label="Boxes received"><span class="muted" style="font-size:13px;margin-top:8px">boxes</span><button class="icon-btn" data-act="grnXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
+    <button class="btn btn-secondary btn-block" data-act="grnXAdd">${ic("plus", "sm")} A product came that is not on the ${doc}</button>`;
+}
 function inbGrnBody(d) {
-  const G = S.grnI, diff = d.lines.filter((l, i) => Math.abs(G.got[i] - l.ea) > 1e-9).length;
+  const G = S.grnI;
   return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="grn-i-date">Received on</label><input class="input" id="grn-i-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(G.date)}" data-in="grnIDate"></div></div><div class="row-sub" style="margin-top:8px">Filled in from the ${d.kind === "challan" ? "challan" : "invoice"}. Change any line that came short or extra.</div></div>
-    <div id="grn-i-sum">${diff ? `<div class="banner warn">${ic("alert", "sm")}<span>${diff} line${diff > 1 ? "s" : ""} different from the ${d.kind === "challan" ? "challan" : "invoice"}.</span></div>` : `<div class="row-sub" style="color:var(--good);font-weight:600">${ic("check", "sm")} Everything as billed.</div>`}</div>
-    <div class="group">${d.lines.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub" id="grn-i-l-${i}">${inbGrnSub(l, G.got[i])}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${G.got[i]}" data-in="grnIGot" data-i="${i}" aria-label="Boxes received"><span class="muted" style="font-size:13px">boxes</span></span></div>`).join("")}</div>`;
+    <div id="grn-i-sum">${inbGrnSum(d)}</div>
+    <div class="group">${d.lines.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub" id="grn-i-l-${i}">${inbGrnSub(l, G.got[i])}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${G.got[i]}" data-in="grnIGot" data-i="${i}" id="grn-i-got-${i}" aria-label="Boxes received"><span class="muted" style="font-size:13px">boxes</span></span></div>`).join("")}</div>
+    <div id="grn-i-extra" class="stack gap-10">${inbGrnExtraHtml(d)}</div>`;
 }
 function inbGrnSub(l, got) { const u = inbUpc(l.sap), d = got - l.ea; return `${nf(l.ea)} billed${u ? ` · ${nf(got / u, 2)} crates` : ""}${l.batch ? " · " + esc(l.batch) : ""}${Math.abs(d) > 1e-9 ? ` · <b style="color:${d < 0 ? "var(--bad)" : "var(--warn)"}">${d < 0 ? nf(-d) + " short" : nf(d) + " extra"}</b>` : ""}`; }
 IN.grnIDate = (el) => { S.grnI.date = el.value; };
-IN.grnIGot = (el) => { const i = +el.dataset.i, d = inbById(S.grnI.id); S.grnI.got[i] = Math.max(0, +el.value || 0); part("grn-i-l-" + i, inbGrnSub(d.lines[i], S.grnI.got[i])); const n = d.lines.filter((l, k) => Math.abs(S.grnI.got[k] - l.ea) > 1e-9).length; part("grn-i-sum", n ? `<div class="banner warn">${ic("alert", "sm")}<span>${n} line${n > 1 ? "s" : ""} different from the ${d.kind === "challan" ? "challan" : "invoice"}.</span></div>` : `<div class="row-sub" style="color:var(--good);font-weight:600">${ic("check", "sm")} Everything as billed.</div>`); };
+IN.grnIGot = (el) => { const i = +el.dataset.i, d = inbById(S.grnI.id); S.grnI.got[i] = Math.max(0, +el.value || 0); S.grnI.manual[i] = true; part("grn-i-l-" + i, inbGrnSub(d.lines[i], S.grnI.got[i])); part("grn-i-sum", inbGrnSum(d)); };
+/* "in place of" an invoice line: that line comes short by the same boxes (unless its boxes were typed by hand) */
+function grnXApply(d) {
+  const G = S.grnI;
+  d.lines.forEach((l, i) => {
+    if (G.manual[i]) return; const took = G.extra.filter((e) => String(e.instead) === String(i)).reduce((a, e) => a + (+e.got || 0), 0);
+    const v = Math.max(0, l.ea - took); if (Math.abs(v - G.got[i]) < 1e-9) return;
+    G.got[i] = v; const inp = document.getElementById("grn-i-got-" + i); if (inp) inp.value = v; part("grn-i-l-" + i, inbGrnSub(l, v));
+  });
+  part("grn-i-sum", inbGrnSum(d));
+}
+ACT.grnXAdd = () => { const d = inbById(S.grnI.id); S.grnI.extra.push({ sap: "", got: 0, instead: "" }); part("grn-i-extra", inbGrnExtraHtml(d)); part("grn-i-sum", inbGrnSum(d)); };
+ACT.grnXDel = (el) => { const d = inbById(S.grnI.id); S.grnI.extra.splice(+el.dataset.j, 1); part("grn-i-extra", inbGrnExtraHtml(d)); grnXApply(d); };
+IN.grnXSap = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.sap = el.value; part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); };
+IN.grnXGot = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.got = Math.max(0, +el.value || 0); part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); part("grn-x-tot", nf(S.grnI.extra.reduce((a, x) => a + (x.got || 0), 0)) + " boxes"); grnXApply(d); };
+IN.grnXFor = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.instead = el.value; part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); grnXApply(d); };
 ACT.inbGrnSave = (el) => {
   const d = inbById(el.dataset.id), G = S.grnI; if (!d || !CAN_EDIT || !G) return; const qc = inbIsQC(d);
   if (!G.date || G.date > ymd(NOW())) { toast("Choose the date it was received", "info"); return; }
+  const extra = (G.extra || []).filter((e) => (+e.got || 0) > 0);
+  if (extra.some((e) => !e.sap)) { toast("Choose the product for each line that came but is not on the " + (d.kind === "challan" ? "challan" : "invoice"), "info"); return; }
   /* products the stock list does not have yet are added (a challan product becomes a quick commerce product) */
-  d.lines.forEach((l) => {
+  d.lines.concat(extra.map((e) => ({ sap: e.sap }))).forEach((l) => {
     const c = catBySap[l.sap] || stockBySap[l.sap] || qcBySap[l.sap] || {};
     if (!qc && !stockBySap[l.sap] && c.upc) { const st = { trop: null, name: c.name, sap: l.sap, cat: c.cat || null, hsn: "21050000", upc: c.upc, ppe: c.ppe || 1, ea: 0, crates: 0, pcs: 0, mrp: c.mrp || null, cost: ssRate(l.sap), price: price(l.sap), margin: null, inSK: "Yes", updated: iso(NOW()), move: "Added by " + d.no, notes: null, tier: null }; D.stock.push(st); stockBySap[l.sap] = st; }
     if (qc && !qcBySap[l.sap] && (c.upc || 0) * (c.ppe || 0) > 0) { const q = { sap: l.sap, trop: (stockBySap[l.sap] || {}).trop || null, name: c.name, upc: c.upc, ppe: c.ppe, cat: c.cat || null, mrp: c.mrp || null, crates: 0, ea: 0, ppc: c.upc * c.ppe, updated: iso(NOW()), move: "Added by " + d.no, notes: null }; D.qcStock.push(q); qcBySap[l.sap] = q; }
   });
   const lines = d.lines.map((l, i) => ({ l, got: +G.got[i] || 0 })).filter((x) => x.got > 0 && inbUpc(x.l.sap)).map(({ l, got }) => ({ sap: l.sap, name: l.name || inbName(l.sap), upc: inbUpc(l.sap), crates: got / inbUpc(l.sap), boxes: got, fileRate: l.rate != null ? l.rate : null, batch: l.batch || "" }));
-  const skipped = d.lines.filter((l, i) => (+G.got[i] || 0) > 0 && !inbUpc(l.sap)).map((l) => shortName(l.name || l.raw));
+  /* what came but is not on the document: received at the usual buying rate */
+  extra.forEach((e) => { if (inbUpc(e.sap)) lines.push({ sap: e.sap, name: inbName(e.sap), upc: inbUpc(e.sap), crates: e.got / inbUpc(e.sap), boxes: +e.got, fileRate: null, batch: "" }); });
+  const skipped = d.lines.filter((l, i) => (+G.got[i] || 0) > 0 && !inbUpc(l.sap)).map((l) => shortName(l.name || l.raw)).concat(extra.filter((e) => !inbUpc(e.sap)).map((e) => shortName(inbName(e.sap) || e.sap)));
   if (skipped.length) { toast(`Set the boxes in a crate for ${skipped.join(", ")} first (Setup → Products)`, "alert"); return; }
   const before = D.purchases.length;
   S.recv = { inv: d.no, pool: qc ? "QC Stock" : "Own Stock", q: "", lines, unmatched: [], file: d.file || null, date: d.date };
@@ -5495,8 +5540,10 @@ ACT.inbGrnSave = (el) => {
   const pur = D.purchases.slice(before)[0];
   d.lines.forEach((l, i) => { l.got = +G.got[i] || 0; });
   d.diff = d.lines.filter((l) => Math.abs(l.got - l.ea) > 1e-9).map((l) => ({ sap: l.sap, name: l.name || l.raw, ea: l.ea, got: l.got }));
+  d.extra = extra.map((e) => { const L = e.instead !== "" && e.instead != null ? d.lines[+e.instead] : null; return { sap: e.sap, name: inbName(e.sap), got: +e.got, instead: L ? L.name || L.raw : null }; });
+  d.extra.forEach((x) => d.diff.push({ sap: x.sap, name: x.name, ea: 0, got: x.got, extra: true, instead: x.instead }));
   Object.assign(d, { status: "Received", grnOn: G.date, purId: pur ? pur.id : null, grnBy: ME.name });
-  logActivity("GRN saved", d.no, `${inbDocName(d)} · ${nf(d.lines.reduce((a, l) => a + l.got, 0))} boxes received${d.diff.length ? ` · ${d.diff.map((x) => `${shortName(x.name)} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))}`).join(", ")}` : " · as billed"}`);
+  logActivity("GRN saved", d.no, `${inbDocName(d)} · ${nf(d.lines.reduce((a, l) => a + l.got, 0) + d.extra.reduce((a, x) => a + x.got, 0))} boxes received${d.diff.length ? ` · ${d.diff.map((x) => `${shortName(x.name)} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))}${x.extra ? ` (not on the ${d.kind === "challan" ? "challan" : "invoice"}${x.instead ? ", in place of " + shortName(x.instead) : ""})` : ""}`).join(", ")}` : " · as billed"}`);
   S.grnI = null; S.stockTab = "inbound"; render();
   toast(d.diff.length ? `Stock added · ${d.diff.length} difference${d.diff.length > 1 ? "s" : ""} noted to raise with Hangyo` : "Stock added, everything as billed", d.diff.length ? "alert" : "check");
 };
