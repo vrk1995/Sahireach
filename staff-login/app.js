@@ -4968,22 +4968,43 @@ const peFoot = (id) => { if (!peCan()) return ""; const g = D.purchases.find((p)
 ACT.peStart = (el) => {
   const id = el.dataset.id, idx = []; D.purchases.forEach((p, i) => { if (p.id === id) idx.push(i); }); if (!idx.length) return;
   const g = D.purchases[idx[0]];
-  S.pe = { id, inv: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), del: false, lines: idx.map((i) => { const p = D.purchases[i], s = stockBySap[p.sap] || qcBySap[p.sap] || {}, upc = s.upc || (p.crates ? p.ea / p.crates : 1) || 1; return { i, sap: p.sap, name: p.product, upc, crates0: +p.crates || 0, crates: +p.crates || 0, rate: p.rate, remove: false }; }) };
+  S.pe = { id, inv: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), del: false, lines: idx.map((i) => { const p = D.purchases[i], s = stockBySap[p.sap] || qcBySap[p.sap] || {}, upc = s.upc || (p.crates ? p.ea / p.crates : 1) || 1; return { i, sap: p.sap, name: p.product, upc, crates0: +p.crates || 0, crates: +p.crates || 0, rate: p.rate, remove: false }; }), add: [] };
   peOpen();
 };
 function peOpen() { const P = S.pe; openSheet("Correct inward entry", `<div id="pe-body" class="stack gap-16">${peBody()}</div>`, `<div id="pe-foot" class="hstack gap-8" style="width:100%;justify-content:flex-end;flex-wrap:wrap">${peFootHtml()}</div>`); }
 function peDiff() {
   const P = S.pe; let n = 0, boxes = 0, val = 0;
   P.lines.forEach((l) => { const cr = l.remove ? 0 : l.crates; if (Math.abs(cr - l.crates0) > 1e-9) { n++; boxes += (cr - l.crates0) * l.upc; val += (cr - l.crates0) * l.upc * (+l.rate || 0); } });
+  (P.add || []).forEach((a) => { const u = inbUpc(a.sap); if (!a.sap || !(a.crates > 0) || !u) return; n++; boxes += a.crates * u; val += peOwn(D.purchases[P.lines[0].i].pool) ? a.crates * u * (peAddRate(a.sap) || 0) : 0; });
   const p0 = D.purchases[P.lines[0].i], hdr = (P.inv || "") !== (p0.inv && p0.inv !== "Pending" ? p0.inv : "") || P.date !== String(p0.invDate || p0.time).slice(0, 10);
-  return { n, boxes, val, hdr, any: n > 0 || hdr, all: P.lines.every((l) => l.remove || !(l.crates > 0)) };
+  return { n, boxes, val, hdr, any: n > 0 || hdr, all: P.lines.every((l) => l.remove || !(l.crates > 0)) && !(P.add || []).some((a) => a.sap && a.crates > 0) };
 }
 function peBody() {
   const P = S.pe, g = D.purchases[P.lines[0].i], D0 = peDiff();
   return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="pe-inv">Hangyo invoice number</label><input class="input" id="pe-inv" value="${esc(P.inv)}" placeholder="Not entered" data-in="peField" data-f="inv"></div><div class="field"><label class="label" for="pe-date">Invoice date</label><input class="input" id="pe-date" type="date" value="${esc(P.date)}" data-in="peField" data-f="date"></div></div><div class="row-sub" style="margin-top:10px">${esc(g.pool)} · ${esc(P.id)}</div></div>
     <div><div class="group-label"><span>Crates received</span><span>stock moves by the difference</span></div><div class="group">${P.lines.map((l, k) => `<div class="row"${l.remove ? ' style="opacity:.55"' : ""}><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub" id="pe-l-${k}">${peLineSub(l)}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" inputmode="decimal" value="${l.remove ? 0 : l.crates}" data-in="peCrates" data-k="${k}" aria-label="Crates of ${esc(shortName(l.name))}"${l.remove ? " disabled" : ""}><span class="muted" style="font-size:13px">crates</span><button class="icon-btn" data-act="peRm" data-k="${k}" aria-label="${l.remove ? "Put back" : "Remove this line"}" title="${l.remove ? "Put back" : "Remove this line"}">${ic(l.remove ? "undo" : "trash", "sm")}</button></span></div>`).join("")}</div></div>
+    <div id="pe-add" class="stack gap-10">${peAddHtml()}</div>
     <div id="pe-sum">${peSum()}</div>`;
 }
+/* a product that came but was not entered (say Belgian Chocolate Cone in place of Chocolate Cone) */
+const peAddRate = (sap) => recvRate({ sap, fileRate: null });
+function peAddHtml() {
+  const P = S.pe, pool = D.purchases[P.lines[0].i].pool, [mine, other] = inbGrnProducts({ pool: peOwn(pool) ? "Own" : "QC" });
+  const opt = (L, v) => L.map(([sap, name]) => `<option value="${esc(sap)}"${sap === v ? " selected" : ""}>${esc(shortName(name))}</option>`).join("");
+  return `${P.add.length ? `<div><div class="group-label"><span>Came but not on this entry</span><span>added to stock on save</span></div><div class="group">${P.add.map((a, j) => `<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-start"><span class="grow" style="min-width:200px"><select class="select" data-in="peXSap" data-j="${j}" aria-label="Product that came"><option value="">Choose the product that came</option><optgroup label="In your stock list">${opt(mine, a.sap)}</optgroup>${other.length ? `<optgroup label="Other Hangyo products">${opt(other, a.sap)}</optgroup>` : ""}</select>
+      <select class="select sm" style="margin-top:6px" data-in="peXFor" data-j="${j}" aria-label="In place of"><option value="">Extra, not in place of anything</option>${P.lines.map((l, k) => `<option value="${k}"${String(a.instead) === String(k) ? " selected" : ""}>In place of ${esc(shortName(l.name))}</option>`).join("")}</select>
+      <div class="row-sub" style="margin-top:4px" id="pe-x-l-${j}">${peAddSub(a)}</div></span><span class="row-end" style="align-items:flex-start"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" inputmode="decimal" value="${a.crates || ""}" placeholder="0" data-in="peXCr" data-j="${j}" aria-label="Crates received"><span class="muted" style="font-size:13px;margin-top:8px">crates</span><button class="icon-btn" data-act="peXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
+    <button class="btn btn-secondary btn-block" data-act="peXAdd">${ic("plus", "sm")} A product came that is not on this entry</button>`;
+}
+function peAddSub(a) {
+  const P = S.pe, u = inbUpc(a.sap), L = a.instead !== "" && a.instead != null ? P.lines[+a.instead] : null, own = peOwn(D.purchases[P.lines[0].i].pool), r = a.sap ? peAddRate(a.sap) : null;
+  return `${a.sap ? (u ? `${nf((a.crates || 0) * u)} boxes${own && SEE_MONEY && r != null ? ` · ${rs2((a.crates || 0) * u * r)} at the usual buying rate` : ""}` : `<span style="color:var(--warn)">set the boxes in a crate for this product first (Setup → Products)</span>`) : "Choose the product"}${L ? ` · in place of ${esc(shortName(L.name))}. If that line came short and is not corrected yet, change its crates above.` : ""}`;
+}
+ACT.peXAdd = () => { S.pe.add.push({ sap: "", crates: 0, instead: "" }); part("pe-add", peAddHtml()); peRefresh(); };
+ACT.peXDel = (el) => { S.pe.add.splice(+el.dataset.j, 1); part("pe-add", peAddHtml()); peRefresh(); };
+IN.peXSap = (el) => { const a = S.pe.add[+el.dataset.j]; a.sap = el.value; part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
+IN.peXCr = (el) => { const a = S.pe.add[+el.dataset.j]; a.crates = Math.max(0, +el.value || 0); part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
+IN.peXFor = (el) => { const a = S.pe.add[+el.dataset.j]; a.instead = el.value; part("pe-x-l-" + el.dataset.j, peAddSub(a)); };
 function peLineSub(l) {
   const qcp = /QC/i.test((D.purchases[l.i] || {}).pool || "");
   const cr = l.remove ? 0 : l.crates, was = l.crates0, ch = Math.abs(cr - was) > 1e-9;
@@ -4992,7 +5013,7 @@ function peLineSub(l) {
 function peSum() {
   const d = peDiff(), P = S.pe; if (!d.any) return `<div class="row-sub">Change a quantity, remove a line, or fix the invoice details. Nothing changes until you save.</div>`;
   const low = P.lines.filter((l) => { const cr = l.remove ? 0 : l.crates; if (cr >= l.crates0 - 1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + (cr - l.crates0) * l.upc < -1e-9; });
-  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
+  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0) + (P.add || []).reduce((a, x) => a + (x.sap && x.crates > 0 ? +x.crates : 0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
 }
 function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? "Delete this entry" : "Save the correction"}</button>`; }
 const peRefresh = () => { part("pe-sum", peSum()); part("pe-foot", peFootHtml()); };
@@ -5019,7 +5040,10 @@ ACT.peSave = () => {
   const P = S.pe; if (!P || !peCan()) return; const d = peDiff(); if (!d.any) return; const now = NOW(), notes = [];
   /* the entry must still be what it was when the sheet opened */
   if (P.lines.some((l) => { const p = D.purchases[l.i]; return !p || p.id !== P.id || p.sap !== l.sap || Math.abs((+p.crates || 0) - l.crates0) > 1e-9; })) { toast("This entry changed in the meantime. Open it again.", "alert"); closeSheet(); return; }
-  const drop = [];
+  const adds = (P.add || []).filter((a) => a.crates > 0);
+  if (adds.some((a) => !a.sap)) { toast("Choose the product for each line that came", "info"); return; }
+  if (adds.some((a) => !inbUpc(a.sap))) { toast("Set the boxes in a crate for that product first (Setup → Products)", "alert"); return; }
+  const drop = [], first = D.purchases[P.lines[0].i], addNotes = [];
   P.lines.forEach((l) => {
     const p = D.purchases[l.i], cr = l.remove || !(l.crates > 0) ? 0 : l.crates; if (Math.abs(cr - l.crates0) < 1e-9) return;
     const own = peOwn(p.pool), ea = Math.round(cr * l.upc * 1000) / 1000, dEa = ea - (+p.ea || 0), dCr = cr - (+p.crates || 0), id = P.id;
@@ -5030,6 +5054,22 @@ ACT.peSave = () => {
     if (!cr) { drop.push(l.i); return; }
     p.ea = ea; p.crates = cr; p.qty = p.unit === "Crate" ? cr : ea; p.value = ea * (+p.rate || 0);
   });
+  /* products that came but were not entered: added to stock and to this entry, at the usual buying rate */
+  adds.forEach((a) => {
+    const own = peOwn(first.pool), u = inbUpc(a.sap), c = catBySap[a.sap] || stockBySap[a.sap] || qcBySap[a.sap] || {}, ea = Math.round(a.crates * u * 1000) / 1000, name = inbName(a.sap), L = a.instead !== "" && a.instead != null ? P.lines[+a.instead] : null;
+    if (own && !stockBySap[a.sap]) { const st = { trop: null, name: c.name, sap: a.sap, cat: c.cat || null, hsn: "21050000", upc: u, ppe: c.ppe || 1, ea: 0, crates: 0, pcs: 0, mrp: c.mrp || null, cost: ssRate(a.sap), price: price(a.sap), margin: null, inSK: "Yes", updated: iso(now), move: "Added by " + P.id, notes: null, tier: null }; D.stock.push(st); stockBySap[a.sap] = st; }
+    if (!own && !qcBySap[a.sap] && (c.upc || 0) * (c.ppe || 0) > 0) { const q = { sap: a.sap, trop: (stockBySap[a.sap] || {}).trop || null, name: c.name, upc: c.upc, ppe: c.ppe, cat: c.cat || null, mrp: c.mrp || null, crates: 0, ea: 0, ppc: c.upc * c.ppe, updated: iso(now), move: "Added by " + P.id, notes: null }; D.qcStock.push(q); qcBySap[a.sap] = q; }
+    if (own) { const st = stockBySap[a.sap]; st.ea += ea; st.crates = st.ea / (st.upc || 1); st.pcs = st.ea * (st.ppe || 1); st.move = `${P.id}: +${nf(ea)} boxes (not on the invoice${L ? ", in place of " + shortName(L.name) : ""})`; }
+    else { const q = qcBySap[a.sap]; if (q) { q.crates = (q.crates || 0) + a.crates; q.ea = q.crates * (q.upc || 1); } }
+    const rate = own ? peAddRate(a.sap) || 0 : 0;
+    D.purchases.push({ time: iso(now), id: P.id, inv: first.inv, invDate: first.invDate, supplier: first.supplier || "Hangyo", pool: first.pool, product: name, sap: a.sap, unit: "EA (Box)", qty: ea, ea, crates: a.crates, batch: "", rate, value: ea * rate, isNew: "No", notes: `Not on the invoice${L ? ", in place of " + shortName(L.name) : ""}` });
+    peHpo(a.sap, first.pool, P.id, ea, now);
+    addNotes.push({ sap: a.sap, name, got: ea, instead: L ? L.name : null });
+    notes.push(`+ ${shortName(name)}: ${nf(a.crates, 2)} crates (not on the invoice${L ? ", in place of " + shortName(L.name) : ""})`);
+  });
+  /* the invoice on Stock → On the way keeps the difference to raise with Hangyo */
+  const doc = addNotes.length ? (D.inbound || []).find((x) => x.purId === P.id) : null;
+  if (doc) { doc.extra = (doc.extra || []).concat(addNotes); doc.diff = (doc.diff || []).concat(addNotes.map((x) => ({ sap: x.sap, name: x.name, ea: 0, got: x.got, extra: true, instead: x.instead }))); }
   drop.sort((a, b) => b - a).forEach((i) => D.purchases.splice(i, 1));
   const live = D.purchases.filter((p) => p.id === P.id), inv = (P.inv || "").trim(), date = P.date ? P.date + "T00:00" : null;
   live.forEach((p) => { p.inv = inv; if (date && String(p.invDate || "").slice(0, 10) !== P.date) p.invDate = date; });
@@ -7160,7 +7200,7 @@ function wsDiff(a, b) {
     const tx = dKind(x), ty = dKind(y);
     if (tx === "obj" && ty === "obj") {
       const keys = new Set(Object.keys(x).concat(Object.keys(y)));
-      keys.forEach((k) => { if (!p.length && k === "activity") return; const q = p.concat([k]); if (!(k in y)) ops.push({ p: q, h, f: x[k], ta: 1 }); else if (!(k in x)) { if (!isEmpty(y[k])) ops.push({ p: q, h, fa: 1, t: y[k] }); } else walk(x[k], y[k], q, h); });
+      keys.forEach((k) => { if (!p.length && k === "activity") return; if (k[0] === "_") return; /* the app's own working figures (the truck plan's _d14, _nr …), not anyone's edit */ const q = p.concat([k]); if (!(k in y)) ops.push({ p: q, h, f: x[k], ta: 1 }); else if (!(k in x)) { if (!isEmpty(y[k])) ops.push({ p: q, h, fa: 1, t: y[k] }); } else walk(x[k], y[k], q, h); });
       return;
     }
     if (tx === "arr" && ty === "arr") {
