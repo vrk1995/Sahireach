@@ -532,34 +532,50 @@ function recomputeRepl() {
     r.note = notes.join(" ");
     G8 += r.need; L8 += r.room; G7 += r.belowRop; ownFinal += r.final; if (r._untilRop != null && (minUntil == null || r._untilRop < minUntil)) minUntil = r._untilRop;
   });
-  /* when can a full truck go? Walk forward day by day, stock falling at each product's sales rate */
+  /* when should the truck go? As late as possible (the least stock), but not so late that more Hero/Core products run out.
+     1. The lean day: the first day the crates products really need (below their target) fill a truck.
+        Optional top-ups are not counted here: they only fill a truck that is going anyway.
+     2. Earlier if waiting would let more Hero/Core products run out before the truck arrives than ordering today would. */
   const qcTyped = D.repl.qcCrates != null && D.repl.qcCrates !== "";
-  const fillsOn = (k) => {
+  const capOn = (k) => {
     const qcK = qcTyped ? +D.repl.qcCrates : qcRows.reduce((a, q) => a + (q.yours != null && q.yours !== "" ? +q.yours : qcSug(q, Math.max(0, (q.crates || 0) - (typeof gtFromQC === "function" ? gtFromQC(q.sap) : 0) - q.perDay * k))), 0);
-    const capK = D.repl.ownOverride > 0 ? +D.repl.ownOverride : Math.max(0, C.truck - qcK);
-    let s = 0; rows.forEach((r) => { if (r._fixed) { s += +r.yours; return; } const x = r._nr(Math.max(0, r.stock + r.onOrder - r.perDay * k)); s += x.need + x.room; });
-    return s >= capK;
+    return D.repl.ownOverride > 0 ? +D.repl.ownOverride : Math.max(0, C.truck - qcK);
   };
-  let fullIn = null; for (let k = 0; k <= 60; k++) if (fillsOn(k)) { fullIn = k; break; }
+  const needOn = (k) => rows.reduce((s, r) => s + (r._fixed ? +r.yours : r._nr(Math.max(0, r.stock + r.onOrder - r.perDay * k)).need), 0);
+  let leanIn = null; for (let k = 0; k <= 60; k++) if (needOn(k) >= capOn(k)) { leanIn = k; break; }
+  const hc = rows.filter((r) => (r.cls === "Hero" || r.cls === "Core") && r.perDay > 0);
+  const outBy = (k) => hc.filter((r) => r.stock + r.onOrder < r.perDay * (k + C.lead)); /* run out before a truck ordered in k days arrives */
+  const outNow = outBy(0);
+  let safeIn = null; for (let k = 1; k <= 60; k++) if (outBy(k).length > outNow.length) { safeIn = k - 1; break; }
+  const fullIn = leanIn == null ? safeIn : safeIn == null ? leanIn : Math.min(leanIn, safeIn);
+  const early = fullIn != null && (leanIn == null || fullIn < leanIn); /* brought forward to stop more products running out */
   const decision = fullIn === 0 ? "ORDER NOW" : fullIn != null && fullIn <= 7 ? "ORDER SOON" : "HOLD";
   const orderBy = fullIn != null ? addDays(today, fullIn) : null;
   /* Hero/Core products that will run out before a truck ordered on that date arrives */
-  const arriveIn = (fullIn != null ? fullIn : 60) + C.lead;
-  const runOut = rows.filter((r) => (r.cls === "Hero" || r.cls === "Core") && r.perDay > 0 && (r.stock + r.onOrder) / r.perDay < arriveIn).sort((a, b) => (a.stock + a.onOrder) / a.perDay - (b.stock + b.onOrder) / b.perDay);
+  const runOut = outBy(fullIn != null ? fullIn : 60).sort((a, b) => (a.stock + a.onOrder) / a.perDay - (b.stock + b.onOrder) / b.perDay);
   rows.forEach((r) => { r.runsOut = runOut.includes(r) ? addDays(today, Math.floor((r.stock + r.onOrder) / r.perDay)) : null; });
   const dayTxt = (d) => (d === today ? "today" : d === addDays(today, 1) ? "tomorrow" : fmtDate(d));
   const names = (list) => list.slice(0, 3).map((r) => shortName(r.name).split("(")[0].trim()).join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
-  const warn = runOut.length ? ` ${runOut.length} Hero/Core product${runOut.length > 1 ? "s" : ""} will run out before ${decision === "ORDER NOW" ? "the truck arrives" : "that truck arrives"}: ${names(runOut)}.` : "";
+  const newOut = early && safeIn != null ? outBy(safeIn + 1).filter((r) => !outNow.includes(r)) : [];
+  const lostWait = (k) => hc.reduce((a, r) => a + Math.max(0, r.perDay * (k + C.lead) - r.stock - r.onOrder), 0);
+  const warn = runOut.length ? ` ${runOut.length} Hero/Core product${runOut.length > 1 ? "s" : ""} will still run out before the truck arrives: ${names(runOut)}.` : "";
+  const leanTxt = leanIn == null ? "not in the next 60 days" : leanIn === 0 ? "today" : dayTxt(addDays(today, leanIn));
+  const needNow = Math.round(needOn(0)), capNow = Math.round(capOn(0));
   let why;
-  if (decision === "ORDER NOW") why = `A full truck of ${nf(C.truck)} crates can go today: ${nf(ownFinal)} own stock and ${nf(qcOnTruck)} quick commerce.${G7 ? ` ${G7} Hero/Core product${G7 > 1 ? "s are" : " is"} below the reorder point.` : ""}${warn}`;
-  else if (decision === "ORDER SOON") why = `A full ${nf(C.truck)}-crate truck is needed ${dayTxt(orderBy)}. Ordered today the plan would only reach ${nf(ownFinal + qcOnTruck)} crates.${warn}${runOut.length ? ` To order earlier, type extra crates under "Your crates" to make up ${nf(C.truck)}.` : ""}`;
-  else why = orderBy ? `No truck needed yet. The next full truck is due around ${fmtDate(orderBy)}.${warn}` : `No truck needed in the next 60 days at today's sales.${warn}`;
+  if (!early) {
+    if (decision === "ORDER NOW") why = `Products need ${nf(needNow)} crates to reach their targets, enough to fill the ${nf(capNow)}-crate truck today.${warn}`;
+    else if (decision === "ORDER SOON") why = `A full ${nf(C.truck)}-crate truck is needed ${dayTxt(orderBy)}. Today products need only ${nf(needNow)} of ${nf(capNow)} crates, so waiting keeps stock lower.${warn}`;
+    else why = orderBy ? `No truck needed yet. Products need only ${nf(needNow)} of ${nf(capNow)} crates; the next full truck is due around ${fmtDate(orderBy)}.${warn}` : `No truck needed in the next 60 days at today's sales.${warn}`;
+  } else {
+    const more = newOut.length ? ` Waiting longer lets ${names(newOut)} run out as well` : "";
+    why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}.${more ? more + ` (about ${nf(Math.max(0, lostWait(leanIn != null ? leanIn : 60) - lostWait(fullIn)), 0)} crates of sales lost by then).` : ""} Order ${dayTxt(orderBy)} to stop that; the rest of the truck tops up the fastest sellers with the least stock.${warn}`;
+  }
   /* what you changed, and what the plan moved to keep the truck at its size */
   const youSet = rows.filter((r) => r._fixed && r.delta !== 0), moved = rows.filter((r) => !r._fixed && r.delta !== 0);
   qcRows.forEach((q) => { q.autoFinal = q.suggested; q.delta = q.final - q.suggested; });
   const qcYou = qcRows.filter((q) => q.delta !== 0);
   D.repl.changes = { youSet: youSet.map((r) => r.sap), moved: moved.map((r) => r.sap), qcYou: qcYou.map((q) => q.sap), qcTotal: qcTyped ? +D.repl.qcCrates - qcRows.reduce((a, q) => a + q.final, 0) : 0, capAuto, capNow: cap };
-  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, runOut: runOut.length, belowRop: G7, baseNeed: G8, topUp: L8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
+  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, leanIn, early, runOut: runOut.length, belowRop: G7, baseNeed: G8, topUp: L8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
   REPL_AT = NOW();
   return D.repl;
 }
