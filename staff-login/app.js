@@ -2316,10 +2316,13 @@ function qcOnlyStockMake(sap) {
 function orderQCFree(sap, oldEA) {
   const q = qcBySap[sap], st = stockBySap[sap] || qcOnlyStock(sap); if (!q || !st || !st.upc) return 0;
   const promised = Math.max(0, -(st.ea + (oldEA || 0)) / st.upc);
-  return Math.max(0, (q.crates || 0) - qcHeld(sap).q - promised);
+  /* kept for Swiggy / Zepto: everything the open POs still need (crates held for a sent pick list are part of that) */
+  const kept = Math.max(qcHeld(sap).q, typeof qcOpenCrates === "function" ? qcOpenCrates(q) : 0);
+  return Math.max(0, (q.crates || 0) - kept - promised);
 }
 function lineQCHtml(r, i) {
   if (r.qcTake > 0) return `<div class="line-msg tint">${ic("bolt", "sm")} <span><b>${nf(r.qcTake, 2)} crate${r.qcTake === 1 ? "" : "s"} from quick commerce stock.</b> A purchase invoice will be pending once it is dispatched. <button class="btn-plain" style="height:auto;padding:0;font-size:inherit;font-weight:600;color:var(--tint)" data-act="lineQC" data-i="${i}" data-off="1">Don't use</button></span></div>`;
+  { const q = qcBySap[r.ln.sap]; if (!(r.qcFree > 0) && r.qty > 0 && r.stocked && r.req > r.own + 1e-9 && q && (q.crates || 0) >= 1) return `<div class="line-msg">${ic("bolt", "sm")} <span>Quick commerce has ${nf(q.crates, 2)} crate${q.crates === 1 ? "" : "s"}, all kept for open Swiggy / Zepto POs, so none can be taken.</span></div>`; }
   if (r.qcFree > 0 && r.qty > 0) { const n = Math.min(r.req - r.own, r.qcFree); return `<div class="line-msg tint">${ic("bolt", "sm")} <span>Quick commerce stock has <b>${nf(r.qcFree)} crate${r.qcFree === 1 ? "" : "s"}</b>. <button class="btn btn-sm btn-secondary" style="margin-left:4px" data-act="lineQC" data-i="${i}">Take ${nf(n, 2)} from quick commerce</button></span></div>`; }
   return "";
 }
