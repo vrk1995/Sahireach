@@ -7572,7 +7572,7 @@ function ntBody() {
       ${ntToHangyo(k) ? `<div class="field"><div class="label">With</div><div class="input" style="display:flex;align-items:center">Hangyo</div></div>` : `<div class="field"><label class="label" for="nt-party">Distributor</label><select class="select" id="nt-party" data-in="ntF" data-f="party">${D.distributors.map((d) => `<option ${d.name === N.party ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>`}
       <div class="field"><label class="label" for="nt-date">Note date</label><input class="input" id="nt-date" type="date" value="${esc(N.date)}" data-in="ntF" data-f="date"></div>
       <div class="field"><label class="label" for="nt-no">Note number (Vyapar or Hangyo)</label><input class="input" id="nt-no" value="${esc(N.no)}" placeholder="SR/CN26-27/12" data-in="ntF" data-f="no"></div>
-      <div class="field"><label class="label" for="nt-reason">Reason</label><select class="select" id="nt-reason" data-in="ntF" data-f="reason">${NOTE_REASONS.map((t) => `<option ${t === N.reason ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="field"><label class="label" for="nt-reason">Reason</label><select class="select" id="nt-reason" data-in="ntF" data-f="reason">${N.reason ? "" : `<option value="" selected>Choose the reason</option>`}${NOTE_REASONS.map((t) => `<option ${t === N.reason ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       ${k === "return" ? ntTripField(N) : ""}
       ${lines ? "" : `<div class="field full"><label class="label" for="nt-amt">Amount excl. GST (₹)</label><input class="input num-in" id="nt-amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${N.amount != null ? esc(N.amount) : ""}" data-in="ntF" data-f="amount"></div>`}
     </div></div>
@@ -7594,7 +7594,7 @@ function ntResults() {
 const ntRedraw = () => { const sc = $("#sheet .sheet-body") || $("#sheet"), y = sc ? sc.scrollTop : 0; part("nt-body", ntBody()); if (sc) sc.scrollTop = y; };
 ACT.noteSheet = () => {
   const d = D.distributors[0] || {};
-  S.nt = { type: NOTE_TYPES[0], party: d.name || "", date: ymd(NOW()), no: "", reason: "Damaged", amount: null, lines: [], back: true, q: "", trip: "" };
+  S.nt = { type: NOTE_TYPES[0], party: d.name || "", date: ymd(NOW()), no: "", reason: "", amount: null, lines: [], back: true, q: "", trip: "" };
   S.nt.trip = ntTripDefault(S.nt.party, S.nt.date);
   openSheet("New credit or debit note", `<div id="nt-body" class="stack gap-16">${ntBody()}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="noteSave">Save note</button>`, true);
 };
@@ -7640,6 +7640,7 @@ ACT.noteSave = () => {
   const N = S.nt, k = ntKind(N.type), T = ntTotals(), err = (m) => part("nt-err", `<div class="banner bad">${ic("alert", "sm")}<span>${esc(m)}</span></div>`);
   if (!N.date) return err("Add the note date.");
   if (!ntToHangyo(k) && !N.party) return err("Choose the distributor.");
+  if (!N.reason) return err("Choose the reason for this note.");
   if (ntHasLines(k)) {
     const used = N.lines.filter((l) => +l.qty > 0);
     if (!used.length) return err("Add at least one product with a quantity.");
@@ -7667,7 +7668,7 @@ ACT.noteOpen = (el, e, confirmCancel) => {
   const k = ntKind(n.type), L = Array.isArray(n.lines) ? n.lines : null;
   openSheet(esc(String(n.type).split(" - ")[0]) + (n.no ? " · " + esc(n.no) : ""), `<div class="card card-pad"><div class="kv">
       <div><div class="k">${ntToHangyo(k) ? "With" : "Distributor"}</div><div class="v">${esc(n.party || "Hangyo")}</div></div><div><div class="k">Date</div><div class="v">${fmtDate(n.date)}</div></div>
-      <div><div class="k">Type</div><div class="v">${esc(n.type)}</div></div><div><div class="k">Reason</div><div class="v">${esc(n.reason || "–")}</div></div>
+      <div><div class="k">Type</div><div class="v">${esc(n.type)}</div></div><div><div class="k">Reason</div>${n.status === "Active" && CAN_EDIT ? `<select class="select sm" style="margin-top:4px;max-width:100%" data-in="noteReason" data-id="${esc(n.id)}" aria-label="Reason">${n.reason ? "" : `<option value="" selected>Choose the reason</option>`}${NOTE_REASONS.concat(n.reason && !NOTE_REASONS.includes(n.reason) ? [n.reason] : []).map((t) => `<option ${t === n.reason ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<div class="v">${esc(n.reason || "–")}</div>`}</div>
       <div><div class="k">Value excl. GST</div><div class="v num">${rs2(n.amount)}</div></div><div><div class="k">Total incl. GST</div><div class="v num">${rs2(n.total != null ? n.total : n.amount * 1.05)}</div></div>
       <div><div class="k">Sales</div><div class="v">${n.status !== "Active" ? "Not counted (cancelled)" : n.sales ? (n.sales < 0 ? "−" : "+") + rs2(Math.abs(n.sales)) : "No change"}</div></div><div><div class="k">Stock</div><div class="v" style="font-size:14px">${esc(n.stock || "–")}</div></div></div></div>
     ${L ? `<div><div class="group-label"><span>Products</span><span>${L.length}</span></div><div class="group">${L.map((l) => `<div class="row"><span class="grow"><div class="row-title" style="white-space:normal">${esc(l.product)}</div><div class="row-sub">${nf(l.qty, 2)} ${esc(l.unit === "Crate" ? "crates" : l.unit === "Pieces" ? "pieces" : "boxes")} · ${nf(l.ea, 2)} boxes × ${rs2(l.rate)}${l.cond ? " · " + esc(l.cond) : ""}${l.stocked ? (l.stocked > 0 ? " · back in stock" : " · out of stock") : ""}</div></span><span class="row-end"><span class="row-value">${rs2(l.value)}</span></span></div>`).join("")}</div></div>` : n.product ? `<div class="group"><div class="row"><span class="grow"><div class="row-title">${esc(n.product)}</div>${n.qty ? `<div class="row-sub">${nf(n.qty)} ${esc(n.unit || "")}${n.rate ? " × " + rs2(n.rate) : ""}</div>` : ""}</span></div></div>` : ""}
@@ -7676,6 +7677,13 @@ ACT.noteOpen = (el, e, confirmCancel) => {
     n.status === "Active" && CAN_EDIT ? `<button class="btn btn-danger" data-act="noteCancelAsk" data-id="${esc(n.id)}">Cancel note</button><button class="btn btn-primary" data-act="closeSheet">Done</button>` : `<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
 };
 ACT.noteCancelAsk = (el) => ACT.noteOpen(el, null, true);
+/* the reason of a saved note can be put right; nothing else about the note changes */
+IN.noteReason = (el) => {
+  const n = D.notes.find((x) => x.id === el.dataset.id); if (!n || !CAN_EDIT || !el.value || el.value === n.reason) return;
+  const was = n.reason; n.reason = el.value;
+  logActivity("Note edited", n.id, `${String(n.type).split(" - ")[0]} · ${n.party || "Hangyo"} · reason ${was || "not set"} → ${n.reason}`);
+  render(); toast("Reason changed to " + n.reason, "check");
+};
 ACT.noteCancelYes = (el) => {
   const n = D.notes.find((x) => x.id === el.dataset.id); if (!n || n.status !== "Active") return;
   if (Array.isArray(n.lines)) ntStock(n, -1);
