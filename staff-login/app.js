@@ -1577,6 +1577,7 @@ function summaryHtml(C) {
     <div style="margin-top:12px"><div class="sum-row"><span class="muted">Crates to supply</span><b class="num">${nf(C.crates, 2)}</b></div>${C.req > C.crates ? `<div class="sum-row"><span class="muted">Crates asked for</span><span class="num">${nf(C.req)}</span></div>` : ""}<div class="sum-row"><span class="muted">Boxes</span><span class="num">${nf(C.ea)}</span></div><div class="sum-row"><span class="muted">Value excl. GST</span><span class="num">${rs2(C.net)}</span></div><div class="sum-row"><span class="muted">GST 5%</span><span class="num">${rs2(C.gst)}</span></div><div class="sum-row total"><span>Total</span><span class="num">${rs2(C.net + C.gst)}</span></div>${C.tod ? `<div class="sum-row" style="margin-top:6px"><span class="muted">TOD to claim from Hangyo</span><span class="num">${rs2(C.tod)}</span></div>` : ""}</div>
     ${veh ? `<div class="vehicle">${ic("truck")}<span><b>${esc(veh.split(" (")[0])}</b><div class="row-sub">Suggested vehicle${veh.includes("(") ? " · " + esc(veh.split("(")[1].replace(")", "")) : ""}</div></span></div>` : ""}
     ${C.needPrice ? `<div class="banner bad" style="margin-top:10px">${ic("tag", "sm")}<span><b>${C.needPrice} line${C.needPrice > 1 ? "s need" : " needs"} a price</b> before you can save.</span></div>` : ""}
+    ${wayDraftHtml(C)}
     <div class="stack gap-8" style="margin-top:16px"><button class="btn btn-primary btn-lg btn-block" data-act="saveOrder" ${!C.d || !C.rows.some((r) => r.qty > 0) || C.needPrice ? "disabled" : ""}>${S.draft.editId ? "Update order" : "Save order"}</button><button class="btn btn-secondary btn-block" data-act="clearDraft">${S.draft.editId ? "Stop editing" : "Clear"}</button></div>
     <div class="row-sub" style="margin-top:10px;text-align:center">Saving takes the stock, logs anything short and creates the sales order.</div>`;
 }
@@ -7097,11 +7098,11 @@ function wayStock() {
   inbOpen().filter((d) => !inbIsQC(d)).forEach((d) => d.lines.forEach((l) => { const u = l.sap && inbUpc(l.sap); if (!u || !(+l.ea > 0)) return; const x = (W[l.sap] = W[l.sap] || { cr: 0, docs: [] }); x.cr += +l.ea / u; if (!x.docs.includes(d)) x.docs.push(d); }));
   return W;
 }
-function wayFill() {
+function wayFill(skipId, before) {
   const W = wayStock(); if (!Object.keys(W).length) return null;
   const pool = {}, res = {};
   Object.keys(W).forEach((sap) => { const st = stockBySap[sap]; pool[sap] = (st && st.upc ? Math.max(0, (st.ea - ownHeldEA(sap)) / st.upc) : 0) + W[sap].cr; });
-  pendingOrders().slice().sort((a, b) => (a.time < b.time ? -1 : 1)).forEach((o) => {
+  pendingOrders().filter((o) => o.id !== skipId && (!before || o.time < before)).sort((a, b) => (a.time < b.time ? -1 : 1)).forEach((o) => {
     const seen = new Set(), items = []; let missedN = 0;
     D.oos.filter((x) => x.id === o.id && x.sap && typeof x.missed === "number" && x.missed > 0).forEach((x) => {
       if (seen.has(x.sap)) return; seen.add(x.sap); missedN++;
@@ -7113,7 +7114,36 @@ function wayFill() {
     });
     if (items.length) res[o.id] = { items, missedN, crates: items.reduce((a, i) => a + i.get, 0), value: items.reduce((a, i) => a + i.value, 0), all: items.length === missedN && items.every((i) => i.get >= i.want - 1e-9) };
   });
+  /* what is left of the stock on the way after those orders (free stock now is used first) */
+  Object.defineProperty(res, "left", { value: (sap) => (W[sap] ? Math.max(0, Math.min(W[sap].cr, pool[sap])) : 0) }); Object.defineProperty(res, "W", { value: W }); /* not listed among the orders */
   return res;
+}
+/* the order being written or edited: its short lines that the stock on the way could fill, after older pending orders */
+function wayDraft(C) {
+  if (!C || !C.rows) return null;
+  const ed = S.draft.editId ? orderById(S.draft.editId) : null, F = wayFill(ed ? ed.id : null, ed ? ed.time : null); if (!F) return null;
+  const left = {}, items = [];
+  C.rows.forEach((r) => {
+    if (!r.stocked || !(r.req > r.supply + 1e-9) || !F.W[r.ln.sap]) return;
+    if (left[r.ln.sap] == null) left[r.ln.sap] = F.left(r.ln.sap);
+    const short = r.req - r.supply, have = left[r.ln.sap] + 1e-9, get = short >= 1 ? Math.min(short, Math.floor(have)) : have >= short ? short : 0;
+    if (!(get > 0)) return; left[r.ln.sap] -= get;
+    items.push({ name: r.c.name || r.ln.name || r.ln.sap, short, get, value: r.billed != null ? Math.round(r.billed * (r.upc || 0) * get * 100) / 100 : null, docs: F.W[r.ln.sap].docs });
+  });
+  if (!items.length) return null;
+  return { items, crates: items.reduce((a, i) => a + i.get, 0), value: items.reduce((a, i) => a + (i.value || 0), 0), docs: [...new Set(items.flatMap((i) => i.docs))] };
+}
+function wayDraftHtml(C) {
+  const w = wayDraft(C); if (!w) return "";
+  return `<div style="margin-top:14px;padding:12px;border-radius:12px;background:var(--tint-soft, var(--fill))">
+    <div style="font-weight:600;display:flex;gap:6px;align-items:center">${ic("truck", "sm")} When the stock on the way arrives</div>
+    <div class="row-sub" style="margin-top:4px">${esc(w.docs.map(inbDocName).join(", "))}. This order can then also get:</div>
+    <div class="stack gap-6" style="margin-top:8px">${w.items.map((i) => `<div class="sum-row" style="align-items:flex-start;gap:10px"><span style="min-width:0">${esc(shortName(i.name))} <span class="dim">· ${nf(i.get, 1)}${i.get < i.short - 1e-9 ? ` of ${nf(i.short, 1)}` : ""} cr</span></span>${SEE_MONEY && i.value != null ? `<span class="num" style="white-space:nowrap">${rs(i.value)}</span>` : ""}</div>`).join("")}</div>
+    <div class="divider" style="margin:10px 0"></div>
+    <div class="sum-row"><span class="muted">Crates then</span><span class="num">${nf(C.crates, 2)} → ${nf(C.crates + w.crates, 2)}</span></div>
+    ${SEE_MONEY ? `<div class="sum-row"><span class="muted">Value then, excl. GST</span><b class="num">${rs2(C.net + w.value)}</b></div>` : ""}
+    <div class="row-sub" style="margin-top:6px">Older pending orders get the stock first. After the GRN, refresh the order to add these.</div>
+  </div>`;
 }
 function wayHtml(o) {
   if (!o || o.status !== "Pending") return ""; const F = wayFill(), w = F && F[o.id]; if (!w) return "";
