@@ -1387,15 +1387,19 @@ function ordersList() {
   const byDisp = tab === "Dispatched", when = (o) => (byDisp && o.dispatched ? o.dispatched : o.time);
   const list = D.orders.filter((o) => (tab === "All" || o.status === tab) && (!q || key(o.dist).includes(q) || key(o.id).includes(q))).slice().sort((a, b) => (when(a) < when(b) ? 1 : -1));
   if (!list.length) return `<div class="group"><div class="empty"><div class="big">${tab === "Pending" ? "Nothing waiting" : "No orders found"}</div>${tab === "Pending" ? "Every order has been dispatched. New orders show up here until the truck leaves." : "Try another name or order number."}</div></div>`;
+  const WF = tab === "Pending" || tab === "All" ? wayFill() : null, way = S.ordersWay === "way" && WF && Object.keys(WF).length > 0;
+  const val = (o) => (o.status === "Cancelled" ? 0 : o.value + (way && WF[o.id] ? WF[o.id].value : 0));
+  const wayTop = !way ? "" : (() => { const ws = list.map((o) => WF[o.id]).filter(Boolean); return `<div class="banner info">${ic("truck", "sm")}<span>Showing each pending order's value <b>if it waits for the stock on the way</b>: ${ws.length} order${ws.length === 1 ? "" : "s"} get ${nf(ws.reduce((a, w) => a + w.crates, 0), 1)} more crates${SEE_MONEY ? `, worth ${rs(ws.reduce((a, w) => a + w.value, 0))}` : ""}. Older orders get the stock first.</span></div>`; })();
   const groups = []; let cur = null;
   list.forEach((o) => { const k = dayKey(toDate(when(o))); if (!cur || cur.k !== k) { cur = { k, label: (byDisp ? "Dispatched " : "") + dayLabel(when(o)).replace(/^(Today|Yesterday)$/, (m) => (byDisp ? m.toLowerCase() : m)), items: [] }; groups.push(cur); } cur.items.push(o); });
-  return groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + (o.status === "Cancelled" ? 0 : o.value), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${o.status === "On hold" && o.hold ? `<span class="pill warn" style="height:20px;font-size:11px">On hold</span> ${esc(o.hold.reason || "")} · ` : ""}${backPill(o) ? backPill(o) + " " : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${statusPill(o.status)}</span><span class="row-value">${rs(o.value)}</span>${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
+  return wayTop + groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + val(o), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${o.status === "On hold" && o.hold ? `<span class="pill warn" style="height:20px;font-size:11px">On hold</span> ${esc(o.hold.reason || "")} · ` : ""}${backPill(o) ? backPill(o) + " " : ""}${WF && WF[o.id] && !way ? `<span class="pill tint" title="Products this order missed are on the way">+${nf(WF[o.id].crates, 1)} cr on the way</span> ` : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${statusPill(o.status)}</span>${way && WF[o.id] ? `<span style="text-align:right"><span class="row-value" style="display:block">${rs(val(o))}</span><span class="row-sub" style="color:var(--tint);font-weight:600">+${rs(WF[o.id].value)} · was ${rs(o.value)}</span></span>` : `<span class="row-value">${rs(o.value)}</span>`}${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
 }
 VIEWS.orders = () => {
   const count = (s) => D.orders.filter((o) => o.status === s).length;
   return `<div class="page narrow">
     <div class="page-head"><div><h1 class="title">Orders</h1><div class="subtitle">Every distributor order, newest first. Pending orders can still be edited or cancelled.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="importOrderGo">${ic("doc", "sm")} Paste or upload order</button><button class="btn btn-primary" data-act="newOrder">${ic("plus", "sm")} New order</button></div></div>
     <div class="hstack gap-12 wrap">${seg("ordersTab", S.ordersTab, [["Pending", "Pending", count("Pending")], ...(count("On hold") ? [["On hold", "On hold", count("On hold")]] : []), ["Dispatched", "Dispatched", count("Dispatched")], ["Cancelled", "Cancelled", count("Cancelled")], ["All", "All"]])}
+      ${(S.ordersTab === "Pending" || S.ordersTab === "All") && (() => { const F = wayFill(); return F && Object.keys(F).length; })() ? seg("ordersWay", S.ordersWay === "way" ? "way" : "now", [["now", "Value now"], ["way", "After stock on the way"]]) : ""}
       <div class="search">${ic("search", "sm")}<input class="input" id="orders-q" type="search" placeholder="Search distributor or order number" value="${esc(S.ordersQ)}" data-in="ordersQ" autocomplete="off"></div></div>
     <div id="orders-list" class="stack gap-20">${ordersList()}</div></div>`;
 };
@@ -1420,7 +1424,7 @@ function showOrder(id, confirmCancel, confirmUndo) {
       <div class="kv"><div><div class="k">Ordered</div><div class="v">${fmtDT(o.time)}</div></div><div><div class="k">Dispatched</div><div class="v">${o.status === "Dispatched" && o.dispatched ? fmtDT(o.dispatched) : o.status === "Cancelled" ? "Cancelled" : "Not yet"}</div></div><div><div class="k">Crates</div><div class="v num">${nf(o.crates)}</div></div><div><div class="k">Value excl. GST</div><div class="v num">${rs2(o.value)}</div></div><div><div class="k">GST 5%</div><div class="v num">${rs2(o.value * 0.05)}</div></div><div><div class="k">Total incl. GST</div><div class="v num">${rs2(o.value * 1.05)}</div></div>${o.tod ? `<div><div class="k">TOD to claim</div><div class="v num">${rs2(o.tod)}</div></div>` : ""}</div></div>
     ${confirmCancel ? `<div class="confirm"><span><b>Cancel this order?</b> ${nf(o.crates)} crates go back into stock. This cannot be undone.</span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="orderSheet" data-id="${id}">Keep order</button><button class="btn btn-sm btn-danger" data-act="cancelOrderYes" data-id="${id}">Cancel order</button></span></div>` : ""}
     ${confirmUndo ? undoDispatchHtml(o) : ""}
-    ${o.status === "Pending" ? orderQCOfferHtml(o) : ""}${orderLocHtml(o)}${rtMinHtml(o)}
+    ${o.status === "Pending" ? orderQCOfferHtml(o) : ""}${orderLocHtml(o)}${rtMinHtml(o)}${wayHtml(o)}
     ${o.notes ? `<div class="banner info">${ic("info", "sm")}<span>${esc(o.notes)}</span></div>` : ""}
     <div><div class="group-label"><span>Timeline</span></div><div class="card card-pad"><div class="timeline">${tl.join("")}</div></div></div>
     ${o.status === "Dispatched" ? `<div><div class="group-label"><span>Vyapar invoice</span></div><div class="group"><button class="row" data-act="aceInvOne" data-t="order" data-id="${id}" data-back="order"><span class="attn-ic ${o.inv ? "tint" : "warn"}">${ic("doc")}</span><span class="grow"><div class="row-title">${o.inv ? esc(o.inv) : "Add the invoice number"}</div><div class="row-sub">${o.ewb ? "E-way bill " + esc(o.ewb) : "E-way bill not recorded"} · as made in Vyapar</div></span>${ic("chevR", "sm chev")}</button></div></div>` : ""}
@@ -7082,6 +7086,45 @@ function backOnOrder(o) {
     if (av < (want != null ? Math.min(1, want) : 1) - 1e-9) return null;
     return { sap: x.sap, name: st.name, av, want, partly: on.has(x.sap) };
   }).filter(Boolean);
+}
+/* ===== WHAT PENDING ORDERS COULD GET ONCE THE STOCK ON THE WAY ARRIVES =====
+   Hangyo invoices on the way (and delivered, GRN to do) are SahiReach stock soon. Each pending order's missed
+   products are filled from it, together with any free stock now, oldest order first, in whole crates. Delivery
+   challans are Swiggy / Zepto stock, so they are left out. Nothing is changed: it only shows the order's value
+   if it waits for the truck (refresh the order after the GRN to add them for real). */
+function wayStock() {
+  const W = {};
+  inbOpen().filter((d) => !inbIsQC(d)).forEach((d) => d.lines.forEach((l) => { const u = l.sap && inbUpc(l.sap); if (!u || !(+l.ea > 0)) return; const x = (W[l.sap] = W[l.sap] || { cr: 0, docs: [] }); x.cr += +l.ea / u; if (!x.docs.includes(d)) x.docs.push(d); }));
+  return W;
+}
+function wayFill() {
+  const W = wayStock(); if (!Object.keys(W).length) return null;
+  const pool = {}, res = {};
+  Object.keys(W).forEach((sap) => { const st = stockBySap[sap]; pool[sap] = (st && st.upc ? Math.max(0, (st.ea - ownHeldEA(sap)) / st.upc) : 0) + W[sap].cr; });
+  pendingOrders().slice().sort((a, b) => (a.time < b.time ? -1 : 1)).forEach((o) => {
+    const seen = new Set(), items = []; let missedN = 0;
+    D.oos.filter((x) => x.id === o.id && x.sap && typeof x.missed === "number" && x.missed > 0).forEach((x) => {
+      if (seen.has(x.sap)) return; seen.add(x.sap); missedN++;
+      if (!W[x.sap]) return;
+      const have = pool[x.sap] + 1e-9, get = x.missed >= 1 ? Math.min(x.missed, Math.floor(have)) : have >= x.missed ? x.missed : 0;
+      if (!(get > 0)) return; pool[x.sap] -= get;
+      const c = stockBySap[x.sap] || catBySap[x.sap] || {}, perCr = typeof x.value === "number" && x.value > 0 ? x.value / x.missed : (price(x.sap) || 0) * (c.upc || inbUpc(x.sap) || 0);
+      items.push({ sap: x.sap, name: x.product || c.name || x.sap, want: x.missed, get, value: Math.round(perCr * get * 100) / 100, docs: W[x.sap].docs });
+    });
+    if (items.length) res[o.id] = { items, missedN, crates: items.reduce((a, i) => a + i.get, 0), value: items.reduce((a, i) => a + i.value, 0), all: items.length === missedN && items.every((i) => i.get >= i.want - 1e-9) };
+  });
+  return res;
+}
+function wayHtml(o) {
+  if (!o || o.status !== "Pending") return ""; const F = wayFill(), w = F && F[o.id]; if (!w) return "";
+  const docs = [...new Set(w.items.flatMap((i) => i.docs))], notComing = w.missedN - w.items.length;
+  return `<div><div class="group-label"><span>When the stock on the way arrives</span><span>+${nf(w.crates, 1)} crates</span></div><div class="card card-pad">
+    <div class="row-sub" style="margin-bottom:10px">${esc(docs.map(inbDocName).join(", "))} ${docs.length > 1 ? "are" : "is"} on the way. If this order waits for ${docs.length > 1 ? "them" : "it"}, it can also get:</div>
+    <div class="stack gap-8">${w.items.map((i) => `<div class="hstack between gap-12" style="align-items:flex-start"><span class="grow" style="min-width:0"><div style="font-weight:600">${esc(shortName(i.name))}</div><div class="row-sub">${nf(i.get, 1)} of ${nf(i.want, 1)} crate${i.want === 1 ? "" : "s"} missed${i.get < i.want - 1e-9 ? " · not enough coming for all" : ""}</div></span>${SEE_MONEY ? `<span class="num" style="white-space:nowrap">${rs(i.value)}</span>` : ""}</div>`).join("")}</div>
+    <div class="divider" style="margin:14px 0"></div>
+    <div class="kv"><div><div class="k">Crates</div><div class="v num">${nf(o.crates)} → ${nf(o.crates + w.crates, 1)}</div></div>${SEE_MONEY ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs(o.value)} → ${rs(o.value + w.value)}</div></div>` : ""}</div>
+    <div class="row-sub" style="margin-top:10px">${w.all ? "Everything this order missed is coming. " : notComing > 0 ? `${notComing} missed product${notComing === 1 ? " is" : "s are"} not on the way. ` : ""}Older pending orders get the stock first. After the GRN, refresh the order to add these.</div>
+  </div></div>`;
 }
 function pendingBack() { return pendingOrders().map((o) => ({ o, items: backOnOrder(o) })).filter((g) => g.items.length); }
 const backPill = (o) => { const n = backOnOrder(o).length; return n ? `<span class="pill good" title="Products this order missed are back in stock">${n} back in stock</span>` : ""; };
