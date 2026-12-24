@@ -371,12 +371,12 @@ function replCfg() {
   const dateOf = (re, d) => { const v = replSetting(re, d); return v ? String(v).slice(0, 10) : d; };
   const svc = (v) => normInv(Math.min(0.999, Math.max(0.5, v)));
   return {
-    truck: num(/^Truck size/, 630), lead: num(/^Lead time/, 2), season: num(/^Season factor/, 1),
+    truck: num(/^Truck size/, 630), lead: num(/^Lead time/, 3), season: num(/^Season factor/, 1),
     w14: num(/last 14 days/, 0.5), w28: num(/days 15 to 28/, 0.3), w56: num(/days 29 to 56/, 0.2),
     heroShare: num(/^Hero: SKUs making/, 0.6), coreShare: num(/^Core: SKUs up to/, 0.9), heroMinOrders: num(/^Hero: in at least/, 0.2),
     zHero: svc(num(/Service level: Hero/, 0.95)), zCore: svc(num(/Service level: Core/, 0.9)), zTail: svc(num(/Service level: Tail/, 0.7)),
     ssMax: num(/^Most safety stock/, 7), heroExtra: num(/Hero can be topped/, 10), coreExtra: num(/Core SKU can be topped/, 5),
-    pushDays: num(/keep about/, 7), pushTrigger: num(/reorder only below/, 3), qcSafety: num(/^QC: extra days/, 3),
+    lossPct: Math.min(0.5, Math.max(0, num(/may lose at most/, 0.03))), pushDays: num(/keep about/, 7), pushTrigger: num(/reorder only below/, 3), qcSafety: num(/^QC: extra days/, 3),
     countMissed: yes(/Count missed sales/, "Yes"), toolFrom: dateOf(/Order tool sales counted from/, "2026-10-08"), seedTo: dateOf(/counted up to/, "2026-10-09"), scale: yes(/^Scale sales/, "Yes"),
   };
 }
@@ -384,6 +384,17 @@ function replCfg() {
 (function clearPlacedPlan() {
   const lastPO = D.hpoLog.reduce((m, l) => (l.placed > m ? l.placed : m), "");
   if (D.repl.planned && lastPO && lastPO >= D.repl.planned) { D.repl.rows.forEach((r) => { r.yours = null; }); D.repl.qcCrates = null; D.repl.planned = null; }
+})();
+/* engine 2 (24 Dec 2026): Hangyo takes 3 days from PO to delivery, not 2; and a rule for how much waiting may lose */
+(function engine2Settings() {
+  if (D.repl.engine2) return;
+  const st = D.repl.settings || (D.repl.settings = []), lead = st.find((x) => /^Lead time/.test(x.name));
+  if (lead && +lead.value === 2) lead.value = 3;
+  if (!st.some((x) => /may lose at most/.test(x.name))) {
+    const i = st.findIndex((x) => /^Push SKUs: keep about/.test(x.name));
+    st.splice(i >= 0 ? i : st.length, 0, { name: "Waiting for the truck may lose at most ... of sales", value: 0.03, help: "Order later to keep stock low, but not so late that more than this share of sales is missed while waiting. A fastest seller (Hero) running out always brings the order forward." });
+  }
+  D.repl.engine2 = true;
 })();
 /* products counted as another one (an old pack and its new code): sales, missed sales, stock and on-order go to
    the one you order, and they are not ordered themselves. Set on the Excel Replenishment sheet, column AN. */
@@ -466,7 +477,7 @@ function recomputeRepl() {
     r.days = P > 0 ? xr(have / P, 1) : null;
     r.safety = noSS ? 0 : xr(Math.min(z * r.swing * Math.sqrt((C.lead + cycle) / 7), P * C.ssMax), 2);
     r.rop = xr(P * C.lead + (noSS ? 0 : Math.min(z * r.swing * Math.sqrt(C.lead / 7), P * C.ssMax)), 2);
-    const base = S2 === "Push" ? P * C.pushDays : P * (C.lead + cycle) + r.safety, mn = +r.min || 0, mx = r.max != null && r.max !== "" ? +r.max : null;
+    const base = S2 === "Push" ? P * C.pushDays : P * (C.lead + cycle) + r.safety, mn = +r.min || 0, mx = r.max != null && r.max !== "" ? +r.max : null; r._mx = mx;
     r.target = S2 === "Don't order" || S2 === "Same SKU" ? 0 : xr(Math.max(mn, mx != null ? Math.min(mx, base) : base), 2);
     r._nr = (h) => {
       let need = 0;
@@ -492,12 +503,17 @@ function recomputeRepl() {
     let gap = capX - rows.reduce((a, r) => a + (fx(r) ? +r.yours : r.need), 0), topup = 0, trimmed = 0, shortC = 0, overC = 0;
     const cov = (r) => (r.stock + r.onOrder + r.need + r[T]) / r.perDay;
     if (gap > 0) {
-      for (const cls of ["Hero", "Core"]) {
-        while (gap > 0) {
-          let best = null;
-          rows.forEach((r) => { if (fx(r) || r.cls !== cls || !(r.perDay > 0) || r[T] >= r.room) return; if (!best || cov(r) < cov(best) || (cov(r) === cov(best) && r.perDay > best.perDay)) best = r; });
-          if (!best) break; best[T]++; gap--; topup++;
-        }
+      /* the rest of the truck: each crate goes to the product with the fewest days of stock (above its safety stock),
+         so products run low together and the next truck is needed as late as possible.
+         Slow products where one crate is more than a month of sales are left out. */
+      /* fastest sellers get a little more (x1.2), slow ones less (x0.6), mid sellers in between */
+      const wt = (r) => (r.cls === "Hero" ? 1.2 : r.cls === "Tail" ? 0.6 : 1);
+      const spare = (r) => (r.stock + r.onOrder + r.need + r[T] - r.safety) / r.perDay / wt(r);
+      const ok = rows.filter((r) => !fx(r) && (r.cls === "Hero" || r.cls === "Core" || r.cls === "Tail") && r.perDay > 0 && 1 / r.perDay <= 30);
+      while (gap > 0) {
+        let best = null, bs = 0;
+        ok.forEach((r) => { if (r._mx != null && r.stock + r.onOrder + r.need + r[T] + 1 > r._mx) return; const v = spare(r); if (!best || v < bs || (v === bs && r.perDay > best.perDay)) { best = r; bs = v; } });
+        if (!best) break; best[T]++; gap--; topup++;
       }
       shortC = gap;
     } else if (gap < 0) {
@@ -532,10 +548,11 @@ function recomputeRepl() {
     r.note = notes.join(" ");
     G8 += r.need; L8 += r.room; G7 += r.belowRop; ownFinal += r.final; if (r._untilRop != null && (minUntil == null || r._untilRop < minUntil)) minUntil = r._untilRop;
   });
-  /* when should the truck go? As late as possible (the least stock), but not so late that more Hero/Core products run out.
-     1. The lean day: the first day the crates products really need (below their target) fill a truck.
-        Optional top-ups are not counted here: they only fill a truck that is going anyway.
-     2. Earlier if waiting would let more Hero/Core products run out before the truck arrives than ordering today would. */
+  /* when should the truck go? As late as possible (the least stock), but not later than any of these:
+     1. the lean day: the first day the crates products really need (below their target) fill a truck;
+     2. the day before a Hero (fastest seller) would run out before the truck arrives;
+     3. the last day waiting loses no more than the set share of sales (default 3%).
+     One Core or Tail product running short does not bring a whole truck forward: it is shown as a warning. */
   const qcTyped = D.repl.qcCrates != null && D.repl.qcCrates !== "";
   const capOn = (k) => {
     const qcK = qcTyped ? +D.repl.qcCrates : qcRows.reduce((a, q) => a + (q.yours != null && q.yours !== "" ? +q.yours : qcSug(q, Math.max(0, (q.crates || 0) - (typeof gtFromQC === "function" ? gtFromQC(q.sap) : 0) - q.perDay * k))), 0);
@@ -543,39 +560,45 @@ function recomputeRepl() {
   };
   const needOn = (k) => rows.reduce((s, r) => s + (r._fixed ? +r.yours : r._nr(Math.max(0, r.stock + r.onOrder - r.perDay * k)).need), 0);
   let leanIn = null; for (let k = 0; k <= 60; k++) if (needOn(k) >= capOn(k)) { leanIn = k; break; }
-  const hc = rows.filter((r) => (r.cls === "Hero" || r.cls === "Core") && r.perDay > 0);
-  const outBy = (k) => hc.filter((r) => r.stock + r.onOrder < r.perDay * (k + C.lead)); /* run out before a truck ordered in k days arrives */
-  const outNow = outBy(0);
-  let safeIn = null; for (let k = 1; k <= 60; k++) if (outBy(k).length > outNow.length) { safeIn = k - 1; break; }
-  const fullIn = leanIn == null ? safeIn : safeIn == null ? leanIn : Math.min(leanIn, safeIn);
-  const early = fullIn != null && (leanIn == null || fullIn < leanIn); /* brought forward to stop more products running out */
+  const sold = rows.filter((r) => (r.cls === "Hero" || r.cls === "Core" || r.cls === "Tail") && r.perDay > 0);
+  const outBy = (k, list) => (list || sold).filter((r) => r.stock + r.onOrder < r.perDay * (k + C.lead)); /* run out before a truck ordered in k days arrives */
+  const heroes = sold.filter((r) => r.cls === "Hero"), hero0 = outBy(0, heroes).length;
+  let heroIn = null; for (let k = 1; k <= 60; k++) if (outBy(k, heroes).length > hero0) { heroIn = k - 1; break; }
+  const lostAt = (k) => sold.reduce((a, r) => a + Math.max(0, r.perDay * (k + C.lead) - r.stock - r.onOrder), 0), lost0 = lostAt(0);
+  const lossOk = (k) => lostAt(k) - lost0 <= C.lossPct * G10 * (k + C.lead);
+  let lossIn = null; for (let k = 1; k <= 60; k++) if (!lossOk(k)) { lossIn = k - 1; break; }
+  const cands = [["lean", leanIn], ["hero", heroIn], ["loss", lossIn]].filter((x) => x[1] != null).sort((a, b) => a[1] - b[1]);
+  const fullIn = cands.length ? cands[0][1] : null, by = cands.length ? cands[0][0] : null;
+  const early = fullIn != null && (leanIn == null || fullIn < leanIn); /* brought forward to stop sales being lost */
   const decision = fullIn === 0 ? "ORDER NOW" : fullIn != null && fullIn <= 7 ? "ORDER SOON" : "HOLD";
   const orderBy = fullIn != null ? addDays(today, fullIn) : null;
-  /* Hero/Core products that will run out before a truck ordered on that date arrives */
-  const runOut = outBy(fullIn != null ? fullIn : 60).sort((a, b) => (a.stock + a.onOrder) / a.perDay - (b.stock + b.onOrder) / b.perDay);
-  rows.forEach((r) => { r.runsOut = runOut.includes(r) ? addDays(today, Math.floor((r.stock + r.onOrder) / r.perDay)) : null; });
+  /* products that will run out before a truck ordered on that date arrives */
+  const kAt = fullIn != null ? fullIn : 60, outList = outBy(kAt).sort((a, b) => (a.stock + a.onOrder) / a.perDay - (b.stock + b.onOrder) / b.perDay);
+  const runOut = outList.filter((r) => r.cls === "Hero" || r.cls === "Core");
+  rows.forEach((r) => { r.runsOut = outList.includes(r) ? addDays(today, Math.floor((r.stock + r.onOrder) / r.perDay)) : null; });
+  const qcFreeOf = (r) => (typeof orderQCFree === "function" ? Math.floor(orderQCFree(r.sap) || 0) : 0);
+  const shortList = outList.map((r) => ({ sap: r.sap, name: r.name, cls: r.cls, on: r.runsOut, lost: xr(Math.max(0, r.perDay * (kAt + C.lead) - r.stock - r.onOrder), 1), qc: qcFreeOf(r) })).filter((x) => x.lost >= 0.5); /* less than half a crate missed is not worth a warning */
   const dayTxt = (d) => (d === today ? "today" : d === addDays(today, 1) ? "tomorrow" : fmtDate(d));
-  const names = (list) => list.slice(0, 3).map((r) => shortName(r.name).split("(")[0].trim()).join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
-  const newOut = early && safeIn != null ? outBy(safeIn + 1).filter((r) => !outNow.includes(r)) : [];
-  const lostWait = (k) => hc.reduce((a, r) => a + Math.max(0, r.perDay * (k + C.lead) - r.stock - r.onOrder), 0);
-  const warn = runOut.length ? ` ${runOut.length} Hero/Core product${runOut.length > 1 ? "s" : ""} will still run out before the truck arrives: ${names(runOut)}.` : "";
-  const leanTxt = leanIn == null ? "not in the next 60 days" : leanIn === 0 ? "today" : dayTxt(addDays(today, leanIn));
-  const needNow = Math.round(needOn(0)), capNow = Math.round(capOn(0));
+  const nm = (r) => shortName(r.name).split("(")[0].trim();
+  const names = (list) => list.slice(0, 3).map(nm).join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
+  const needNow = Math.round(needOn(0)), capNow = Math.round(capOn(0)), leanTxt = leanIn == null ? "not in the next 60 days" : dayTxt(addDays(today, leanIn));
+  const arrive = orderBy ? addDays(orderBy, C.lead) : null;
   let why;
-  if (!early) {
-    if (decision === "ORDER NOW") why = `Products need ${nf(needNow)} crates to reach their targets, enough to fill the ${nf(capNow)}-crate truck today.${warn}`;
-    else if (decision === "ORDER SOON") why = `A full ${nf(C.truck)}-crate truck is needed ${dayTxt(orderBy)}. Today products need only ${nf(needNow)} of ${nf(capNow)} crates, so waiting keeps stock lower.${warn}`;
-    else why = orderBy ? `No truck needed yet. Products need only ${nf(needNow)} of ${nf(capNow)} crates; the next full truck is due around ${fmtDate(orderBy)}.${warn}` : `No truck needed in the next 60 days at today's sales.${warn}`;
-  } else {
-    const more = newOut.length ? ` Waiting longer lets ${names(newOut)} run out as well` : "";
-    why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}.${more ? more + ` (about ${nf(Math.max(0, lostWait(leanIn != null ? leanIn : 60) - lostWait(fullIn)), 0)} crates of sales lost by then).` : ""} Order ${dayTxt(orderBy)} to stop that; the rest of the truck tops up the fastest sellers with the least stock.${warn}`;
+  if (fullIn == null) why = `No truck needed in the next 60 days at today's sales.`;
+  else if (by === "lean") why = fullIn === 0 ? `Products need ${nf(needNow)} crates to reach their targets, enough to fill the ${nf(capNow)}-crate truck today.` : `Today products need only ${nf(needNow)} of ${nf(capNow)} crates. ${fullIn === 1 ? "Tomorrow" : "Around " + dayTxt(orderBy)} they need a full truck, so waiting until then keeps stock lower.`;
+  else if (by === "hero") { const nh = outBy(fullIn + 1, heroes).filter((r) => !outBy(0, heroes).includes(r)); why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}. But ordering after ${dayTxt(orderBy)} lets ${names(nh)} (${nh.length === 1 ? "a fastest seller" : "fastest sellers"}) run out before the truck arrives, as Hangyo takes ${nf(C.lead)} day${C.lead === 1 ? "" : "s"}.`; }
+  else { const extra = Math.round(lostAt(fullIn + 1) - lost0); why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}. Waiting past ${dayTxt(orderBy)} would miss about ${nf(extra)} crates of sales, more than ${pct(C.lossPct, 0)} of sales, as several products run short together.`; }
+  if (fullIn != null && fullIn > 0 && by !== "lean") why += ` Ordering earlier would only keep ${nf(C.truck)} crates in the cold store longer: the truck after this one is due at about the same time either way.`;
+  if (shortList.length) {
+    const qcOk = shortList.filter((x) => x.qc > 0);
+    const sl = outList.filter((r) => shortList.some((x) => x.sap === r.sap)); why += ` ${sl.length === 1 ? names(sl) + " runs" : names(sl) + " run"} short before ${arrive ? "the truck arrives on " + fmtDate(arrive) : "the next truck"} (about ${nf(shortList.reduce((a, x) => a + x.lost, 0), 0)} crates of sales)${qcOk.length ? `; quick commerce has spare stock of ${qcOk.slice(0, 3).map((x) => nm(x)).join(", ")}` : ""}.`;
   }
   /* what you changed, and what the plan moved to keep the truck at its size */
   const youSet = rows.filter((r) => r._fixed && r.delta !== 0), moved = rows.filter((r) => !r._fixed && r.delta !== 0);
   qcRows.forEach((q) => { q.autoFinal = q.suggested; q.delta = q.final - q.suggested; });
   const qcYou = qcRows.filter((q) => q.delta !== 0);
   D.repl.changes = { youSet: youSet.map((r) => r.sap), moved: moved.map((r) => r.sap), qcYou: qcYou.map((q) => q.sap), qcTotal: qcTyped ? +D.repl.qcCrates - qcRows.reduce((a, q) => a + q.final, 0) : 0, capAuto, capNow: cap };
-  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, leanIn, early, runOut: runOut.length, belowRop: G7, baseNeed: G8, topUp: L8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
+  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, leanIn, heroIn, lossIn, by, early, runOut: runOut.length, shortList, lead: C.lead, belowRop: G7, baseNeed: G8, topUp: L8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
   REPL_AT = NOW();
   return D.repl;
 }
@@ -3568,16 +3591,16 @@ ACT.replAddDo = (el) => {
   toast("Added. It has no sales yet, so type the crates under “Your crates”", "plus");
 };
 function rulesHtml() {
-  return `${linksHtml()}<div class="sec-head" style="margin-top:8px"><div><div class="section-title">Plan settings</div></div></div><div class="banner info">${ic("info", "sm")}<span>These are the rules the truck plan follows. Change a value and the plan is worked out again straight away.</span></div><div class="group">${D.repl.settings.map((s, i) => { const isP = typeof s.value === "number" && s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service/.test(s.name); const val = typeof s.value === "string" && /^\d{4}-/.test(s.value) ? fmtDate(s.value) + " " + s.value.slice(0, 4) : isP ? Math.round(s.value * 100) + "%" : s.value; return `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title">${esc(s.name.replace(/\.\.\./g, "…"))}</div><div class="row-sub" style="max-width:62ch">${esc(s.help)}</div></span><span class="row-end"><input class="input sm num-in" style="width:104px" id="rs-${i}" value="${esc(val)}" aria-label="${esc(s.name)}" data-in="replSetting" data-repl="1" data-i="${i}"></span></div>`; }).join("")}</div>`;
+  return `${linksHtml()}<div class="sec-head" style="margin-top:8px"><div><div class="section-title">Plan settings</div></div></div><div class="banner info">${ic("info", "sm")}<span>These are the rules the truck plan follows. Change a value and the plan is worked out again straight away.</span></div><div class="group">${D.repl.settings.map((s, i) => { const isP = typeof s.value === "number" && s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service|lose at most/.test(s.name); const val = typeof s.value === "string" && /^\d{4}-/.test(s.value) ? fmtDate(s.value) + " " + s.value.slice(0, 4) : isP ? Math.round(s.value * 100) + "%" : s.value; return `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title">${esc(s.name.replace(/\.\.\./g, "…"))}</div><div class="row-sub" style="max-width:62ch">${esc(s.help)}</div></span><span class="row-end"><input class="input sm num-in" style="width:104px" id="rs-${i}" value="${esc(val)}" aria-label="${esc(s.name)}" data-in="replSetting" data-repl="1" data-i="${i}"></span></div>`; }).join("")}</div>`;
 }
 VIEWS.replenish = () => {
   recomputeRepl();
   const R = D.repl, dec = R.decision, cls = dec.includes("NOW") ? "bad" : dec.includes("SOON") ? "warn" : "good", word = dec.includes("NOW") ? "Order now" : dec.includes("SOON") ? "Order soon" : "Hold";
   const count = replCount;
   const ovc = overrideCounts(), ovn = ovc.yours + ovc.adj + ovc.qcYours + ovc.qcTotal + ovc.minmax;
-  const plan = `${ovn ? `<div class="banner warn" style="align-items:center">${ic("pencil", "sm")}<span class="grow"><b>${ovn} value${ovn > 1 ? "s" : ""} typed over the engine's numbers.</b> ${[ovc.yours ? ovc.yours + " Your crates" : "", ovc.qcYours ? ovc.qcYours + " Swiggy/Zepto crates" : "", ovc.qcTotal ? "QC total" : "", ovc.adj ? ovc.adj + " Adjust" : "", ovc.minmax ? ovc.minmax + " Min/Max" : ""].filter(Boolean).join(" · ")}</span><button class="btn btn-sm btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear</button></div>` : ""}<div class="grid-2"><div class="decision ${cls}"><div class="tile-label" style="color:inherit;opacity:.75">The engine says</div><div class="decision-word">${word}</div><div style="font-size:14.5px;max-width:60ch">${esc(R.why)}</div><div class="kv" style="margin-top:10px"><div><div class="k">${dec === "HOLD" ? "Next truck around" : "Order on"}</div><div class="v">${!R.orderBy ? "Not in 60 days" : R.orderBy <= ymd(NOW()) ? "Today" : R.orderBy === addDays(ymd(NOW()), 1) ? "Tomorrow" : fmtDate(R.orderBy)}</div></div><div><div class="k">Run out before the truck</div><div class="v" ${R.runOut ? 'style="color:var(--bad)"' : ""}>${R.runOut} Hero / Core</div></div><div><div class="k">Own sales</div><div class="v num">${nf(R.perDay, 1)} crates / day</div></div><div><div class="k">One truck lasts</div><div class="v num">${R.truckDays} days</div></div></div></div>
+  const plan = `${ovn ? `<div class="banner warn" style="align-items:center">${ic("pencil", "sm")}<span class="grow"><b>${ovn} value${ovn > 1 ? "s" : ""} typed over the engine's numbers.</b> ${[ovc.yours ? ovc.yours + " Your crates" : "", ovc.qcYours ? ovc.qcYours + " Swiggy/Zepto crates" : "", ovc.qcTotal ? "QC total" : "", ovc.adj ? ovc.adj + " Adjust" : "", ovc.minmax ? ovc.minmax + " Min/Max" : ""].filter(Boolean).join(" · ")}</span><button class="btn btn-sm btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear</button></div>` : ""}<div class="grid-2"><div class="decision ${cls}"><div class="tile-label" style="color:inherit;opacity:.75">The engine says</div><div class="decision-word">${word}</div><div style="font-size:14.5px;max-width:60ch">${esc(R.why)}</div><div class="kv" style="margin-top:10px"><div><div class="k">${dec === "HOLD" ? "Next truck around" : "Order on"}</div><div class="v">${!R.orderBy ? "Not in 60 days" : R.orderBy <= ymd(NOW()) ? "Today" : R.orderBy === addDays(ymd(NOW()), 1) ? "Tomorrow" : fmtDate(R.orderBy)}</div></div><div><div class="k">Run short before the truck</div><div class="v" ${(R.shortList || []).length ? 'style="color:var(--bad)"' : ""}>${(R.shortList || []).length} product${(R.shortList || []).length === 1 ? "" : "s"}</div></div><div><div class="k">Own sales</div><div class="v num">${nf(R.perDay, 1)} crates / day</div></div><div><div class="k">One truck lasts</div><div class="v num">${R.truckDays} days</div></div></div></div>
       <div class="card card-pad"><div id="truck">${truckHtml()}</div>${dec !== "ORDER NOW" ? `<div class="row-sub" style="margin-top:8px">This is what would go if you ordered today. Hangyo needs ${nf(R.truck)} crates to send a truck.</div>` : ""}<div class="divider" style="margin:16px 0"></div><div class="hstack between gap-12"><div><div class="row-title">Quick commerce crates on this truck</div><div class="row-sub">Hangyo decides this. Leave it empty to use the QC plan of ${nf(R.qcPlan)} crates (<button class="btn-plain" style="height:auto;padding:0;font-size:inherit;font-weight:600;color:var(--tint)" data-act="seg" data-name="replTab" data-value="qc">see Swiggy &amp; Zepto</button>).</div></div><input class="input num-in" style="width:96px" type="number" min="0" id="rp-qc" value="${R.qcCrates != null ? R.qcCrates : ""}" placeholder="${nf(R.qcPlan)}" data-in="replQC" data-repl="1" aria-label="QC crates"></div><div class="row-sub" style="margin-top:12px">Worked out live from today's stock, orders, missed sales and open Hangyo POs · ${fmtTime(REPL_AT)}</div></div></div>
-    <div id="repl-changes">${changesHtml()}</div>
+    ${replShortHtml()}<div id="repl-changes">${changesHtml()}</div>
     <div class="sec-head"><div><div class="section-title">What goes on the truck</div><div class="section-sub">Type your own crates to override a suggestion. Tap a row to see why and set rules.</div></div></div>
     ${findBar({ id: "repl-q", inQ: "replQ", inT: "replT", q: S.replQ, t: S.replT || "All", types: prodTypes(D.repl.rows) })}
     <div class="chips">${["All", "On this truck", "Changed", "Below reorder", "Hero", "Core", "Tail", "Push", "Don't order"].map((f) => `<button class="chip" data-act="replFilter" data-f="${esc(f)}" aria-pressed="${S.replFilter === f}">${esc(f)}${f !== "All" ? ` <span style="opacity:.6" data-rc="${esc(f)}">${count(f)}</span>` : ""}</button>`).join("")}</div>
@@ -3587,6 +3610,13 @@ VIEWS.replenish = () => {
     ${seg("replTab", S.replTab, [["plan", "Truck plan"], ["qc", "Swiggy & Zepto"], ["orders", "Hangyo POs"], ["rules", "Rules"]])}
     ${S.replTab === "plan" ? plan : S.replTab === "qc" ? qcReplHtml() : S.replTab === "orders" ? poLogHtml() : rulesHtml()}</div>`;
 };
+/* products that run short before the truck arrives: a warning, never a reason on its own to order a whole truck */
+function replShortHtml() {
+  const R = D.repl, L = R.shortList || []; if (!L.length) return "";
+  const arrive = R.orderBy ? addDays(R.orderBy, R.lead || 3) : null;
+  return `<div><div class="group-label"><span>Runs short before the truck${arrive ? " arrives on " + fmtDate(arrive) : ""} · ${L.length}</span><span>use QC stock or tell distributors</span></div><div class="group">${L.slice(0, 12).map((x) => `<button class="row" data-act="replJump" data-sap="${esc(x.sap)}"><span class="grow"><div class="row-title clip">${esc(shortName(x.name))}</div><div class="row-sub">${esc(x.cls)} · out around ${x.on ? fmtDate(x.on) : "now"} · about ${nf(x.lost, 1)} crate${x.lost === 1 ? "" : "s"} of sales missed</div></span><span class="row-end">${x.qc > 0 ? `<span class="pill good">${nf(x.qc)} cr spare in QC</span>` : `<span class="pill plain">None spare in QC</span>`}</span></button>`).join("")}${L.length > 12 ? `<div class="row"><span class="row-sub">and ${L.length - 12} more</span></div>` : ""}</div></div>`;
+}
+ACT.replJump = (el) => { S.replFilter = "All"; S.replQ = ""; S.replOpen = el.dataset.sap; render(); setTimeout(() => { const r = document.querySelector(`[data-act="replToggle"][data-sap="${CSS.escape(el.dataset.sap)}"]`); if (r) r.scrollIntoView({ block: "center" }); }, 50); };
 IN.replQ = (el) => { S.replQ = el.value; part("repl-grid", replGrid()); };
 IN.replT = (el) => { S.replT = el.value; part("repl-grid", replGrid()); };
 ACT.replFilter = (el) => { S.replFilter = el.dataset.f; part("repl-grid", replGrid()); $$('[data-act="replFilter"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === S.replFilter)); };
@@ -3600,7 +3630,7 @@ IN.replNote = (el) => { replBySap[el.dataset.sap].reason = el.value; };
 IN.replRule = (el) => { const r = replBySap[el.dataset.sap]; r.rule = el.value === "Auto" ? "" : el.value; logActivity("Order rule changed", r.sap, `${shortName(r.name)}: ${el.value}`); render(); toast(`Rule set to ${el.value}`); };
 IN.replSetting = (el) => {
   const s = D.repl.settings[+el.dataset.i], raw = el.value.trim(); if (!s) return;
-  if (typeof s.value === "number") { const isP = s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service/.test(s.name); let v = parseFloat(raw.replace("%", "")); if (isNaN(v)) return; if (isP || /%/.test(raw)) v = v / 100; s.value = v; }
+  if (typeof s.value === "number") { const isP = s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service|lose at most/.test(s.name); let v = parseFloat(raw.replace("%", "")); if (isNaN(v)) return; if (isP || /%/.test(raw)) v = v / 100; s.value = v; }
   else if (/^\d{4}-/.test(String(s.value))) { const d = toDate(raw.length === 10 ? raw : null); if (d && !isNaN(d)) s.value = ymd(d) + "T00:00"; }
   else s.value = raw;
 };
