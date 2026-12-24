@@ -174,10 +174,11 @@ function render() {
 function part(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
 
 function openSheet(title, body, foot, wide) {
-  const sh = $("#sheet");
-  sh.className = "sheet" + (wide ? " wide" : "");
+  const sh = $("#sheet"), was = sheetOpen && sh.classList.contains("on"), sameTitle = was && sh.dataset.title === title, keep = sameTitle && $("#sheet-body") ? $("#sheet-body").scrollTop : 0;
+  sh.className = "sheet" + (wide ? " wide" : "") + (was ? " on" : ""); sh.dataset.title = title;
   sh.innerHTML = `<div class="sheet-head"><div class="sheet-title grow clip">${title}</div><button class="icon-btn" data-act="closeSheet" aria-label="Close">${ic("x")}</button></div><div class="sheet-body" id="sheet-body">${body}</div>${foot ? `<div class="sheet-foot" id="sheet-foot">${foot}</div>` : ""}`;
   $("#scrim").hidden = false; sh.hidden = false; sheetOpen = true;
+  if (was) { if (keep) $("#sheet-body").scrollTop = keep; return; } /* already open: content swapped in place, same scroll for the same sheet */
   requestAnimationFrame(() => { if (!sheetOpen) return; /* closed again before it appeared */ $("#scrim").classList.add("on"); sh.classList.add("on"); });
 }
 function closeSheet() {
@@ -333,9 +334,11 @@ function periodStats(facts, from, to) {
   s.o2dAvg = s.o2d.length ? s.o2d.reduce((a, b) => a + b, 0) / s.o2d.length : null;
   return s;
 }
+/* pieces in one crate of a product: boxes a crate x pieces a box (Swiggy / Zepto list it directly) */
+function pcsPerCrate(sap) { const st = stockBySap[sap] || catBySap[sap] || {}, q = qcBySap[sap] || {}; return (st.upc || 0) * (st.ppe || 0) || (q.upc || 0) * (q.ppe || 0) || q.ppc || 0; }
 function groupBy(F, keyFn) {
   const m = {};
-  F.forEach((f) => { const k = keyFn(f); if (k == null) return; const g = (m[k] = m[k] || { key: k, value: 0, crates: 0, refs: new Set(), last: null }); g.value += f.value; g.crates += f.crates; if (f.kind !== "note") g.refs.add(f.ref); if (!g.last || f.date > g.last) g.last = f.date; });
+  F.forEach((f) => { const k = keyFn(f); if (k == null) return; const g = (m[k] = m[k] || { key: k, value: 0, crates: 0, pcs: 0, refs: new Set(), last: null }); g.value += f.value; g.crates += f.crates; g.pcs += f.sap ? f.crates * pcsPerCrate(f.sap) : 0; if (f.kind !== "note") g.refs.add(f.ref); if (!g.last || f.date > g.last) g.last = f.date; });
   return m;
 }
 function monthsSeries(facts) {
@@ -886,7 +889,7 @@ function filterBar(R) {
     ${F.preset === "custom" ? `<span class="fdates"><input class="input" type="date" value="${esc(F.from || R.from)}" max="${ymd(NOW())}" data-in="dashF" data-f="from" aria-label="From"><span class="dim">to</span><input class="input" type="date" value="${esc(F.to || R.to)}" max="${ymd(NOW())}" data-in="dashF" data-f="to" aria-label="To"></span>` : ""}
     <label class="fsel">${ic("bolt", "sm")}<select class="select" data-in="dashF" data-f="ch" aria-label="Channel">${opt(DASH_CHANNELS, F.ch)}</select></label>
     ${F.ch === "all" || F.ch === "gt" ? `<label class="fsel">${ic("people", "sm")}<select class="select" data-in="dashF" data-f="district" aria-label="District">${opt([["all", "All districts"]].concat(districts.map((d) => [d, d])), F.district)}</select></label>` : ""}
-    <label class="fsel">${ic("bars", "sm")}<select class="select" data-in="dashF" data-f="by" aria-label="Rank top lists by">${opt([["value", "Top lists by sales (₹)"], ["crates", "Top lists by crates"]], F.by || "value")}</select></label>
+    <label class="fsel">${ic("bars", "sm")}<select class="select" data-in="dashF" data-f="by" aria-label="Rank top lists by">${opt([["value", "Top lists by sales (₹)"], ["crates", "Top lists by crates"], ["pieces", "Top lists by pieces"]], dashBy())}</select></label>
     ${F.preset !== "month" || F.ch !== "all" || F.district !== "all" ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="dashReset">Reset</button>` : ""}
   </div>`;
 }
@@ -900,9 +903,11 @@ IN.dashF = (el) => {
 };
 ACT.dashReset = () => { S.dash = { preset: "month", ch: "all", district: "all", from: "", to: "", by: S.dash.by || "value" }; render(); };
 /* top distributors and products: ranked by rupees or by crates (the filter "Top lists by") */
-const byCr = () => S.dash.by === "crates";
-const rankV = (x) => (byCr() ? x.crates : x.value);
-const rankTxt = (v) => (byCr() ? nf(v, v >= 100 ? 0 : 1) + " cr" : "₹" + lakh(v) + " L");
+const dashBy = () => (["crates", "pieces"].includes(S.dash.by) ? S.dash.by : "value");
+const byCr = () => dashBy() !== "value"; /* ranked by volume (crates or pieces): rupees move to the small line */
+const byLbl = () => (byCr() ? " by " + dashBy() : "");
+const rankV = (x) => (dashBy() === "crates" ? x.crates : dashBy() === "pieces" ? x.pcs || 0 : x.value);
+const rankTxt = (v) => (dashBy() === "crates" ? nf(v, v >= 100 ? 0 : 1) + " cr" : dashBy() === "pieces" ? nf(v, 0) + " pcs" : "₹" + lakh(v) + " L");
 function cumSeries(facts, from, n) {
   const byDay = {}; facts.forEach((f) => { byDay[f.date] = (byDay[f.date] || 0) + f.value; });
   const today = ymd(NOW()), out = []; let run = 0;
@@ -972,8 +977,8 @@ VIEWS.home = () => {
       <div class="card"><div class="card-head"><div><div class="card-title">${F.ch === "all" ? "Districts and quick commerce" : showGT ? "By district" : "By platform"}</div><div class="card-sub">${esc(R.label)}${cmp ? " against " + esc(cmp) : ""}</div></div><div class="legend"><span><i style="background:var(--s-gt)"></i>Now</span>${cmp ? `<span><i style="background:var(--s-prev)"></i>Before</span>` : ""}</div></div><div class="card-pad" style="padding-top:10px">${barRows.length ? bars(barRows) : `<div class="empty" style="padding:24px">No sales in this period.</div>`}</div></div>
     </div>
     <div class="grid-2">
-      ${showGT ? `<div><div class="group-label"><span>Top distributors${byCr() ? " by crates" : ""} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="dist" data-show="all">See all</button></div><div class="group">${topD.length ? topD.map((x, i) => { const pv = dPrev[x.key] ? rankV(dPrev[x.key]) : 0; return `<button class="row" data-act="whyDist" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxD) * 100)}%"></i></div><span class="row-sub nowrap">${esc(districtOf(x.key))} · ${byCr() ? "₹" + lakh(x.value) + " L" : x.refs.size + " order" + (x.refs.size === 1 ? "" : "s")}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${pv > 0 ? growthChip(rankV(x) / pv - 1) : cmp ? growthChip("New") : ""}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No distributor sales in this period.</div>`}${idleD.length ? `<button class="row" data-act="seeAll" data-kind="dist" data-show="idle"><span class="avatar soft" style="opacity:.55">–</span><span class="grow"><div class="row-title">${idleD.length} distributor${idleD.length === 1 ? "" : "s"} bought nothing in this period</div><div class="row-sub clip">${idleD.filter((x) => x.prev > 0).length ? idleD.filter((x) => x.prev > 0).length + " bought in " + esc(cmp || "the period before") + " · " : ""}${esc(idleD.slice(0, 3).map((x) => x.key).join(", "))}${idleD.length > 3 ? "…" : ""}</div></span><span class="row-end">${ic("chevR", "sm chev")}</span></button>` : ""}</div></div>` : ""}
-      <div><div class="group-label"><span>Top products${byCr() ? " by crates" : ""} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="prod">See all</button></div><div class="group">${topP.length ? topP.map((x, i) => { const dl = daysLeftOf(x.key, x.crates); return `<button class="row" data-act="whyProd" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(shortName(pName(x.key)))}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxP) * 100)}%"></i></div><span class="row-sub nowrap">${byCr() ? "₹" + lakh(x.value) + " L" : nf(x.crates, 0) + " crates"}${dl != null ? " · " + nf(dl, 0) + " days of stock" : ""}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${classPill((replBySap[x.key] || {}).cls)}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No product sales in this period.</div>`}</div></div>
+      ${showGT ? `<div><div class="group-label"><span>Top distributors${byLbl()} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="dist" data-show="all">See all</button></div><div class="group">${topD.length ? topD.map((x, i) => { const pv = dPrev[x.key] ? rankV(dPrev[x.key]) : 0; return `<button class="row" data-act="whyDist" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxD) * 100)}%"></i></div><span class="row-sub nowrap">${esc(districtOf(x.key))} · ${byCr() ? "₹" + lakh(x.value) + " L" : x.refs.size + " order" + (x.refs.size === 1 ? "" : "s")}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${pv > 0 ? growthChip(rankV(x) / pv - 1) : cmp ? growthChip("New") : ""}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No distributor sales in this period.</div>`}${idleD.length ? `<button class="row" data-act="seeAll" data-kind="dist" data-show="idle"><span class="avatar soft" style="opacity:.55">–</span><span class="grow"><div class="row-title">${idleD.length} distributor${idleD.length === 1 ? "" : "s"} bought nothing in this period</div><div class="row-sub clip">${idleD.filter((x) => x.prev > 0).length ? idleD.filter((x) => x.prev > 0).length + " bought in " + esc(cmp || "the period before") + " · " : ""}${esc(idleD.slice(0, 3).map((x) => x.key).join(", "))}${idleD.length > 3 ? "…" : ""}</div></span><span class="row-end">${ic("chevR", "sm chev")}</span></button>` : ""}</div></div>` : ""}
+      <div><div class="group-label"><span>Top products${byLbl()} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="prod">See all</button></div><div class="group">${topP.length ? topP.map((x, i) => { const dl = daysLeftOf(x.key, x.crates); return `<button class="row" data-act="whyProd" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(shortName(pName(x.key)))}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxP) * 100)}%"></i></div><span class="row-sub nowrap">${byCr() ? "₹" + lakh(x.value) + " L" : nf(x.crates, 0) + " crates"}${dl != null ? " · " + nf(dl, 0) + " days of stock" : ""}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${classPill((replBySap[x.key] || {}).cls)}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No product sales in this period.</div>`}</div></div>
     </div>
     ${gpCards(cur, prev, R, filterNote)}
     ${momCard(facts)}
@@ -1082,7 +1087,7 @@ function seeAllData(kind) {
     /* every distributor on the list also shows when it bought nothing in the period, so the ones dropping off can be seen */
     const has = new Set(rows.map((x) => x.key)), lastEver = distLastSale(H.facts), dist = S.dash.district;
     const idleNames = D.distributors.filter((d) => dist === "all" || d.district === dist).map((d) => d.name).concat(Object.keys(gp).filter((k) => gp[k].value > 0));
-    const idle = [...new Set(idleNames)].filter((k) => !has.has(k)).map((k) => ({ key: k, value: 0, crates: 0, refs: new Set(), last: lastEver[k] || null, prev: gp[k] && gp[k].value > 0 ? rankV(gp[k]) : 0, prevV: gp[k] && gp[k].value > 0 ? gp[k].value : 0, idle: true }));
+    const idle = [...new Set(idleNames)].filter((k) => !has.has(k)).map((k) => ({ key: k, value: 0, crates: 0, refs: new Set(), last: lastEver[k] || null, prev: gp[k] && gp[k].value > 0 ? rankV(gp[k]) : 0, pcs: 0, prevV: gp[k] && gp[k].value > 0 ? gp[k].value : 0, idle: true }));
     idle.sort((a, b) => b.prev - a.prev || (a.last === b.last ? a.key.localeCompare(b.key) : !a.last ? 1 : !b.last ? -1 : a.last < b.last ? 1 : -1));
     return { H, cmp, rows: rows.concat(idle), nBuy: rows.length, nIdle: idle.length };
   }
@@ -1103,7 +1108,7 @@ function distLastSale(facts) {
 }
 function idleSub(x) { if (!x.last) return "No sales on record yet"; const n = daysBetween(x.last, ymd(NOW())); return `Last bought ${fmtDate(x.last)} · ${n === 0 ? "today" : n === 1 ? "1 day ago" : n + " days ago"}`; }
 function distRowHtml(x, i, max, cmp) {
-  if (x.idle) return `<button class="row" data-act="whyDist" data-k="${esc(x.key)}"><span class="avatar soft" style="opacity:.55">–</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="row-sub">${esc(districtOf(x.key))} · ${esc(idleSub(x))}</div></span><span class="row-end"><span><div class="row-value dim">${byCr() ? "0 cr" : "₹0"}</div><div>${x.prev > 0 ? `<span class="pill bad">Stopped</span>` : ""}</div>${x.prev > 0 ? `<div class="row-sub nowrap">${rankTxt(x.prev)} ${esc(cmp ? "in " + cmp : "before")}</div>` : ""}</span>${ic("chevR", "sm chev")}</span></button>`;
+  if (x.idle) return `<button class="row" data-act="whyDist" data-k="${esc(x.key)}"><span class="avatar soft" style="opacity:.55">–</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="row-sub">${esc(districtOf(x.key))} · ${esc(idleSub(x))}</div></span><span class="row-end"><span><div class="row-value dim">${rankTxt(0)}</div><div>${x.prev > 0 ? `<span class="pill bad">Stopped</span>` : ""}</div>${x.prev > 0 ? `<div class="row-sub nowrap">${rankTxt(x.prev)} ${esc(cmp ? "in " + cmp : "before")}</div>` : ""}</span>${ic("chevR", "sm chev")}</span></button>`;
   return `<button class="row" data-act="whyDist" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / max) * 100)}%"></i></div><span class="row-sub nowrap">${esc(districtOf(x.key))} · ${byCr() ? "₹" + lakh(x.value) + " L" : x.refs.size + " order" + (x.refs.size === 1 ? "" : "s")}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${x.prev > 0 ? growthChip(rankV(x) / x.prev - 1) : cmp ? growthChip("New") : ""}</div></span>${ic("chevR", "sm chev")}</span></button>`;
 }
 function prodRowHtml(x, i, max, days) {
@@ -1127,7 +1132,7 @@ ACT.seeAll = (el) => {
   }
   const filt = rows.filter((x) => !q || key(kind === "dist" ? x.key : kind === "prod" ? prodName(x.key) : x.name).includes(q));
   const filterNote = [S.dash.ch !== "all" ? DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1] : "", S.dash.district !== "all" ? S.dash.district : ""].filter(Boolean).join(" · ");
-  const total = kind.startsWith("gp") ? `${rs(rows.reduce((a, x) => a + x.gp, 0))} profit on ${rs(rows.reduce((a, x) => a + x.v, 0))} sales` : `${rs(rows.reduce((a, x) => a + x.value, 0))} in sales · ${nf(rows.reduce((a, x) => a + x.crates, 0), 0)} crates`;
+  const total = kind.startsWith("gp") ? `${rs(rows.reduce((a, x) => a + x.gp, 0))} profit on ${rs(rows.reduce((a, x) => a + x.v, 0))} sales` : `${rs(rows.reduce((a, x) => a + x.value, 0))} in sales · ${nf(rows.reduce((a, x) => a + x.crates, 0), 0)} crates · ${nf(rows.reduce((a, x) => a + (x.pcs || 0), 0), 0)} pieces`;
   let body;
   if (kind === "dist") {
     const show = (S.seeShow = el.dataset.show || S.seeShow || "all"), max = rows.length && rankV(rows[0]) > 0 ? rankV(rows[0]) : 1;
@@ -1141,18 +1146,18 @@ ACT.seeAll = (el) => {
   else if (kind === "prod") { const max = rows.length && rankV(rows[0]) > 0 ? rankV(rows[0]) : 1; body = `<div class="group">${filt.map((x) => prodRowHtml(x, rows.indexOf(x), max, R.days)).join("") || `<div class="empty">Nothing matches.</div>`}</div>`; }
   else { const max = Math.max(1, ...rows.map((d) => Math.abs(d.gp))); body = `<div class="card card-pad gp-bars">${filt.map((d) => gpRowHtml(d, max, H.cur.margin, kind === "gpDist" ? "whyDist" : "whyProd")).join("") || `<div class="empty">Nothing matches.</div>`}</div>`; }
   openSheet(SEE_TITLES[kind], `<div class="row-sub">${esc(R.label)}${filterNote ? " · " + esc(filterNote) : ""} · ${kind === "dist" ? `${A.nBuy} of ${rows.length} distributors bought` : rows.length + " " + (kind.endsWith("rod") || kind === "prod" ? "products" : "distributors")} · ${total}. Tap a row to see what is behind the number.</div>
-    <div class="hstack gap-12 wrap"><div class="search" style="flex:1;min-width:200px">${ic("search", "sm")}<input class="input" id="see-q" type="search" placeholder="Search" value="${esc(S.seeQ || "")}" data-in="seeQ" autocomplete="off"></div>${kind === "dist" || kind === "prod" ? `<div class="seg">${[["value", "Sales (₹)"], ["crates", "Crates"]].map(([v, l]) => `<button data-act="seeBy" data-kind="${kind}" data-by="${v}" aria-pressed="${(S.dash.by || "value") === v}">${l}</button>`).join("")}</div>` : ""}${kind.startsWith("gp") ? `<div class="seg">${[["gp", "Profit"], ["m", "Margin"], ["sales", "Sales"]].map(([v, l]) => `<button data-act="seeAll" data-kind="${kind}" data-sort="${v}" aria-pressed="${sort === v}">${l}</button>`).join("")}</div>` : ""}</div>
+    <div class="hstack gap-12 wrap"><div class="search" style="flex:1;min-width:200px">${ic("search", "sm")}<input class="input" id="see-q" type="search" placeholder="Search" value="${esc(S.seeQ || "")}" data-in="seeQ" autocomplete="off"></div>${kind === "dist" || kind === "prod" ? `<div class="seg">${[["value", "Sales (₹)"], ["crates", "Crates"], ["pieces", "Pieces"]].map(([v, l]) => `<button data-act="seeBy" data-kind="${kind}" data-by="${v}" aria-pressed="${dashBy() === v}">${l}</button>`).join("")}</div>` : ""}${kind.startsWith("gp") ? `<div class="seg">${[["gp", "Profit"], ["m", "Margin"], ["sales", "Sales"]].map(([v, l]) => `<button data-act="seeAll" data-kind="${kind}" data-sort="${v}" aria-pressed="${sort === v}">${l}</button>`).join("")}</div>` : ""}</div>
     <div id="see-list">${body}</div>
     ${kind.startsWith("gp") ? `<div class="row-sub">Distributor sales: sales + TOD from Hangyo − cost at the SS rate. Swiggy and Zepto: ${pct(QC_GP_RATE, 0)} of sales.${H.cur.noCost ? " " + esc(noCostNote(H.cur)) : ""}</div>` : ""}`,
     `<button class="btn btn-secondary" data-act="seeExcel" data-kind="${kind}">${ic("doc", "sm")} Download Excel</button><button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
 };
-ACT.seeBy = (el) => { S.dash.by = el.dataset.by; render(); ACT.seeAll({ dataset: { kind: el.dataset.kind } }); };
+ACT.seeBy = (el) => { S.dash.by = el.dataset.by; const y = scrollY; render(); scrollTo(0, y); ACT.seeAll({ dataset: { kind: el.dataset.kind } }); };
 IN.seeQ = (el) => { S.seeQ = el.value; const at = el.selectionStart; ACT.seeAll({ dataset: { kind: S.seeKind, sort: S.seeSort } }); const i = $("#see-q"); if (i) { i.focus(); try { i.setSelectionRange(at, at); } catch (e) {} } };
 ACT.seeExcel = async (el) => {
   const kind = el.dataset.kind, A = seeAllData(kind), R = A.H.R, now = NOW(), st = `${pad2(now.getDate())}-${pad2(now.getMonth() + 1)}-${now.getFullYear()}`;
   let aoa;
-  if (kind === "dist") { const le = distLastSale(A.H.facts); aoa = [["Distributor", "District", "Orders", "Crates", "Sales (excl. GST)", "Before", "Change", "Last bought", "Status"]].concat(A.rows.map((x) => [x.key, districtOf(x.key), x.refs.size, +x.crates.toFixed(2), Math.round(x.value), Math.round(x.prevV || 0), x.prevV > 0 ? +(x.value / x.prevV - 1).toFixed(4) : "", le[x.key] ? fmtDate(le[x.key]) : "", x.idle ? (x.prev > 0 ? "Stopped" : "No sales") : "Buying"])); }
-  else if (kind === "prod") aoa = [["Product", "SAP code", "Class", "Crates", "Sales (excl. GST)", "Days of stock"]].concat(A.rows.map((x) => { const dl = daysOfStock(x.key, x.crates, R.days); return [prodName(x.key), x.key, (replBySap[x.key] || {}).cls || "", +x.crates.toFixed(2), Math.round(x.value), dl != null ? Math.round(dl) : ""]; }));
+  if (kind === "dist") { const le = distLastSale(A.H.facts); aoa = [["Distributor", "District", "Orders", "Crates", "Pieces", "Sales (excl. GST)", "Before", "Change", "Last bought", "Status"]].concat(A.rows.map((x) => [x.key, districtOf(x.key), x.refs.size, +x.crates.toFixed(2), Math.round(x.pcs || 0), Math.round(x.value), Math.round(x.prevV || 0), x.prevV > 0 ? +(x.value / x.prevV - 1).toFixed(4) : "", le[x.key] ? fmtDate(le[x.key]) : "", x.idle ? (x.prev > 0 ? "Stopped" : "No sales") : "Buying"])); }
+  else if (kind === "prod") aoa = [["Product", "SAP code", "Class", "Crates", "Pieces", "Sales (excl. GST)", "Days of stock"]].concat(A.rows.map((x) => { const dl = daysOfStock(x.key, x.crates, R.days); return [prodName(x.key), x.key, (replBySap[x.key] || {}).cls || "", +x.crates.toFixed(2), Math.round(x.pcs || 0), Math.round(x.value), dl != null ? Math.round(dl) : ""]; }));
   else aoa = [[kind === "gpDist" ? "Distributor" : "Product", "Sales (excl. GST)", "TOD", "Gross profit", "Margin", "Before", "Estimated"]].concat(A.rows.map((x) => [kind === "gpProd" ? prodName(x.k) : x.name, Math.round(x.v), Math.round(x.tod), Math.round(x.gp), x.m != null ? +x.m.toFixed(4) : "", x.prevGP != null ? Math.round(x.prevGP) : "", x.est ? "Yes" : ""]));
   if (await downloadXlsx(el, aoa, kind === "prod" || kind === "gpProd" ? [44, 12, 10, 10, 14, 12, 10] : [32, 14, 10, 12, 14, 12, 10], `SahiReach ${SEE_TITLES[kind].toLowerCase()} ${R.label} ${st}.xlsx`, SEE_TITLES[kind].slice(0, 30))) toast("Downloaded", "doc");
 };
