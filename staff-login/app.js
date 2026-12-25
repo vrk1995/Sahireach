@@ -138,12 +138,13 @@ const ROUTES = {
   replenish: { label: "Replenishment", icon: "cycle" },
   tod: { label: "TOD & notes", icon: "rupee" },
   logistics: { label: "Logistics", icon: "truck" },
+  warehouse: { label: "Warehousing", icon: "pallet" },
   accounts: { label: "Accounts", icon: "book" },
   setup: { label: "Setup", icon: "gear" },
   activity: { label: "Activity log", icon: "clock" },
   more: { label: "More", icon: "grid" },
 };
-if (!SEE_MONEY) { delete ROUTES.tod; delete ROUTES.logistics; delete ROUTES.accounts; }
+if (!SEE_MONEY) { delete ROUTES.tod; delete ROUTES.logistics; delete ROUTES.warehouse; delete ROUTES.accounts; }
 if (!CAN_EDIT) delete ROUTES["new-order"];
 let sheetOpen = false;
 const VIEWS = {};
@@ -162,7 +163,7 @@ function openQC() { return D.qcPOs.filter((p) => p.status === "Open"); }
 function render() {
   const cur = ROUTES[S.route].parent || S.route;
   $$("[data-nav]").forEach((el) => {
-    const on = el.dataset.nav === cur || (el.dataset.nav === "more" && ["quick", "replenish", "tod", "accounts", "setup", "activity", "backups", "more"].includes(cur) && el.classList.contains("tab"));
+    const on = el.dataset.nav === cur || (el.dataset.nav === "more" && ["quick", "replenish", "tod", "accounts", "logistics", "warehouse", "setup", "activity", "backups", "more"].includes(cur) && el.classList.contains("tab"));
     if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
   });
   const pb = $("#badge-dispatch"); if (pb) { const n = pendingOrders().length; pb.textContent = n; pb.hidden = !n; }
@@ -611,6 +612,7 @@ function recomputeRepl() {
    Tropicana's statement). Click it to choose a file; drag a file onto it (or anywhere on the open sheet or page);
    or paste a copied file with ⌘V / Ctrl+V. The file is handed to the zone's own <input type="file">, so the screen
    behind it reads it exactly as if it had been chosen. */
+ICONS.pallet = '<path d="M3.5 17.5h17"/><path d="M5 17.5v2.5M12 17.5v2.5M19 17.5v2.5"/><path d="M5.5 9.5h6v8h-6zM12.5 9.5h6v8h-6zM9 3.5h6v6H9z"/>';
 ICONS.upload = '<path d="M12 15.5V4.5"/><path d="m7.5 9 4.5-4.5L16.5 9"/><path d="M4.5 14.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>';
 const DROP_TOUCH = typeof matchMedia === "function" && matchMedia("(hover: none)").matches;
 const DROP_KEY = /Mac|iPhone|iPad/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent) ? "⌘V" : "Ctrl+V";
@@ -933,6 +935,8 @@ VIEWS.home = () => {
   else tiles.push(tile("fill", "Fill rate, quick commerce", cur.fillQC != null ? pct(cur.fillQC, 1) : "–", "", "Pieces accepted of pieces ordered", ""));
   if (showGT) tiles.push(tile("active", "Active distributors", nf(cur.dists.size), "", `${prev.dists.size ? prev.dists.size + " in " + cmp : "With a dispatched order"}`, prev.dists.size || !cmp ? (cur.dists.size >= prev.dists.size ? "▲ " : "▼ ") + Math.abs(cur.dists.size - prev.dists.size) + " vs " + cmp : ""));
   if (showGT && (!showQC || !SEE_MONEY)) tiles.push(tile("o2d", "Order to dispatch", cur.o2dAvg != null ? nf(cur.o2dAvg, 1) : "–", cur.o2dAvg != null ? "days" : "", `${cur.o2d.length} order${cur.o2d.length === 1 ? "" : "s"} dispatched`, ""));
+  if (SEE_MONEY) { const W = whCost(R.from, R.to), Wp = R.pFrom ? whCost(R.pFrom, R.pTo) : null, wp = W && W.sales > 0 ? W.total / W.sales : null, wpp = Wp && Wp.sales > 0 ? Wp.total / Wp.sales : null; /* all stock against all sales, whatever channel is picked */
+    if (W) tiles.push(`<button class="tile" data-act="nav" data-to="warehouse"><div class="tile-label"><span>Warehousing cost</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${wp != null ? pct(wp, 2) : rs(W.total)}<small>${wp != null ? "of sales" : ""}</small></div>${wp != null && wpp != null ? `<span class="delta ${wp > wpp ? "down" : "up"}">${wp > wpp ? "↑" : "↓"} ${Math.abs((wp - wpp) * 100).toFixed(1)} pts vs ${esc(cmp)}</span>` : ""}<div class="tile-sub">${rs(W.total)}: storage ${rs(W.storage)} + handling ${rs(W.handling)}${W.crates > 0 ? " · " + rs2(W.total / W.crates) + " per crate sold" : ""}</div></button>`); }
   if (SEE_MONEY) { const lg = logiForDash(R.from, R.to, F.ch), lp = R.pFrom ? logiForDash(R.pFrom, R.pTo, F.ch) : null; tiles.push(`<button class="tile" data-act="nav" data-to="logistics"><div class="tile-label"><span>Logistics cost</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${lg.pct != null ? pct(lg.pct, 2) : "–"}<small>of sales</small></div>${lp && lp.pct != null && lg.pct != null ? `<span class="delta ${lg.pct > lp.pct ? "down" : "up"}">${lg.pct > lp.pct ? "↑" : "↓"} ${Math.abs((lg.pct - lp.pct) * 100).toFixed(1)} pts vs ${esc(cmp)}</span>` : ""}<div class="tile-sub">${rs(lg.cost)} on ${lg.n} trip${lg.n === 1 ? "" : "s"}${lg.perCrate != null ? " · " + rs2(lg.perCrate) + " per crate" : ""}</div></button>`); }
   if (SEE_MONEY) tiles.push(tile("stock", "Stock on hand, at cost", lakhS(sv.total), "L", `Own ₹${lakh(sv.own)} L · QC ₹${lakh(sv.qc)} L · today`, ""));
   const pace = R.isMonthToDate ? (() => { const t = NOW(), dim = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); return ` · on pace for ₹${lakh((cur.net / t.getDate()) * dim)} L`; })() : "";
@@ -6250,7 +6254,7 @@ ACT.orderFor = (el) => { S.draft = newDraft(); S.draft.dist = el.dataset.name; c
 
 /* ===== MORE (phone) ===== */
 VIEWS.more = () => `<div class="page narrow"><div class="page-head"><h1 class="title">More</h1></div>
-  <div class="group">${[["quick", "Quick commerce", "Swiggy and Zepto POs, deliveries and GRN", "bolt", openQC().length], ["activity", "Activity log", ADMIN ? "Who did what and when, with undo" : "Who did what and when", "clock"], ...(ADMIN ? [["backups", "Backups", "Copies of all the data: download as Excel, or restore", "lock"]] : []), ["replenish", "Replenishment", "Plan the Hangyo truck", "cycle"], ["accounts", "Accounts", "Books, ledgers, profit and loss, balance sheet, GST", "book"], ["tod", "TOD & notes", "TOD due, credit and debit notes", "rupee"], ["logistics", "Logistics", "Trips, transport cost and its share of sales", "truck", unloggedRuns().length], ["setup", "Setup", "Distributors, products, prices, activity", "gear"]].filter((x) => ROUTES[x[0]]).map(([r, t, s, i, n]) => `<button class="row" data-act="nav" data-to="${r}"><span class="attn-ic tint">${ic(i)}</span><span class="grow"><div class="row-title">${t}</div><div class="row-sub">${s}</div></span><span class="row-end">${n ? `<span class="pill plain info">${n}</span>` : ""}${ic("chevR", "sm chev")}</span></button>`).join("")}</div>
+  <div class="group">${[["quick", "Quick commerce", "Swiggy and Zepto POs, deliveries and GRN", "bolt", openQC().length], ["activity", "Activity log", ADMIN ? "Who did what and when, with undo" : "Who did what and when", "clock"], ...(ADMIN ? [["backups", "Backups", "Copies of all the data: download as Excel, or restore", "lock"]] : []), ["replenish", "Replenishment", "Plan the Hangyo truck", "cycle"], ["accounts", "Accounts", "Books, ledgers, profit and loss, balance sheet, GST", "book"], ["tod", "TOD & notes", "TOD due, credit and debit notes", "rupee"], ["logistics", "Logistics", "Trips, transport cost and its share of sales", "truck", unloggedRuns().length], ["warehouse", "Warehousing", "Tropicana pallet storage and handling cost", "pallet"], ["setup", "Setup", "Distributors, products, prices, activity", "gear"]].filter((x) => ROUTES[x[0]]).map(([r, t, s, i, n]) => `<button class="row" data-act="nav" data-to="${r}"><span class="attn-ic tint">${ic(i)}</span><span class="grow"><div class="row-title">${t}</div><div class="row-sub">${s}</div></span><span class="row-end">${n ? `<span class="pill plain info">${n}</span>` : ""}${ic("chevR", "sm chev")}</span></button>`).join("")}</div>
   <div class="group"><button class="row" data-act="cmd"><span class="attn-ic info">${ic("search")}</span><span class="grow"><div class="row-title">Search everything</div><div class="row-sub">Distributors, products, orders</div></span>${ic("chevR", "sm chev")}</button>${HOST ? `<button class="row" data-act="account"><span class="avatar">${esc(initials(ME.name).slice(0, 1) || "S")}</span><span class="grow"><div class="row-title">${esc(ME.name)}</div><div class="row-sub">Account, team and sign out</div></span>${ic("chevR", "sm chev")}</button>` : ""}</div></div>`;
 
 /* ===== ACCOUNT (only on the staff-login page) ===== */
@@ -6337,7 +6341,7 @@ ACT.signOut = () => { if (HOST) HOST.signOut(); };
 let cmdItems = [], cmdSel = 0;
 function cmdResults(q) {
   const k = key(q), out = [];
-  const screens = [["new-order", "New order", "plus"], ["home", "Home", "home"], ["orders", "Orders", "orders"], ["dispatch", "Dispatch", "truck"], ["quick", "Quick commerce", "bolt"], ["stock", "Stock", "box"], ["replenish", "Replenishment", "cycle"], ["tod", "TOD & notes", "rupee"], ["logistics", "Logistics", "truck"], ["accounts", "Accounts", "book"], ["setup", "Setup", "gear"]].filter((x) => ROUTES[x[0]] && (CAN_EDIT || x[0] !== "new-order"));
+  const screens = [["new-order", "New order", "plus"], ["home", "Home", "home"], ["orders", "Orders", "orders"], ["dispatch", "Dispatch", "truck"], ["quick", "Quick commerce", "bolt"], ["stock", "Stock", "box"], ["replenish", "Replenishment", "cycle"], ["tod", "TOD & notes", "rupee"], ["logistics", "Logistics", "truck"], ["warehouse", "Warehousing", "pallet"], ["accounts", "Accounts", "book"], ["setup", "Setup", "gear"]].filter((x) => ROUTES[x[0]] && (CAN_EDIT || x[0] !== "new-order"));
   screens.filter((s) => !k || key(s[1]).includes(k)).forEach((s) => out.push({ sec: "Go to", icon: s[2], label: s[1], run: () => { if (s[0] === "new-order") ACT.newOrder(); else go(s[0]); } }));
   if (k) {
     D.distributors.filter((d) => key(d.name + " " + d.short).includes(k)).slice(0, 5).forEach((d) => out.push(!CAN_EDIT ? { sec: "Distributors", icon: "people", label: d.name, hint: d.district, run: () => ACT.distSheet({ dataset: { name: d.name } }) } : { sec: "Distributors", icon: "people", label: "New order for " + d.name, hint: d.district, run: () => ACT.orderFor({ dataset: { name: d.name } }) }));
@@ -6362,7 +6366,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("seeBy replJump whExcel porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
@@ -6866,6 +6870,100 @@ function logiChart(months) {
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Logistics cost by month in thousand rupees, with the cost as a share of sales">${g}</svg></div>`;
 }
 /* ---------- page ---------- */
+/* ===== WAREHOUSING: Tropicana cold-storage cost =====
+   Storage is billed in pallets (20 crates a pallet). Each day's pallets = (the day's opening crates + crates that came in
+   that day) ÷ 20, rounded up: what comes in counts the same day, what goes out only from the next day. Each week of the
+   month (1–7, 8–14, 15–21, 22–28, 29 to the month end) is billed on its highest day, at least the minimum pallets,
+   at the rate per pallet per week; the short last week pro rata (days ÷ 7). Handling is charged on every pallet that
+   comes in from Hangyo on a truck day (each day's crates ÷ 20, rounded up; a few crates saved as a correction, under half
+   a pallet, are not a truck and carry no handling). Both stocks count: SahiReach own and quick commerce. */
+const WH_DEF = { cpp: 20, rate: 531, minP: 30, handIn: 300, handOut: 0 };
+function whCfg() { const w = D.warehouse || {}, o = {}; Object.keys(WH_DEF).forEach((k) => { o[k] = typeof w[k] === "number" && w[k] >= 0 ? w[k] : WH_DEF[k]; }); if (!(o.cpp > 0)) o.cpp = WH_DEF.cpp; return o; }
+/* one day: opening and closing crates, crates in (from Hangyo, and returns put back), crates out */
+function whDay(d) {
+  heldDays(d, d); const M = HELD_MEMO; if (!M) return null; M.wh = M.wh || {};
+  if (M.wh[d]) return M.wh[d];
+  const c = heldDays(d, d)[0]; if (!c) return null;
+  const pv = d > heldStart() ? heldDays(addDays(d, -1), addDays(d, -1))[0] : null, mv = stkMoves(d + "T00:00", addDays(d, 1) + "T00:00");
+  let hangyo = 0, back = 0, out = 0;
+  Object.keys(mv.own).forEach((sap) => { const u = stkInfo(sap).upc || 1, x = mv.own[sap]; hangyo += x.recv / u; back += x.ret / u; out += -(x.sold + x.toPlat + x.pret) / u; });
+  Object.keys(mv.qc).forEach((sap) => { const x = mv.qc[sap]; hangyo += x.recv; back += x.back; out += -(x.sw + x.zp + x.rtn); });
+  const close = c.own + c.qc, inn = hangyo + back, open = pv ? pv.own + pv.qc : Math.max(0, close - inn + out);
+  return (M.wh[d] = { d, open, inn, hangyo, out, close });
+}
+const whCeil = (x) => Math.ceil(x - 1e-9);
+/* a month's bill (m = "2026-12"), from the days the tool has stock for; the running week counts as a whole week */
+function whMonth(m) {
+  const C = whCfg(), [y, mo] = m.split("-").map(Number), last = new Date(y, mo, 0).getDate(), today = ymd(NOW()), start = heldStart();
+  const weeks = [], days = [], hand = [];
+  for (const [a, b] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, last]]) {
+    if (a > last) continue;
+    const len = b - a + 1, wd = [];
+    for (let i = a; i <= b; i++) { const d = `${m}-${String(i).padStart(2, "0")}`; if (d < start || d > today) continue; const x = whDay(d); if (!x) continue; x.pallets = whCeil((x.open + x.inn) / C.cpp); wd.push(x); days.push(x); if (x.hangyo >= C.cpp / 2) { const pl = whCeil(x.hangyo / C.cpp); hand.push({ d, crates: x.hangyo, pallets: pl, amt: pl * C.handIn }); } }
+    if (!wd.length) continue;
+    const peak = Math.max(...wd.map((x) => x.pallets)), billed = Math.max(C.minP, peak), part = (n) => (n > 0 ? Math.ceil(n * C.rate * len / 7 - 1e-6) : 0), amt = part(Math.min(billed, C.minP)) + part(billed - C.minP); /* as Tropicana bills: the fixed pallets and the extra, each rounded up */
+    weeks.push({ a: `${m}-${String(a).padStart(2, "0")}`, b: `${m}-${String(b).padStart(2, "0")}`, len, known: wd.length, peak, billed, amt, open: wd[wd.length - 1].d < `${m}-${String(b).padStart(2, "0")}` });
+  }
+  const outP = C.handOut > 0 ? days.reduce((a, x) => a + (x.out > 0.01 ? whCeil(x.out / C.cpp) : 0), 0) : 0;
+  const storage = weeks.reduce((a, w) => a + w.amt, 0), handling = hand.reduce((a, h) => a + h.amt, 0) + outP * C.handOut;
+  return { m, weeks, days, hand, outP, storage, handling, total: storage + handling, C };
+}
+/* the cost of the days from..to: each week's amount spread evenly over its days; plus handling on those days */
+function whCost(from, to) {
+  if (typeof heldStart !== "function" || !D.stock.length) return null;
+  const a = from < heldStart() ? heldStart() : from, b = to > ymd(NOW()) ? ymd(NOW()) : to; if (a > b) return null;
+  let storage = 0, handling = 0;
+  for (let m = a.slice(0, 7); m <= b.slice(0, 7); ) {
+    const M = whMonth(m);
+    M.weeks.forEach((w) => { for (let d = w.a; d <= w.b; d = addDays(d, 1)) if (d >= a && d <= b) storage += w.amt / w.len; });
+    M.hand.forEach((h) => { if (h.d >= a && h.d <= b) handling += h.amt; });
+    if (M.C.handOut > 0) M.days.forEach((x) => { if (x.d >= a && x.d <= b && x.out > 0.01) handling += whCeil(x.out / M.C.cpp) * M.C.handOut; });
+    const [y, mo] = m.split("-").map(Number); m = ymd(new Date(y, mo, 1)).slice(0, 7);
+  }
+  let crates = 0, sales = 0; salesFacts().forEach((f) => { if (f.kind !== "todx" && f.date >= a && f.date <= b) { crates += f.crates || 0; sales += f.value || 0; } });
+  return { storage: Math.round(storage), handling: Math.round(handling), total: Math.round(storage + handling), crates, sales, from: a, to: b };
+}
+VIEWS.warehouse = () => {
+  const months = []; for (let m = heldStart().slice(0, 7); m <= ymd(NOW()).slice(0, 7); ) { months.push(m); const [y, mo] = m.split("-").map(Number); m = ymd(new Date(y, mo, 1)).slice(0, 7); }
+  const m = months.includes(S.whMonth) ? S.whMonth : months[months.length - 1], M = whMonth(m), C = M.C, mName = MONTH_LONG[+m.slice(5) - 1], isNow = m === ymd(NOW()).slice(0, 7);
+  const [y, mo] = m.split("-").map(Number), H = heldStats(m + "-01", ymd(new Date(y, mo, 0))), sales = H ? H.all.sales : 0, crates = H ? H.all.cr : 0;
+  const share = H && H.all.held > 0 ? { gt: H.gt.held / H.all.held, qc: H.qc.held / H.all.held } : null;
+  const fmtW = (w) => `${+w.a.slice(8)}–${+w.b.slice(8)} ${MONTH_LONG[+m.slice(5) - 1].slice(0, 3)}`;
+  const tile = (l, v, sub) => `<div class="tile"><div class="tile-label"><span>${esc(l)}</span></div><div class="tile-value">${v}</div><div class="tile-sub">${sub}</div></div>`;
+  const inp = (k, l, help) => `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title">${esc(l)}</div><div class="row-sub">${esc(help)}</div></span><span class="row-end"><input class="input sm num-in" style="width:104px" type="number" min="0" step="any" value="${C[k]}" data-in="whSet" data-k="${k}" aria-label="${esc(l)}"></span></div>`;
+  const peak = M.days.length ? Math.max(...M.days.map((x) => x.pallets)) : 0;
+  return `<div class="page">
+    <div class="page-head"><div><h1 class="title">Warehousing</h1><div class="subtitle">Tropicana cold storage: pallet storage and handling, worked out from your stock (own and quick commerce together).</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="whExcel" data-m="${m}">${ic("doc", "sm")} Download Excel</button></div></div>
+    ${months.length > 1 ? seg("whMonth", m, months.map((x) => [x, MONTH_LONG[+x.slice(5) - 1] + (x === ymd(NOW()).slice(0, 7) ? " (so far)" : "")])) : ""}
+    <div class="tiles tiles-4">
+      ${tile("Total · " + mName + (isNow ? " so far" : ""), rs(M.total), `${sales > 0 ? pct(M.total / sales, 2) + " of sales" : "No sales yet"}${crates > 0 ? " · " + rs2(M.total / crates) + " per crate sold" : ""}`)}
+      ${tile("Storage", rs(M.storage), `${M.weeks.length} billing week${M.weeks.length === 1 ? "" : "s"} at ${rs(C.rate)} a pallet${isNow && M.weeks.some((w) => w.open) ? " · this week counted in full" : ""}`)}
+      ${tile("Handling", rs(M.handling), `${M.hand.reduce((a, h) => a + h.pallets, 0)} pallets in at ${rs(C.handIn)}${M.outP ? ` · ${M.outP} out at ${rs(C.handOut)}` : ""}`)}
+      ${tile("Highest pallets", nf(peak), `${C.cpp} crates a pallet · billed at least ${nf(C.minP)} a week`)}
+    </div>
+    ${share ? `<div class="banner tint">${ic("info", "sm")}<span>By the crates each holds: <b>GT ${rs(M.total * share.gt)}</b> (${pct(share.gt, 0)}) · <b>QC ${rs(M.total * share.qc)}</b> (${pct(share.qc, 0)}).</span></div>` : ""}
+    <div class="grid-2">
+      <div><div class="group-label"><span>Storage by week</span><span>highest day × ${rs(C.rate)}</span></div><div class="table-wrap"><table class="t"><thead><tr><th>Week</th><th class="r">Highest pallets</th><th class="r">Billed</th><th class="r">Amount</th></tr></thead><tbody>${M.weeks.map((w) => `<tr><td>${fmtW(w)}${w.len < 7 ? ` <span class="dim">(${w.len} days)</span>` : ""}${w.open ? ` <span class="pill plain">so far</span>` : ""}${w.known < w.len && !w.open ? ` <span class="dim">· ${w.known} days tracked</span>` : ""}</td><td class="r">${nf(w.peak)}</td><td class="r">${nf(w.billed)}${w.billed > w.peak ? ` <span class="dim">min</span>` : ""}</td><td class="r"><b>${rs(w.amt)}</b></td></tr>`).join("") || `<tr><td colspan="4" class="dim">No days tracked in this month.</td></tr>`}</tbody><tfoot><tr><td><b>Storage</b></td><td></td><td></td><td class="r"><b>${rs(M.storage)}</b></td></tr></tfoot></table></div></div>
+      <div><div class="group-label"><span>Handling in</span><span>${rs(C.handIn)} a pallet</span></div><div class="table-wrap"><table class="t"><thead><tr><th>Date</th><th class="r">Crates in</th><th class="r">Pallets</th><th class="r">Amount</th></tr></thead><tbody>${M.hand.map((h) => `<tr><td>${fmtDate(h.d)}</td><td class="r">${nf(h.crates, 0)}</td><td class="r">${nf(h.pallets)}</td><td class="r"><b>${rs(h.amt)}</b></td></tr>`).join("") || `<tr><td colspan="4" class="dim">Nothing came in from Hangyo.</td></tr>`}</tbody><tfoot><tr><td><b>Handling</b></td><td class="r">${nf(M.hand.reduce((a, h) => a + h.crates, 0), 0)}</td><td class="r">${nf(M.hand.reduce((a, h) => a + h.pallets, 0))}</td><td class="r"><b>${rs(M.hand.reduce((a, h) => a + h.amt, 0))}</b></td></tr></tfoot></table></div></div>
+    </div>
+    <div><div class="group-label"><span>Day by day</span><span>like Tropicana's annexure</span></div><div class="table-wrap"><table class="t"><thead><tr><th>Date</th><th class="r">Opening crates</th><th class="r">In</th><th class="r">Out</th><th class="r">Closing crates</th><th class="r">Chargeable pallets</th></tr></thead><tbody>${M.days.map((x) => `<tr><td>${fmtDate(x.d)}</td><td class="r">${nf(x.open, 0)}</td><td class="r">${x.inn > 0.01 ? nf(x.inn, 0) : "–"}</td><td class="r">${x.out > 0.01 ? nf(x.out, 0) : "–"}</td><td class="r">${nf(x.close, 0)}</td><td class="r"><b>${nf(x.pallets)}</b></td></tr>`).join("")}</tbody></table></div>
+      <div class="row-sub" style="margin-top:8px">Chargeable pallets = (opening crates + crates in that day) ÷ ${C.cpp}, rounded up. Crates going out come off from the next day. Worked out from the stock in this tool, so it can differ a little from Tropicana's count.</div></div>
+    <div><div class="group-label"><span>Rates</span><span>${CAN_EDIT ? "change a value and everything is worked out again" : "view only"}</span></div><div class="group">
+      ${inp("cpp", "Crates in a pallet", "Tropicana bills storage in pallets of this many crates.")}
+      ${inp("rate", "Storage: ₹ a pallet a week", "Charged on the highest pallet count of each week (1–7, 8–14, 15–21, 22–28, rest of the month pro rata).")}
+      ${inp("minP", "Least pallets billed a week", "Tropicana bills at least this many pallets every week, even when stock is lower.")}
+      ${inp("handIn", "Handling in: ₹ a pallet", "Charged on each day's crates from Hangyo, rounded up to whole pallets.")}
+      ${inp("handOut", "Handling out: ₹ a pallet", "Leave at 0 if Tropicana does not charge for crates going out.")}
+    </div></div>
+  </div>`;
+};
+IN.whSet = (el) => { const v = el.value === "" ? null : Math.max(0, +el.value); if (v == null || isNaN(v)) return; D.warehouse = Object.assign({}, whCfg(), { [el.dataset.k]: v }); if (HELD_MEMO) HELD_MEMO.wh = {}; };
+ACT.whExcel = async (el) => {
+  const M = whMonth(el.dataset.m), C = M.C, mName = MONTH_LONG[+M.m.slice(5) - 1] + " " + M.m.slice(0, 4);
+  const aoa = [[`WAREHOUSING COST · SahiReach LLP at Tropicana · ${mName}`], [`${C.cpp} crates a pallet · ₹${C.rate} a pallet a week (at least ${C.minP} pallets) · handling in ₹${C.handIn} a pallet${C.handOut ? " · out ₹" + C.handOut : ""}`], [],
+    ["Week", "Days", "Highest pallets", "Billed pallets", "Amount"]].concat(M.weeks.map((w) => [`${dmyOf(w.a)} to ${dmyOf(w.b)}`, w.len, w.peak, w.billed, w.amt]), [["Storage", "", "", "", M.storage], [], ["Handling date", "Crates in", "Pallets", "", "Amount"]], M.hand.map((h) => [dmyOf(h.d), Math.round(h.crates), h.pallets, "", h.amt]), [["Handling", "", "", "", M.handling], ["TOTAL", "", "", "", M.total], [], ["Date", "Opening crates", "In", "Out", "Closing crates", "Chargeable pallets"]], M.days.map((x) => [dmyOf(x.d), Math.round(x.open), Math.round(x.inn), Math.round(x.out), Math.round(x.close), x.pallets]));
+  if (await downloadXlsx(el, aoa, [24, 14, 12, 12, 14, 16], `SahiReach warehousing ${mName}.xlsx`, "Warehousing")) toast("Downloaded", "doc");
+};
 VIEWS.logistics = () => {
   const L = logi(), F = (S.logi = S.logi || { preset: "all", type: "all", tr: "all" }), R = logiRange(F.preset);
   const trips = logiFilter(L.trips, F, R.from, R.to).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
@@ -10108,7 +10206,7 @@ IN.tripExpKm = (el) => { S.trip.expKm = el.value === "" ? null : Math.max(0, +el
     ${item("home")}
     <div class="nav-label">Sell</div>${item("orders")}${item("dispatch", `<span class="nav-badge hot" id="badge-dispatch" hidden></span>`)}${item("quick", `<span class="nav-badge" id="badge-quick" hidden></span>`)}
     <div class="nav-label">Stock</div>${item("stock")}${item("replenish")}
-    ${SEE_MONEY ? `<div class="nav-label">Money</div>${item("accounts")}${item("tod")}${item("logistics")}` : ""}
+    ${SEE_MONEY ? `<div class="nav-label">Money</div>${item("accounts")}${item("tod")}${item("logistics")}${item("warehouse")}` : ""}
     <div class="nav-label">Manage</div>${item("setup")}${item("activity")}${ROUTES.backups ? item("backups") : ""}
     <div class="side-foot"><button class="nav-item" data-act="cmd">${ic("search")}<span>Search</span><span class="nav-badge">⌘K</span></button><${HOST ? 'button class="me me-btn" data-act="account" aria-label="Account"' : 'div class="me"'}><span class="avatar">${esc(initials(ME.name).slice(0, 1) || "S")}</span><span class="grow" style="text-align:left;min-width:0"><span class="clip" style="display:block;font-weight:600;font-size:14px">${esc(ME.name)}</span><span class="brand-sub" style="display:block">${ROLE === "owner" ? "SahiReach LLP" : ROLE_LABEL[ROLE] + (CAN_EDIT || ROLE === "accountant" ? "" : " · view only")}</span></span>${HOST ? ic("chevR", "sm chev") : ""}</${HOST ? "button" : "div"}></div>`;
   const tab = (r, label) => `<button class="tab" data-act="nav" data-to="${r}" data-nav="${r}">${ic(ROUTES[r].icon)}<span>${label}</span></button>`;
