@@ -976,6 +976,7 @@ VIEWS.home = () => {
       ${chartCard("months", "Sales by month and channel", "₹ lakh · *this month so far" + (filterNote ? " · " + esc(filterNote) : ""), legendSeries, monthChart(months), monthTable)}
       <div class="card"><div class="card-head"><div><div class="card-title">${F.ch === "all" ? "Districts and quick commerce" : showGT ? "By district" : "By platform"}</div><div class="card-sub">${esc(R.label)}${cmp ? " against " + esc(cmp) : ""}</div></div><div class="legend"><span><i style="background:var(--s-gt)"></i>Now</span>${cmp ? `<span><i style="background:var(--s-prev)"></i>Before</span>` : ""}</div></div><div class="card-pad" style="padding-top:10px">${barRows.length ? bars(barRows) : `<div class="empty" style="padding:24px">No sales in this period.</div>`}</div></div>
     </div>
+    ${heldCard(R)}
     <div class="grid-2">
       ${showGT ? `<div><div class="group-label"><span>Top distributors${byLbl()} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="dist" data-show="all">See all</button></div><div class="group">${topD.length ? topD.map((x, i) => { const pv = dPrev[x.key] ? rankV(dPrev[x.key]) : 0; return `<button class="row" data-act="whyDist" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(x.key)}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxD) * 100)}%"></i></div><span class="row-sub nowrap">${esc(districtOf(x.key))} · ${byCr() ? "₹" + lakh(x.value) + " L" : x.refs.size + " order" + (x.refs.size === 1 ? "" : "s")}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${pv > 0 ? growthChip(rankV(x) / pv - 1) : cmp ? growthChip("New") : ""}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No distributor sales in this period.</div>`}${idleD.length ? `<button class="row" data-act="seeAll" data-kind="dist" data-show="idle"><span class="avatar soft" style="opacity:.55">–</span><span class="grow"><div class="row-title">${idleD.length} distributor${idleD.length === 1 ? "" : "s"} bought nothing in this period</div><div class="row-sub clip">${idleD.filter((x) => x.prev > 0).length ? idleD.filter((x) => x.prev > 0).length + " bought in " + esc(cmp || "the period before") + " · " : ""}${esc(idleD.slice(0, 3).map((x) => x.key).join(", "))}${idleD.length > 3 ? "…" : ""}</div></span><span class="row-end">${ic("chevR", "sm chev")}</span></button>` : ""}</div></div>` : ""}
       <div><div class="group-label"><span>Top products${byLbl()} · ${esc(R.label)}</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="seeAll" data-kind="prod">See all</button></div><div class="group">${topP.length ? topP.map((x, i) => { const dl = daysLeftOf(x.key, x.crates); return `<button class="row" data-act="whyProd" data-from="home" data-k="${esc(x.key)}"><span class="avatar soft">${i + 1}</span><span class="grow"><div class="row-title clip">${esc(shortName(pName(x.key)))}</div><div class="bar-cell" style="margin-top:5px"><div class="meter"><i style="width:${Math.max(0, (rankV(x) / maxP) * 100)}%"></i></div><span class="row-sub nowrap">${byCr() ? "₹" + lakh(x.value) + " L" : nf(x.crates, 0) + " crates"}${dl != null ? " · " + nf(dl, 0) + " days of stock" : ""}</span></div></span><span class="row-end"><span><div class="row-value">${rankTxt(rankV(x))}</div><div>${classPill((replBySap[x.key] || {}).cls)}</div></span></span></button>`; }).join("") : `<div class="empty" style="padding:24px">No product sales in this period.</div>`}</div></div>
@@ -995,6 +996,59 @@ function momCard(facts) {
   ].filter(([l]) => SEE_MONEY || !/profit|margin|logistics|tod|purchases/i.test(l));
   const table = `<table class="t"><thead><tr><th class="sticky-col">Measure</th>${months.map(({ m }) => `<th class="r">${esc(m.label)}</th>`).join("")}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td class="sticky-col">${esc(l)}</td>${months.map(({ s }) => `<td class="r">${f(s)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   return `<div class="card"><div class="card-head"><div><div class="card-title">All the numbers, month on month</div><div class="card-sub">${S.dash.ch !== "all" || S.dash.district !== "all" ? "Filtered: " + esc([S.dash.ch !== "all" ? DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1] : "", S.dash.district !== "all" ? S.dash.district : ""].filter(Boolean).join(" · ")) + " · " : ""}*this month so far</div></div></div><div class="card-pad" style="padding-top:8px"><div style="overflow-x:auto;margin:0 -8px">${table}</div></div></div>`;
+}
+/* ===== STOCK HELD AGAINST SALES =====
+   The crates held at the end of each day (worked back from today's stock and the recorded openings through every
+   recorded movement, as the stock statement does), averaged over the period, against the sales in the same days.
+   GT = SahiReach own stock and distributor sales; QC = quick commerce stock and Swiggy / Zepto sales. Counted from
+   the day the order tool started recording stock movements. */
+let HELD_MEMO = null;
+/* the first day stock movements were recorded in the tool (first dispatch or Hangyo receipt) */
+function heldStart() {
+  let m = "9999"; D.orders.forEach((o) => { if (o.status === "Dispatched" && o.dispatched && o.dispatched < m) m = o.dispatched; }); D.purchases.forEach((p) => { if (p.time && p.time < m) m = p.time; });
+  const t = String(replCfg().toolFrom || "2026-10-08").slice(0, 10); m = m.slice(0, 10); return m === "9999" || m < t ? t : m;
+}
+function heldDays(from, to) {
+  const today = ymd(NOW()), start = heldStart(), a = from < start ? start : from, b = to > today ? today : to;
+  if (a > b) return [];
+  const key = `${D.activity.length}|${(D.activity[0] || {}).id}|${D.stock.length}|${today}`;
+  if (!HELD_MEMO || HELD_MEMO.key !== key) HELD_MEMO = { key, days: {}, pts: stkPoints() };
+  const out = [];
+  for (let d = a; d <= b; d = addDays(d, 1)) {
+    if (!HELD_MEMO.days[d]) {
+      const T = d === today ? STK_NOW : addDays(d, 1) + "T00:00", own = stkValueAt(T, "own", HELD_MEMO.pts).v, qc = stkValueAt(T, "qc", HELD_MEMO.pts).v;
+      let o = 0, q = 0; Object.keys(own).forEach((sap) => { const u = stkInfo(sap).upc; if (u && own[sap] > 0) o += own[sap] / u; }); Object.keys(qc).forEach((sap) => { if (qc[sap] > 0) q += qc[sap]; });
+      HELD_MEMO.days[d] = { own: o, qc: q };
+    }
+    out.push(Object.assign({ d }, HELD_MEMO.days[d]));
+  }
+  return out;
+}
+/* average crates held and sales for GT, QC and both, over the days from..to that have stock figures */
+function heldStats(from, to) {
+  const days = heldDays(from, to); if (!days.length) return null;
+  const a = days[0].d, b = days[days.length - 1].d, n = days.length, facts = salesFacts();
+  const x = { gt: { held: 0, sales: 0, cr: 0 }, qc: { held: 0, sales: 0, cr: 0 } };
+  days.forEach((d) => { x.gt.held += d.own / n; x.qc.held += d.qc / n; });
+  facts.forEach((f) => { if (f.kind === "todx" || !f.date || f.date < a || f.date > b) return; const k = f.ch === "gt" ? "gt" : "qc"; x[k].sales += f.value || 0; x[k].cr += f.crates || 0; });
+  x.all = { held: x.gt.held + x.qc.held, sales: x.gt.sales + x.qc.sales, cr: x.gt.cr + x.qc.cr };
+  ["gt", "qc", "all"].forEach((k) => { const v = x[k]; v.perCrate = v.held > 0 ? (v.sales / n) * 30 / v.held : null; v.days = v.cr > 0 ? v.held / (v.cr / n) : null; });
+  return Object.assign(x, { from: a, to: b, n });
+}
+function heldBox(title, sub, v) {
+  return `<div class="tile" style="gap:6px"><div class="tile-label"><span>${esc(title)}</span></div><div class="tile-value">${nf(v.held, 0)}<small>crates held on average</small></div><div class="tile-sub">${esc(sub)}</div>
+    <div class="held-kv"><div><span>Sales</span><b>${rs(v.sales)}</b></div><div><span>Sales a month for each crate held</span><b>${v.perCrate != null ? rs(v.perCrate) : "–"}</b></div><div><span>Days of stock</span><b>${v.days != null ? nf(v.days, 1) : "–"}</b></div></div></div>`;
+}
+function heldCard(R) {
+  const H = heldStats(R.from, R.to); if (!H) return "";
+  const cut = H.from > R.from ? ` (stock is tracked from ${fmtDate(H.from)})` : "";
+  const t0 = heldStart(), months = []; for (let m = t0.slice(0, 7); m <= ymd(NOW()).slice(0, 7); ) { months.push(m); const [y, mo] = m.split("-").map(Number); m = ymd(new Date(y, mo, 1)).slice(0, 7); }
+  const rows = months.map((m) => { const [y, mo] = m.split("-").map(Number); const st = heldStats(m + "-01", ymd(new Date(y, mo, 0))); return st ? { m, st, so: m === ymd(NOW()).slice(0, 7) } : null; }).filter(Boolean).reverse();
+  const cell = (v) => `<td class="r">${nf(v.held, 0)}</td><td class="r">${rs(v.sales)}</td><td class="r">${v.perCrate != null ? rs(v.perCrate) : "–"}</td>`;
+  const table = `<div class="table-wrap"><table class="t"><thead><tr><th rowspan="2">Month</th><th colspan="3" style="text-align:center">GT (own stock)</th><th colspan="3" style="text-align:center">QC (Swiggy & Zepto)</th><th colspan="3" style="text-align:center">Both</th></tr><tr>${"<th class=\"r\">Avg crates</th><th class=\"r\">Sales</th><th class=\"r\">₹ a month / crate</th>".repeat(3)}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(MONTH_LONG[+r.m.slice(5) - 1])}${r.so ? " (so far)" : r.st.from > r.m + "-01" ? " (from " + fmtDate(r.st.from) + ")" : ""}</td>${cell(r.st.gt)}${cell(r.st.qc)}${cell(r.st.all)}</tr>`).join("")}</tbody></table></div>`;
+  return `<div><div class="sec-head"><div><div class="section-title">Stock held against sales</div><div class="section-sub">${esc(R.label)}${esc(cut)} · average of the crates at Tropicana at the end of each day, against the sales in the same ${H.n} day${H.n === 1 ? "" : "s"}. All districts.</div></div></div>
+    <div class="held-grid" style="margin-top:12px">${heldBox("GT · distributors", "SahiReach own stock · distributor sales", H.gt)}${heldBox("QC · Swiggy & Zepto", "Quick commerce stock · Swiggy and Zepto sales", H.qc)}${heldBox("Both together", "All stock · all sales", H.all)}</div>
+    <div class="card card-pad" style="margin-top:14px"><div class="row-title" style="margin-bottom:8px">By month</div>${table}<div class="row-sub" style="margin-top:8px">"Sales a month for each crate held": the month's sales (worked out for 30 days) divided by the average crates held. Higher means the stock works harder. Days of stock: average crates held ÷ crates sold a day.</div></div></div>`;
 }
 ACT.nav = (el) => go(el.dataset.to);
 ACT.drill = (el) => {
