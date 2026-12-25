@@ -769,3 +769,6 @@ table.t .btn-plain:hover { color: var(--tint); }
 .held-kv span { color: var(--ink-2); }
 .held-kv b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 760px) { .held-grid { grid-template-columns: 1fr; } }
+
+.wh-side { margin: 2px 0 14px; }
+.wh-side .seg { max-width: 100%; overflow-x: auto; }
