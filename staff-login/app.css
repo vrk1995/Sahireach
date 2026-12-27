@@ -772,3 +772,12 @@ table.t .btn-plain:hover { color: var(--tint); }
 
 .wh-side { margin: 2px 0 14px; }
 .wh-side .seg { max-width: 100%; overflow-x: auto; }
+
+.wh-line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
+.wh-line:last-child { border-bottom: 0; }
+.wh-line b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wh-exp { margin: 14px 0; }
+.wh-exp-head { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+
+.wh-exp td.nowrap { white-space: nowrap; }
+@media (max-width: 520px) { .wh-cl { display: none; } }
