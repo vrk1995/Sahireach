@@ -4,11 +4,19 @@ const D = HOST && HOST.data ? HOST.data : JSON.parse(document.getElementById("se
 const LOGO = HOST && HOST.logo ? HOST.logo : document.getElementById("logo-data").textContent.trim();
 const ME = (HOST && HOST.me) || { name: "Vishnu", role: "owner" };
 /* roles: owner = everything; staff = day-to-day work, no costs or profit; viewer = sees everything, changes nothing;
-   accountant = sees everything and keeps the books (Accounts, invoice numbers), but cannot change orders, stock or setup.
-   The database enforces the same rules: staff are sent no cost data or books, a viewer's changes are refused, and an
-   accountant's save only changes the books and invoice numbers. */
+   accountant = day-to-day work like staff, sees costs and profit, and keeps the books.
+   Only owners delete anything, cancel orders / POs / notes / returns, undo a dispatch, or manage the team.
+   The database enforces the same rules: staff are sent no cost data or books, a viewer's changes are refused, and a
+   save by anyone but an owner that removes or cancels a record is refused. */
 const ROLE = (() => { if (HOST) return ["owner", "staff", "viewer", "accountant"].includes(ME.role) ? ME.role : "staff"; let r = ""; try { r = new URLSearchParams(location.search).get("as") || ""; } catch (e) {} return ["staff", "viewer", "accountant"].includes(r) ? r : "owner"; })();
-const CAN_EDIT = ROLE === "owner" || ROLE === "staff", SEE_MONEY = ROLE !== "staff";
+const CAN_EDIT = ROLE === "owner" || ROLE === "staff" || ROLE === "accountant", SEE_MONEY = ROLE !== "staff";
+/* deleting and cancelling: owners only (the buttons are hidden for everyone else, and the click is refused) */
+const CAN_DELETE = ROLE === "owner";
+const OWNER_ACTS = new Set("cancelOrderAsk cancelOrderYes qcCancelAsk qcCancelPO noteCancelAsk noteCancelYes qrCancel distDelete tripDelAsk tripDel locDel vehDel inbCancel aceDel".split(" "));
+if (!CAN_DELETE) {
+  document.documentElement.classList.add("no-del");
+  document.addEventListener("click", (e) => { const el = e.target.closest && e.target.closest("[data-act]"); if (!el || !OWNER_ACTS.has(el.dataset.act)) return; e.preventDefault(); e.stopImmediatePropagation(); toast("Only an owner can delete or cancel", "info"); }, true);
+}
 /* the system admin (an owner) can undo anything in the activity log; in the preview the owner is the admin */
 const ADMIN = ROLE === "owner" && (HOST ? !!ME.admin : true);
 const ROLE_LABEL = { owner: "Owner", staff: "Staff", viewer: "Viewer", accountant: "Accountant" };
@@ -5166,7 +5174,7 @@ function peSum() {
   const low = P.lines.filter((l) => { const cr = l.remove ? 0 : l.crates; if (cr >= l.crates0 - 1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + (cr - l.crates0) * l.upc < -1e-9; });
   return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0) + (P.add || []).reduce((a, x) => a + (x.sap && x.crates > 0 ? +x.crates : 0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
 }
-function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? "Delete this entry" : "Save the correction"}</button>`; }
+function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any && !(d.all && !CAN_DELETE) ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? (CAN_DELETE ? "Delete this entry" : "Only an owner can delete this entry") : "Save the correction"}</button>`; }
 const peRefresh = () => { part("pe-sum", peSum()); part("pe-foot", peFootHtml()); };
 IN.peField = (el) => { S.pe[el.dataset.f] = el.value; peRefresh(); };
 IN.peCrates = (el) => { const l = S.pe.lines[+el.dataset.k]; l.crates = Math.max(0, +el.value || 0); part("pe-l-" + el.dataset.k, peLineSub(l)); peRefresh(); };
@@ -5188,7 +5196,8 @@ function peHpo(sap, pool, id, boxes, now) {
   }
 }
 ACT.peSave = () => {
-  const P = S.pe; if (!P || !peCan()) return; const d = peDiff(); if (!d.any) return; const now = NOW(), notes = [];
+  const P = S.pe; if (!P || !peCan()) return; const d = peDiff(); if (!d.any) return;
+  if (d.all && !CAN_DELETE) { toast("Only an owner can delete a purchase entry", "info"); return; } const now = NOW(), notes = [];
   /* the entry must still be what it was when the sheet opened */
   if (P.lines.some((l) => { const p = D.purchases[l.i]; return !p || p.id !== P.id || p.sap !== l.sap || Math.abs((+p.crates || 0) - l.crates0) > 1e-9; })) { toast("This entry changed in the meantime. Open it again.", "alert"); closeSheet(); return; }
   const adds = (P.add || []).filter((a) => a.crates > 0);
@@ -6265,10 +6274,10 @@ VIEWS.more = () => `<div class="page narrow"><div class="page-head"><h1 class="t
 
 /* ===== ACCOUNT (only on the staff-login page) ===== */
 const ROLE_WHAT = {
-  owner: "Everything, including costs and profit. Can invite people and change their access.",
-  staff: "Orders, dispatch, pick lists, stock and quick commerce. Costs, profit, TOD and logistics are hidden.",
+  owner: "Everything, including costs and profit. The only role that can delete or cancel anything, invite people and change their access.",
+  staff: "Orders, dispatch, pick lists, stock and quick commerce. Costs, profit, TOD and logistics are hidden. Cannot delete or cancel.",
   viewer: "Can see everything, including costs and profit, but cannot change anything.",
-  accountant: "Keeps the books: enters receipts, payments, expenses and journals, invoice numbers and the bank statement. Sees everything else but cannot change orders, stock or setup.",
+  accountant: "Everything staff do (orders, dispatch, stock, quick commerce), sees costs and profit, and keeps the books. Cannot delete or cancel, or manage the team.",
 };
 ACT.account = () => {
   if (!HOST) return;
@@ -6375,7 +6384,7 @@ const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => 
 const VIEW_ACTS = new Set("misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
-const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
+const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
 const viewOK = (el) => CAN_EDIT || (el.dataset.act ? VIEW_ACTS.has(el.dataset.act) || acOK(el.dataset.act) : VIEW_INS.has(el.dataset.in) || acOK(el.dataset.in));
 function viewOnlyMark(root) {
   if (CAN_EDIT || !root || !root.querySelectorAll) return;
@@ -11202,7 +11211,7 @@ function snapshot() {
 const SAVE = { on: false, why: "", version: null, last: null, lastObj: null, undoQ: [], busy: false, again: false, timer: 0, state: "", conflict: false };
 (function initSave() {
   if (!HOST) return;
-  if (!CAN_EDIT && ROLE !== "accountant") { SAVE.why = "view"; return; }
+  if (!CAN_EDIT) { SAVE.why = "view"; return; }
   if (!HOST.save || HOST.version == null) { SAVE.why = "setup"; return; }
   if (DATA_OLD) { SAVE.why = "old"; return; }
   SAVE.on = true; SAVE.version = HOST.version; SAVE.last = snapshot(); try { SAVE.lastObj = JSON.parse(SAVE.last); } catch (e) {}
@@ -11243,6 +11252,7 @@ async function doSave() {
       if ((SAVE.tries || 0) < 4 && (await pullMerge())) { SAVE.tries = (SAVE.tries || 0) + 1; SAVE.busy = false; mergedShow(who); return doSave(); }
       SAVE.conflict = true; setSaveState("conflict"); conflictSheet(m);
     }
+    else if (/OWNER ONLY/.test(m)) { setSaveState("error", "Not saved · only an owner can delete or cancel"); toast("Not saved: only an owner can delete or cancel. Reload to get the latest copy.", "alert"); }
     else setSaveState("error", e && e.network ? "Offline · not saved yet · tap to retry" : "Not saved · tap to retry");
   }
   SAVE.busy = false;

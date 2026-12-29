@@ -782,3 +782,6 @@ table.t .btn-plain:hover { color: var(--tint); }
 .wh-exp td.nowrap { white-space: nowrap; }
 @media (max-width: 520px) { .wh-cl { display: none; } }
 table.t.mom th.fy, table.t.mom td.fy { background: var(--surface-2); font-weight: 600; border-left: 1px solid var(--line); }
+
+/* deleting and cancelling are for owners only */
+.no-del [data-act="cancelOrderAsk"], .no-del [data-act="cancelOrderYes"], .no-del [data-act="qcCancelAsk"], .no-del [data-act="qcCancelPO"], .no-del [data-act="noteCancelAsk"], .no-del [data-act="noteCancelYes"], .no-del [data-act="qrCancel"], .no-del [data-act="distDelete"], .no-del [data-act="tripDelAsk"], .no-del [data-act="tripDel"], .no-del [data-act="locDel"], .no-del [data-act="vehDel"], .no-del [data-act="inbCancel"], .no-del [data-act="aceDel"] { display: none !important; }
