@@ -889,10 +889,10 @@ function filterBar(R) {
   return `<div class="filters" role="group" aria-label="Dashboard filters">
     <label class="fsel">${ic("cal", "sm")}<select class="select" data-in="dashF" data-f="preset" aria-label="Period">${opt(DASH_PRESETS, F.preset)}</select></label>
     ${F.preset === "custom" ? `<span class="fdates"><input class="input" type="date" value="${esc(F.from || R.from)}" max="${ymd(NOW())}" data-in="dashF" data-f="from" aria-label="From"><span class="dim">to</span><input class="input" type="date" value="${esc(F.to || R.to)}" max="${ymd(NOW())}" data-in="dashF" data-f="to" aria-label="To"></span>` : ""}
-    ${["qc", "swiggy", "zepto"].includes(F.ch) ? `<label class="fsel">${ic("bolt", "sm")}<select class="select" data-in="dashF" data-f="ch" aria-label="Platform">${opt([["qc", "Swiggy and Zepto"], ["swiggy", "Swiggy"], ["zepto", "Zepto"]], F.ch)}</select></label>` : ""}
+    <label class="fsel">${ic("bolt", "sm")}<select class="select" data-in="dashF" data-f="ch" aria-label="Channel">${opt(DASH_CHANNELS, F.ch)}</select></label>
     ${F.ch === "all" || F.ch === "gt" ? `<label class="fsel">${ic("people", "sm")}<select class="select" data-in="dashF" data-f="district" aria-label="District">${opt([["all", "All districts"]].concat(districts.map((d) => [d, d])), F.district)}</select></label>` : ""}
     <label class="fsel">${ic("bars", "sm")}<select class="select" data-in="dashF" data-f="by" aria-label="Rank top lists by">${opt([["value", "Top lists by sales (₹)"], ["crates", "Top lists by crates"], ["pieces", "Top lists by pieces"]], dashBy())}</select></label>
-    ${F.preset !== "month" || !["all", "gt", "qc"].includes(F.ch) || F.district !== "all" ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="dashReset">Reset</button>` : ""}
+    ${F.preset !== "month" || F.ch !== "all" || F.district !== "all" ? `<button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="dashReset">Reset</button>` : ""}
   </div>`;
 }
 IN.dashF = (el) => {
@@ -903,11 +903,7 @@ IN.dashF = (el) => {
   if (f === "district" && F.district !== "all" && F.ch === "all") F.ch = "gt";
   render();
 };
-ACT.dashReset = () => { const tab = S.dash.ch === "gt" ? "gt" : ["qc", "swiggy", "zepto"].includes(S.dash.ch) ? "qc" : "all"; S.dash = { preset: "month", ch: tab, district: "all", from: "", to: "", by: S.dash.by || "value" }; render(); };
-/* three dashboards: combined, GT (distributors) and quick commerce (Swiggy and Zepto) */
-const dashTab = () => (S.dash.ch === "gt" ? "gt" : ["qc", "swiggy", "zepto"].includes(S.dash.ch) ? "qc" : "all");
-const dashTabs = () => `<div class="seg dash-tabs" role="tablist">${[["all", "Combined"], ["gt", "GT"], ["qc", "Quick commerce"]].map(([v, l]) => `<button role="tab" data-act="dashTab" data-v="${v}" aria-pressed="${dashTab() === v}">${l}</button>`).join("")}</div>`;
-ACT.dashTab = (el) => { const v = el.dataset.v; S.dash.ch = v; if (v === "qc") S.dash.district = "all"; const y = scrollY; render(); scrollTo(0, y); };
+ACT.dashReset = () => { S.dash = { preset: "month", ch: "all", district: "all", from: "", to: "", by: S.dash.by || "value" }; render(); };
 /* top distributors and products: ranked by rupees or by crates (the filter "Top lists by") */
 const dashBy = () => (["crates", "pieces"].includes(S.dash.by) ? S.dash.by : "value");
 const byCr = () => dashBy() !== "value"; /* ranked by volume (crates or pieces): rupees move to the small line */
@@ -942,7 +938,7 @@ VIEWS.home = () => {
   if (SEE_MONEY) { const pick = (x) => (!x ? null : F.ch === "gt" ? x.gt : F.ch === "all" ? x : x.qc), chL = F.ch === "gt" ? " · GT" : F.ch === "all" ? "" : " · QC";
     const W0 = whCost(R.from, R.to), W = pick(W0), Wp = pick(R.pFrom ? whCost(R.pFrom, R.pTo) : null), wp = W && W.sales > 0 ? W.total / W.sales : null, wpp = Wp && Wp.sales > 0 ? Wp.total / Wp.sales : null; /* GT: own stock against distributor sales; QC: quick commerce stock against Swiggy and Zepto */
     if (W) tiles.push(`<button class="tile" data-act="nav" data-to="warehouse"><div class="tile-label"><span>Warehousing cost${chL}</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${wp != null ? pct(wp, 2) : rs(W.total)}<small>${wp != null ? "of sales" : ""}</small></div>${wp != null && wpp != null ? `<span class="delta ${wp > wpp ? "down" : "up"}">${wp > wpp ? "↑" : "↓"} ${Math.abs((wp - wpp) * 100).toFixed(1)} pts vs ${esc(cmp)}</span>` : ""}<div class="tile-sub">${wp != null ? rs(W.total) + ": s" : "S"}torage ${rs(W.storage)} + handling ${rs(W.handling)}${W.crates > 0 ? " · " + rs2(W.total / W.crates) + " per crate sold" : ""}${(() => { const tm = ymd(NOW()).slice(0, 7); if (R.to !== ymd(NOW()) || R.from.slice(0, 7) !== tm) return ""; const Ex = whExpect(whMonth(tm)); if (!Ex) return ""; const e = F.ch === "gt" ? Ex.gt : F.ch === "all" ? Ex : Ex.qc; return ` · <b>expected ${MONTH_LONG[+tm.slice(5) - 1]} bill ${rs(e.total)}</b> if nothing moves`; })()}${F.ch === "all" ? ` · GT ${rs(W0.gt.total)}${W0.gt.sales > 0 ? " (" + pct(W0.gt.total / W0.gt.sales, 2) + ")" : ""} · QC ${rs(W0.qc.total)}${W0.qc.sales > 0 ? " (" + pct(W0.qc.total / W0.qc.sales, 2) + ")" : ""}` : ""}</div></button>`); }
-  if (SEE_MONEY) { const lg = logiForDash(R.from, R.to, F.ch), lp = R.pFrom ? logiForDash(R.pFrom, R.pTo, F.ch) : null; tiles.push(`<button class="tile" data-act="nav" data-to="logistics"><div class="tile-label"><span>Logistics cost</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${lg.pct != null ? pct(lg.pct, 2) : "–"}<small>of sales</small></div>${lp && lp.pct != null && lg.pct != null ? `<span class="delta ${lg.pct > lp.pct ? "down" : "up"}">${lg.pct > lp.pct ? "↑" : "↓"} ${Math.abs((lg.pct - lp.pct) * 100).toFixed(1)} pts vs ${esc(cmp)}</span>` : ""}<div class="tile-sub">${rs(lg.cost)} on ${lg.n} trip${lg.n === 1 ? "" : "s"}${lg.perCrate != null ? " · " + rs2(lg.perCrate) + " per crate" : ""}${(() => { if (F.ch !== "all" && F.ch !== "gt") return ""; const T = logi().trips.filter((t) => t.date >= R.from && t.date <= R.to && t.type === "GT"), sh = logiStats(T.filter((t) => logiRoute(t) === "Short")), lo = logiStats(T.filter((t) => logiRoute(t) === "Long")); return sh.n || lo.n ? `<br>Short ${sh.pct != null ? pct(sh.pct, 2) : "–"} · Long ${lo.pct != null ? pct(lo.pct, 2) : "–"}` : ""; })()}</div></button>`); }
+  if (SEE_MONEY) { const lg = logiForDash(R.from, R.to, F.ch), lp = R.pFrom ? logiForDash(R.pFrom, R.pTo, F.ch) : null; tiles.push(`<button class="tile" data-act="nav" data-to="logistics"><div class="tile-label"><span>Logistics cost</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${lg.pct != null ? pct(lg.pct, 2) : "–"}<small>of sales</small></div>${lp && lp.pct != null && lg.pct != null ? `<span class="delta ${lg.pct > lp.pct ? "down" : "up"}">${lg.pct > lp.pct ? "↑" : "↓"} ${Math.abs((lg.pct - lp.pct) * 100).toFixed(1)} pts vs ${esc(cmp)}</span>` : ""}<div class="tile-sub">${rs(lg.cost)} on ${lg.n} trip${lg.n === 1 ? "" : "s"}${lg.perCrate != null ? " · " + rs2(lg.perCrate) + " per crate" : ""}</div></button>`); }
   if (SEE_MONEY) tiles.push(tile("stock", "Stock on hand, at cost", lakhS(sv.total), "L", `Own ₹${lakh(sv.own)} L · QC ₹${lakh(sv.qc)} L · today`, ""));
   const pace = R.isMonthToDate ? (() => { const t = NOW(), dim = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); return ` · on pace for ₹${lakh((cur.net / t.getDate()) * dim)} L`; })() : "";
   /* this month: the chart spans the whole month; last month's line runs to its end, this month's stops at today (the figures still compare the same days) */
@@ -977,12 +973,10 @@ VIEWS.home = () => {
     ${priceNudgeHome()}
     <div><div class="group-label"><span>Needs attention today</span></div><div class="attn">${attention(facts).map((a) => `<button class="attn-card" data-act="${a.act || "nav"}" data-to="${a.go || ""}"><span class="attn-ic ${a.cls}">${ic(a.ic)}</span><span class="grow"><div class="attn-title">${esc(a.title)}</div><div class="attn-sub">${esc(a.sub)}</div></span>${ic("chevR", "sm dim")}</button>`).join("")}</div></div>
     <div class="sec-head"><div><div class="section-title">Sales</div><div class="section-sub">Excluding GST · distributor orders count on their dispatch date (orders not yet dispatched are left out), Swiggy and Zepto on their delivery date</div></div></div>
-    ${dashTabs()}
     ${filterBar(R)}
     <div class="card hero"><div class="hero-left"><div class="tile-label">Net sales · ${esc(R.label)}${filterNote ? " · " + esc(filterNote) : ""}</div><div class="hero-figure">₹${lakh(cur.net)}<small>lakh</small></div>${deltaChip(chgTxt(cur.net, prev.net, cmp))}<div class="tile-sub" style="margin-top:6px">${R.pFrom ? `${esc(cmp.replace(/^the /, "The "))}: ₹${lakh(prev.net)} L` : `Since ${fmtDate(R.from)} ${R.from.slice(0, 4)}`}${pace}${fullM ? ` · ${esc(prevMonth)} ended at ₹${lakh(prevFull.net)} L${prevFull.net > 0 ? `, you are at ${pct(cur.net / prevFull.net, 0)} of it` : ""}` : ""}</div></div>
       <div class="hero-right">${n > 1 ? `<div class="legend" style="margin:4px 0 6px 34px"><span><i class="kl" style="background:var(--s-gt)"></i>${esc(R.label)}</span>${R.pFrom ? `<span><i class="kl" style="background:var(--s-prev)"></i>${esc(fullM ? prevCol : cmp.replace(/^the /, ""))}</span>` : ""}<span class="dim">Cumulative ₹ lakh</span></div>${S.chartMode.line === "table" ? `<div style="overflow:auto;max-height:240px">${lineTable}</div>` : lineChart(lineData)}` : `<div class="legend" style="margin:8px 0 10px">Today so far, by channel</div>${bars(barRows)}`}</div></div>
-    <div class="tiles tiles-4">${tiles.join("")}</div>${dashTab() === "qc" ? "" : purBand(R, cmp)}
-    ${dashTab() === "gt" ? gtPanel(R, cur, prev, cmp, dNow, dPrev) : dashTab() === "qc" ? qcPanel(R, cur, prev, cmp) : ""}
+    <div class="tiles tiles-4">${tiles.join("")}</div>${purBand(R, cmp)}
     <div class="grid-2">
       ${chartCard("months", "Sales by month and channel", "₹ lakh · *this month so far" + (filterNote ? " · " + esc(filterNote) : ""), legendSeries, monthChart(months), monthTable)}
       <div class="card"><div class="card-head"><div><div class="card-title">${F.ch === "all" ? "Districts and quick commerce" : showGT ? "By district" : "By platform"}</div><div class="card-sub">${esc(R.label)}${cmp ? " against " + esc(cmp) : ""}</div></div><div class="legend"><span><i style="background:var(--s-gt)"></i>Now</span>${cmp ? `<span><i style="background:var(--s-prev)"></i>Before</span>` : ""}</div></div><div class="card-pad" style="padding-top:10px">${barRows.length ? bars(barRows) : `<div class="empty" style="padding:24px">No sales in this period.</div>`}</div></div>
@@ -996,49 +990,13 @@ VIEWS.home = () => {
     ${momCard(facts)}
   </div>`;
 };
-/* ----- GT dashboard: channel economics, short and long runs, distributor health ----- */
-function dashEcon(R, k, cmp) {
-  if (!SEE_MONEY) return "";
-  const C = misData(R.from, R.to)[k], P = R.pFrom ? misData(R.pFrom, R.pTo)[k] : null;
-  const row = (l, f, o = {}) => { const v = f(C), pv = P ? f(P) : null, ch = pv ? (v - pv) / Math.abs(pv) : null, bad = o.cost ? ch > 0 : ch < 0; return `<tr${o.b ? ' class="strong"' : ""}><td${o.ind ? ' style="padding-left:22px"' : ""}>${o.b ? "<b>" + l + "</b>" : l}</td><td class="r">${o.b ? "<b>" : ""}${v < 0 ? "−" + rs(-v) : rs(v)}${o.b ? "</b>" : ""}</td><td class="r dim">${C.rev ? pct(v / C.rev, 2) : "–"}</td><td class="r">${P ? (pv < 0 ? "−" + rs(-pv) : rs(pv)) : "–"}</td><td class="r nowrap">${ch == null ? "–" : `<span style="color:var(${bad ? "--bad" : "--good"});font-weight:600">${ch > 0 ? "▲" : "▼"} ${pct(Math.abs(ch), 1)}</span>`}</td></tr>`; };
-  const name = k === "gt" ? "GT" : "Quick commerce";
-  return `<div class="card"><div class="card-head"><div><div class="card-title">${name} economics</div><div class="card-sub">${esc(R.label)}${cmp ? " against " + esc(cmp) : ""} · ${k === "gt" ? "all districts" : "Swiggy and Zepto together"} · down to contribution</div></div></div><div class="card-pad" style="padding-top:4px"><div class="table-wrap"><table class="t"><thead><tr><th></th><th class="r">This period</th><th class="r">% of sales</th><th class="r">${esc(cmp || "Before")}</th><th class="r">Change</th></tr></thead><tbody>
-    ${row("Sales", (x) => x.rev, { b: 1 })}${k === "gt" ? row("TOD income", (x) => x.tod, { ind: 1 }) : ""}${row(k === "gt" ? "Gross profit" : `Service fee (${pct(QC_GP_RATE, 0)})`, (x) => x.gp, { b: 1 })}${row("Logistics", (x) => x.logi, { ind: 1, cost: 1 })}${row("Warehousing", (x) => x.wh, { ind: 1, cost: 1 })}${row("Contribution", (x) => x.contrib, { b: 1 })}
-    </tbody></table></div><div class="row-sub" style="margin-top:8px">Contribution = ${k === "gt" ? "gross profit" : "service fee"} − logistics − warehousing. A truck with both channels is shared by the value on board; warehousing by the crates each holds.</div></div></div>`;
-}
-function gtPanel(R, cur, prev, cmp, dNow, dPrev) {
-  const L = logi().trips, T = L.filter((t) => t.date >= R.from && t.date <= R.to && t.type === "GT"), TP = R.pFrom ? L.filter((t) => t.date >= R.pFrom && t.date <= R.pTo && t.type === "GT") : null;
-  const ks = new Set(Object.keys(dNow).concat(Object.keys(dPrev))), c = { grow: 0, drop: 0, fresh: 0, stop: 0 };
-  ks.forEach((k) => { const a = dNow[k] ? dNow[k].value : 0, b = dPrev[k] ? dPrev[k].value : 0; if (a > 0 && b <= 0) c.fresh++; else if (a > 0 && a >= b) c.grow++; else if (a > 0) c.drop++; else if (b > 0) c.stop++; });
-  const never = D.distributors.filter((d) => !ks.has(d.name) && (S.dash.district === "all" || d.district === S.dash.district)).length;
-  const chip = (n, l, cls, show) => `<button class="tile" data-act="seeAll" data-kind="dist" data-show="${show}" style="gap:4px"><div class="tile-label"><span>${l}</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="${cls ? `color:var(${cls})` : ""}">${nf(n)}</div></button>`;
-  return `<div class="grid-2">${dashEcon(R, "gt", cmp)}
-      <div><div class="group-label"><span>Distributors · ${esc(R.label)}${cmp ? " against " + esc(cmp) : ""}</span></div><div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${chip(c.grow, "Growing", "--good", "buy")}${chip(c.drop, "Buying less", "--warn", "buy")}${chip(c.fresh, "New or back", "--tint", "buy")}${chip(c.stop + never, "Not buying", "--bad", "idle")}</div>
-      <div class="row-sub" style="margin-top:8px">${nf(cur.orders.size)} orders · average ${cur.avgOrder ? rs(cur.avgOrder) : "–"} · ${cur.o2dAvg != null ? nf(cur.o2dAvg, 1) + " days from order to dispatch" : ""}${c.stop ? ` · <b style="color:var(--bad)">${c.stop} stopped</b> after buying ${cmp ? "in " + esc(cmp) : "before"}` : ""}</div></div></div>
-    ${SEE_MONEY ? logiRouteCard(T, TP, R.label, cmp || "before", false) : ""}`;
-}
-/* ----- quick commerce dashboard: Swiggy against Zepto, economics, PO pipeline ----- */
-function qcPanel(R, cur, prev, cmp) {
-  const P = (from, to) => { const o = { swiggy: { pos: 0, pcs: 0, acc: 0, v: 0, cr: 0, lapsed: 0, lapsedV: 0 }, zepto: { pos: 0, pcs: 0, acc: 0, v: 0, cr: 0, lapsed: 0, lapsedV: 0 } }; if (!from) return o;
-    D.qcPOs.forEach((p) => { const k = /zepto/i.test(p.platform || "") ? "zepto" : "swiggy", d = (p.deliveredOn || (p.status === "Lapsed" ? p.expiry : "") || "").slice(0, 10); if (!d || d < from || d > to) return; if (p.status === "Lapsed") { o[k].lapsed++; o[k].lapsedV += p.value || 0; } else { o[k].pos++; o[k].v += p.valueAccepted || 0; o[k].cr += p.pcs && p.crates ? (p.crates * (p.pcsAccepted || 0)) / p.pcs : 0; } o[k].pcs += p.pcs || 0; o[k].acc += p.pcsAccepted || 0; });
-    return o; };
-  const A = P(R.from, R.to), B = P(R.pFrom, R.pTo), tot = A.swiggy.v + A.zepto.v;
-  const col = (k) => { const a = A[k], b = B[k], ch = b.v ? (a.v - b.v) / b.v : null; return `<td class="r nowrap"><b>${rs(a.v)}</b>${ch != null ? `<div class="row-sub" style="color:var(${ch >= 0 ? "--good" : "--bad"})">${ch >= 0 ? "▲" : "▼"} ${pct(Math.abs(ch), 1)}</div>` : ""}</td>`; };
-  const r = (l, f) => `<tr><td>${l}</td><td class="r">${f(A.swiggy, "swiggy")}</td><td class="r">${f(A.zepto, "zepto")}</td><td class="r"><b>${f({ pos: A.swiggy.pos + A.zepto.pos, pcs: A.swiggy.pcs + A.zepto.pcs, acc: A.swiggy.acc + A.zepto.acc, v: tot, cr: A.swiggy.cr + A.zepto.cr, lapsed: A.swiggy.lapsed + A.zepto.lapsed, lapsedV: A.swiggy.lapsedV + A.zepto.lapsedV }, "all")}</b></td></tr>`;
-  const platform = `<div class="card"><div class="card-head"><div><div class="card-title">Swiggy against Zepto</div><div class="card-sub">${esc(R.label)} · POs counted on the day they were delivered or lapsed</div></div></div><div class="card-pad" style="padding-top:4px"><div class="table-wrap"><table class="t qc-plat"><thead><tr><th></th><th class="r">Swiggy</th><th class="r">Zepto</th><th class="r">Total</th></tr></thead><tbody>
-    <tr><td><b>Sales</b></td>${col("swiggy")}${col("zepto")}<td class="r"><b>${rs(tot)}</b></td></tr>
-    ${r("Share", (x) => (tot ? pct(x.v / tot, 0) : "–"))}${r("POs delivered", (x) => nf(x.pos))}${r("Average PO", (x) => (x.pos ? rs(x.v / x.pos) : "–"))}${r("Crates", (x) => nf(x.cr, 0))}${r("Fill rate (pieces)", (x) => (x.pcs ? `<span style="color:var(${x.acc / x.pcs < 0.85 ? "--bad" : "--ink"})">${pct(x.acc / x.pcs, 1)}</span>` : "–"))}${r("POs lapsed", (x) => (x.lapsed ? `<span style="color:var(--bad)">${nf(x.lapsed)}<div class="row-sub" style="color:var(--bad)">${rs(x.lapsedV)}</div></span>` : "–"))}
-    </tbody></table></div></div></div>`;
-  const open = openQC(), soon = open.filter((p) => daysLeft(p) <= 1), ov = open.reduce((a, p) => a + (p.value || 0), 0), oc = open.reduce((a, p) => a + (p.crates || 0), 0);
-  const pipe = `<div class="tiles qc-pipe" style="gap:10px;margin-top:14px">
-    <button class="tile" data-act="nav" data-to="quick"><div class="tile-label"><span>Open POs</span>${ic("chevR", "sm dim")}</div><div class="tile-value">${nf(open.length)}</div><div class="tile-sub">${rs(ov)} · ${nf(oc, 0)} crates</div></button>
-    <button class="tile" data-act="nav" data-to="quick"><div class="tile-label"><span>Expiring by tomorrow</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="${soon.length ? "color:var(--bad)" : ""}">${nf(soon.length)}</div><div class="tile-sub">${soon.length ? rs(soon.reduce((a, p) => a + (p.value || 0), 0)) + " at risk" : "Nothing at risk"}</div></button>
-    <div class="tile"><div class="tile-label"><span>Lapsed · ${esc(R.label)}</span></div><div class="tile-value" style="${A.swiggy.lapsed + A.zepto.lapsed ? "color:var(--bad)" : ""}">${nf(A.swiggy.lapsed + A.zepto.lapsed)}</div><div class="tile-sub">${rs(A.swiggy.lapsedV + A.zepto.lapsedV)} of POs not delivered</div></div></div>`;
-  const L = logi().trips, T = L.filter((t) => t.date >= R.from && t.date <= R.to && logiRoute(t) === "QC"), lq = logiStats(T);
-  return `<div class="grid-2"><div>${platform}${pipe}</div>${dashEcon(R, "qc", cmp)}</div>${SEE_MONEY && T.length ? `<div class="row-sub">${nf(lq.n)} quick commerce run${lq.n === 1 ? "" : "s"} · ${rs(lq.cost)} freight · ${lq.pct != null ? pct(lq.pct, 2) + " of the value carried" : ""}${lq.perCrate != null ? " · " + rs2(lq.perCrate) + " a crate" : ""}</div>` : ""}`;
-}
 function momCard(facts) {
-  const months = monthsSeries(facts).map((m) => { const from = m.k + "-01", t = toDate(from), to = ymd(new Date(t.getFullYear(), t.getMonth() + 1, 0)); const s = periodStats(facts, from, to < ymd(NOW()) ? to : ymd(NOW())); s.pur = purchasesIn(from, to).total; s.todRecv = ((D.tod && D.tod.receipts) || []).filter((r) => r.month === m.k).reduce((a, r) => a + (r.amount || 0), 0); s.logi = logiForDash(from, to, S.dash.ch); return { m, s }; });
+  const today = ymd(NOW());
+  const months = monthsSeries(facts).map((m) => { const from = m.k + "-01", t = toDate(from), to = ymd(new Date(t.getFullYear(), t.getMonth() + 1, 0)); const s = periodStats(facts, from, to < today ? to : today); s.pur = purchasesIn(from, to).total; s.todRecv = ((D.tod && D.tod.receipts) || []).filter((r) => r.month === m.k).reduce((a, r) => a + (r.amount || 0), 0); s.logi = logiForDash(from, to, S.dash.ch); return { m, s }; });
+  /* financial years (April to March), one column each, after the months */
+  const fyOf = (k) => { const y = +k.slice(0, 4), mo = +k.slice(5, 7); return mo >= 4 ? y : y - 1; };
+  const fys = [...new Set(months.map(({ m }) => fyOf(m.k)))].map((y) => { const from = y + "-04-01", to = (y + 1) + "-03-31", ks = months.filter(({ m }) => fyOf(m.k) === y).map(({ m }) => m.k); const s = periodStats(facts, from, to < today ? to : today); s.pur = purchasesIn(from, to).total; s.todRecv = ((D.tod && D.tod.receipts) || []).filter((r) => ks.includes(r.month)).reduce((a, r) => a + (r.amount || 0), 0); s.logi = logiForDash(from, to, S.dash.ch); return { m: { label: `FY ${y}-${String(y + 1).slice(2)}${to > today ? "*" : ""}` }, s, fy: 1 }; });
+  const cols = months.concat(fys);
   const rows = [
     ["Net sales", (s) => rs(s.net)], ["Distributor sales (GT)", (s) => rs(s.gt)], ["Swiggy", (s) => rs(s.swiggy)], ["Zepto", (s) => rs(s.zepto)],
     ["GT orders dispatched", (s) => nf(s.orders.size)], ["Average GT order", (s) => rs(s.avgOrder)], ["Active distributors", (s) => nf(s.dists.size)],
@@ -1046,8 +1004,8 @@ function momCard(facts) {
     ["Fill rate, distributors", (s) => (s.fillGT != null ? pct(s.fillGT, 1) : "–")], ["Fill rate, quick commerce", (s) => (s.fillQC != null ? pct(s.fillQC, 1) : "–")],
     ["Logistics cost", (s) => rs(s.logi.cost)], ["Logistics, % of sales carried", (s) => (s.logi.pct != null ? pct(s.logi.pct, 2) : "–")], ["Missed sales (crates)", (s) => nf(s.missed, 1)], ["Returns and credit notes", (s) => rs(s.returns)], ["TOD earned", (s) => rs(s.tod)], ["TOD received from Hangyo", (s) => (s.todRecv ? rs(s.todRecv) : "–")], ["Purchases from Hangyo", (s) => rs(s.pur)],
   ].filter(([l]) => SEE_MONEY || !/profit|margin|logistics|tod|purchases/i.test(l));
-  const table = `<table class="t"><thead><tr><th class="sticky-col">Measure</th>${months.map(({ m }) => `<th class="r">${esc(m.label)}</th>`).join("")}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td class="sticky-col">${esc(l)}</td>${months.map(({ s }) => `<td class="r">${f(s)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-  return `<div class="card"><div class="card-head"><div><div class="card-title">All the numbers, month on month</div><div class="card-sub">${S.dash.ch !== "all" || S.dash.district !== "all" ? "Filtered: " + esc([S.dash.ch !== "all" ? DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1] : "", S.dash.district !== "all" ? S.dash.district : ""].filter(Boolean).join(" · ")) + " · " : ""}*this month so far</div></div></div><div class="card-pad" style="padding-top:8px"><div style="overflow-x:auto;margin:0 -8px">${table}</div></div></div>`;
+  const table = `<table class="t mom"><thead><tr><th class="sticky-col">Measure</th>${cols.map(({ m, fy }) => `<th class="r${fy ? " fy" : ""}">${esc(m.label)}</th>`).join("")}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td class="sticky-col">${esc(l)}</td>${cols.map(({ s, fy }) => `<td class="r${fy ? " fy" : ""}">${f(s)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return `<div class="card"><div class="card-head"><div><div class="card-title">All the numbers, month on month</div><div class="card-sub">${S.dash.ch !== "all" || S.dash.district !== "all" ? "Filtered: " + esc([S.dash.ch !== "all" ? DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1] : "", S.dash.district !== "all" ? S.dash.district : ""].filter(Boolean).join(" · ")) + " · " : ""}*this month so far · FY = financial year, April to March (rates such as margin and fill are for the whole year)</div></div></div><div class="card-pad" style="padding-top:8px"><div style="overflow-x:auto;margin:0 -8px">${table}</div></div></div>`;
 }
 /* ===== STOCK HELD AGAINST SALES =====
    The crates held at the end of each day (worked back from today's stock and the recorded openings through every
@@ -6414,7 +6372,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("dashTab misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
@@ -7217,7 +7175,7 @@ function misBook(X, m) {
 
   /* ===== 1. Executive summary ===== */
   {
-    const S = misSheet(X, "Summary", [34, 15, 15, 15, 15, 13, 4, 44]);
+    const S = misSheet(X, "Dashboard · Combined", [34, 15, 15, 15, 15, 13, 4, 44]);
     S.title(`Monthly MIS · ${R.name}`, sub);
     /* key messages */
     const msg = [], c = C.all, p = P.all, gtSh = c.rev ? C.gt.rev / c.rev : 0;
@@ -7262,9 +7220,156 @@ function misBook(X, m) {
     o("Quick commerce fill rate", C.s.fillQC, P.s.fillQC, MIS_PCT);
     S.blank(10);
     S.section("Contents");
-    [["Channel P&L", "Revenue to contribution for GT, quick commerce and combined; unit economics per crate"], ["Trend", "Six months of revenue, margin, logistics, warehousing and contribution"], ["GT distributors", "Every distributor: revenue, share, profit, change and status; by district"], ["Products", "Product and category mix across both channels, with the 80% line"], ["Quick commerce", "Swiggy and Zepto: revenue, POs, fill rate and channel economics"], ["Logistics", "Freight by channel and transporter, and every trip"], ["Warehousing", "Tropicana storage by week, handling and the day-by-day pallet count"], ["Inventory & service", "Stock held, days of stock, turns, fill rates and missed products"], ["Notes", "How each figure is worked out"]].forEach(([a, b]) => { const r = S.line([a, b, "", "", "", "", "", ""], [], { bold0: 1, c: MIS.ink }); S.merge(r, 1, 7); });
+    [["Dashboard · GT", "Distributors only: profit to contribution, service, short and long runs, distributor health, top products, six months"], ["Dashboard · QC", "Swiggy and Zepto only: profit to contribution, platform comparison, POs, top products, six months"], ["Channel P&L", "Revenue to contribution for GT, quick commerce and combined; unit economics per crate"], ["Trend", "Six months of revenue, margin, logistics, warehousing and contribution"], ["GT distributors", "Every distributor: revenue, share, profit, change and status; by district"], ["Products", "Product and category mix across both channels, with the 80% line"], ["Quick commerce", "Swiggy and Zepto: revenue, POs, fill rate and channel economics"], ["Logistics", "Freight by channel and transporter, and every trip"], ["Warehousing", "Tropicana storage by week, handling and the day-by-day pallet count"], ["Inventory & service", "Stock held, days of stock, turns, fill rates and missed products"], ["Notes", "How each figure is worked out"]].forEach(([a, b]) => { const r = S.line([a, b, "", "", "", "", "", ""], [], { bold0: 1, c: MIS.ink }); S.merge(r, 1, 7); });
     S.blank(10);
     S.note("Amounts marked L are in ₹ lakhs (1 L = ₹1,00,000). GT = general trade (distributors). Quick commerce = Swiggy and Zepto. See the Notes sheet for how each figure is worked out.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 1b. Channel dashboards: GT and quick commerce ===== */
+  const W9 = [34, 14, 14, 13, 14, 14, 13, 14, 14];
+  const chgFmt = (bad, pts) => (pts ? (bad ? MIS_PTSI : MIS_PTS) : bad ? MIS_CHGI : MIS_CHG);
+  const plBlock = (S, k, feeLbl) => {
+    const c = C[k], p = P[k];
+    S.section("Profit and loss", "costs in red when they rise");
+    S.head(["", "This month", cmpTxt, "Change", "% of revenue", "Per crate", "", "", ""]);
+    const L = (lbl, f, o = {}) => { const a = f(c), b = f(p); return S.line([lbl, a, b, misChg(a, b), c.rev ? a / c.rev : null, c.cr ? a / c.cr : null, "", "", ""], ["", MIS_LK, MIS_LK, chgFmt(o.bad), MIS_PCT2, MIS_RSW, "", "", ""], { zebra: 1, b: o.b }); };
+    const R2 = (lbl, f, z, o = {}) => { const a = f(c), b = f(p); return S.line([lbl, a, b, a != null && b != null ? (o.pts ? (a - b) * 100 : misChg(a, b)) : null, "", "", "", "", ""], ["", z, z, chgFmt(o.bad, o.pts), "", "", "", "", ""], { zebra: 1, b: o.b }); };
+    L("Revenue", (x) => x.rev, { b: 1 });
+    if (k === "gt") L("  TOD earned", (x) => x.tod);
+    L(feeLbl, (x) => x.gp, { b: 1 });
+    R2("  Margin", (x) => x.gpPct, MIS_PCT, { pts: 1 });
+    L("Logistics", (x) => x.logi, { bad: 1 });
+    L("Warehousing · storage", (x) => x.store, { bad: 1 });
+    L("Warehousing · handling", (x) => x.hand, { bad: 1 });
+    L("Contribution", (x) => x.contrib, { b: 1 });
+    R2("  Contribution margin", (x) => x.cPct, MIS_PCT2, { pts: 1, b: 1 });
+    S.blank(12);
+  };
+  const keyMsgs = (S, msg) => { S.section("Key messages"); msg.forEach((t, i) => { const r = S.row([S.cell(`${i + 1}.  ${t}`, { wrap: 1, sz: 10, al: "left" })], 16 + 13 * Math.ceil(t.length / 165)); S.merge(r, 0, 8); }); S.blank(12); };
+  const trendBlock = (S, title, rowsT) => {
+    S.section(title, T.some((x) => x.r.to > today) ? "current month is month to date" : "");
+    S.head([""].concat(T.map((x) => x.r.short + (x.r.to > today ? " (MTD)" : ""))).concat(Array(Math.max(0, 8 - T.length)).fill("")));
+    rowsT.forEach(([lbl, f, z, o]) => S.line([lbl].concat(T.map((x) => f(x.d))).concat(Array(Math.max(0, 8 - T.length)).fill("")), [""].concat(T.map(() => z)), Object.assign({ zebra: 1 }, o || {})));
+    S.blank(12);
+  };
+  const prodTop = (S, F0, F1, keep, lbl) => {
+    const g = {}, add = (F, key) => F.forEach((f) => { if (f.kind === "todx" || !(f.sap || f.product) || !keep(f)) return; const k = f.sap || f.product, x = (g[k] = g[k] || { sap: f.sap, name: (f.sap && stkInfo(f.sap).name) || f.product || k, cr: 0, v: 0, pcr: 0, pv: 0 }); if (key) { x.cr += f.crates; x.v += f.value; } else { x.pcr += f.crates; x.pv += f.value; } });
+    add(F0, 1); add(F1, 0);
+    const L = Object.values(g).filter((x) => Math.abs(x.v) > 0.5).sort((a, b) => b.v - a.v), tot = L.reduce((a, x) => a + x.v, 0);
+    S.section(`Top 10 products · ${lbl}`, `${L.length} sold this month`);
+    S.head(["Product", "Class", "Crates", "Revenue", "Share", `Crates · ${cmpTxt}`, `Revenue · ${cmpTxt}`, "Change", ""], ["left", "left"]);
+    L.slice(0, 10).forEach((x) => S.line([x.name, (x.sap && (replBySap[x.sap] || {}).cls) || "", x.cr, x.v, tot ? x.v / tot : null, x.pcr || null, x.pv || null, x.pv ? misChg(x.v, x.pv) : null, ""], ["", "", MIS_DEC, MIS_RS, MIS_PCT, MIS_DEC, MIS_RS, MIS_CHG, ""], { zebra: 1 }));
+    const t10 = L.slice(0, 10).reduce((a, x) => a + x.v, 0);
+    S.total(["Top 10", "", L.slice(0, 10).reduce((a, x) => a + x.cr, 0), t10, tot ? t10 / tot : null, "", "", "", ""], ["", "", MIS_DEC, MIS_RS, MIS_PCT, "", "", "", ""]);
+    S.blank(12);
+  };
+
+  /* --- GT dashboard --- */
+  {
+    const S = misSheet(X, "Dashboard · GT", W9), c = C.gt, p = P.gt;
+    S.title(`GT dashboard · ${R.name}`, sub);
+    /* distributors this month and last */
+    const g = {}, add = (F, key) => F.forEach((f) => { if (f.ch !== "gt" || f.kind === "todx" || !f.dist) return; const x = (g[f.dist] = g[f.dist] || { dist: f.dist, cur: 0, prev: 0, cr: 0, orders: new Set() }); x[key] += f.value; if (key === "cur") { x.cr += f.crates; if (f.kind === "order" || f.kind === "vyapar") x.orders.add(f.ref); } });
+    add(C.s.facts, "cur"); add(P.s.facts, "prev");
+    D.distributors.forEach((d) => { if (!g[d.name]) g[d.name] = { dist: d.name, cur: 0, prev: 0, cr: 0, orders: new Set() }; });
+    const DL = Object.values(g).sort((a, b) => b.cur - a.cur || b.prev - a.prev), dTot = DL.reduce((a, x) => a + x.cur, 0);
+    const st = (x) => (x.cur > 0 && !x.prev ? "New / returning" : x.cur > 0 ? (x.cur >= x.prev ? "Growing" : "Declining") : x.prev > 0 ? "Stopped" : "Not buying");
+    const SG = {}; DL.forEach((x) => { const k = st(x), y = (SG[k] = SG[k] || { n: 0, cur: 0, prev: 0, names: [] }); y.n++; y.cur += x.cur; y.prev += x.prev; y.names.push(x.dist); });
+    const runs = (TR) => { const o = {}; ["Short", "Long", "Not set"].forEach((k) => { o[k] = logiStats(TR.filter((t) => t.type !== "QC" && logiRoute(t) === k)); }); return o; };
+    const RC = runs(C.trips), RP = runs(P.trips);
+    /* key messages */
+    const msg = [];
+    msg.push(`GT revenue ${rs(c.rev)}${p.rev ? `, ${c.rev >= p.rev ? "up" : "down"} ${pct(Math.abs(misChg(c.rev, p.rev)), 1)} vs ${cmpTxt}` : ""}, from ${nf(C.s.dists.size)} distributors and ${nf(C.s.orders.size)} orders (average ${C.s.orders.size ? rs(c.rev / C.s.orders.size) : "–"}).`);
+    msg.push(`Gross profit ${rs(c.gp)} at ${c.gpPct != null ? pct(c.gpPct, 1) : "–"} margin${c.tod ? `, including ${rs(c.tod)} TOD` : ""}; after logistics ${rs(c.logi)} and warehousing ${rs(c.wh)}, contribution is ${misRs(c.contrib)} (${c.cPct != null ? pct(c.cPct, 2) : "–"} of revenue).`);
+    { const one = (x, n) => `${n} cost ${x.pct != null ? pct(x.pct, 2) : "–"} of the value carried (${nf(x.n)} trip${x.n === 1 ? "" : "s"}, ${x.perCrate != null ? rs2(x.perCrate) : "–"} a crate)`;
+      if (RC.Short.n && RC.Long.n) msg.push(`Freight: ${one(RC.Short, "short runs")}; ${one(RC.Long, "long runs")}. Long runs are ${RC.Long.cost + RC.Short.cost > 0 ? pct(RC.Long.cost / (RC.Long.cost + RC.Short.cost), 0) : "–"} of GT truck freight.`);
+      else if (RC.Short.n || RC.Long.n) msg.push(`Freight: ${RC.Short.n ? one(RC.Short, "short runs") + "; no long runs this month" : one(RC.Long, "long runs") + "; no short runs this month"}.`); }
+    const top5 = DL.slice(0, 5).reduce((a, x) => a + x.cur, 0), stopped = SG.Stopped ? SG.Stopped.names : [];
+    msg.push(`The top 5 distributors make ${dTot ? pct(top5 / dTot, 0) : "–"} of GT revenue. ${nf((SG.Growing || {}).n || 0)} grew, ${nf((SG.Declining || {}).n || 0)} bought less${stopped.length ? `, ${stopped.length} stopped (${stopped.slice(0, 4).join(", ")}${stopped.length > 4 ? "…" : ""})` : ""}.`);
+    msg.push(`Service: fill rate ${C.s.fillGT != null ? pct(C.s.fillGT, 1) : "–"} (${nf(C.s.missed, 0)} crates missed); ${C.s.o2dAvg != null ? nf(C.s.o2dAvg, 1) + " days" : "–"} from order to dispatch. Stock held ${nf(c.held || 0, 0)} crates, ${c.days != null ? nf(c.days, 1) : "–"} days of sales.`);
+    keyMsgs(S, msg);
+    plBlock(S, "gt", "Gross profit (incl. TOD)");
+    /* volume and service */
+    S.section("Volume and service");
+    S.head(["", "This month", cmpTxt, "Change", "", "", "", "", ""]);
+    const V = (lbl, a, b, z, o = {}) => S.line([lbl, a, b, a != null && b != null ? (o.pts ? (a - b) * 100 : misChg(a, b)) : null, "", "", "", "", ""], ["", z, z, chgFmt(o.bad, o.pts), "", "", "", "", ""], { zebra: 1 });
+    V("Crates sold", c.cr, p.cr, MIS_NUM); V("Orders dispatched", C.s.orders.size, P.s.orders.size, MIS_NUM); V("Distributors billed", C.s.dists.size, P.s.dists.size, MIS_NUM);
+    V("Average order value", C.s.orders.size ? c.rev / C.s.orders.size : null, P.s.orders.size ? p.rev / P.s.orders.size : null, MIS_RS);
+    V("Fill rate (crates)", C.s.fillGT, P.s.fillGT, MIS_PCT, { pts: 1 }); V("Crates missed", C.s.missed, P.s.missed, MIS_DEC, { bad: 1 }); V("Days from order to dispatch", C.s.o2dAvg, P.s.o2dAvg, '0.0" days"', { bad: 1 });
+    V("Returns and credit notes", C.s.returns || null, P.s.returns || null, MIS_RS, { bad: 1 }); V("Average crates held (own stock)", c.held, p.held, MIS_NUM, { bad: 1 }); V("Days of stock", c.days, p.days, MIS_DEC, { bad: 1 });
+    S.blank(12);
+    /* short and long runs */
+    S.section("Logistics · short and long runs", "% = freight ÷ value on the truck");
+    S.head(["Run", "Trips", "Crates", "Km", "Value carried", "Cost", "Cost %", "Per crate", `Cost % · ${cmpTxt}`]);
+    [["Short", "Short runs (under 260 km)"], ["Long", "Long runs (260 km and more)"], ["Not set", "Km and route not set"]].forEach(([k, lbl]) => { const x = RC[k], y = RP[k]; if (!x.n && !y.n) return; S.line([lbl, x.n, x.crates, x.km || null, x.rev, x.cost, x.pct, x.perCrate, y.pct], ["", MIS_NUM, MIS_NUM, MIS_NUM, MIS_RS, MIS_RS, MIS_PCT2, '"₹"#,##0.00', MIS_PCT2], { zebra: 1 }); });
+    { const all = logiStats(C.trips.filter((t) => t.type !== "QC")), allP = logiStats(P.trips.filter((t) => t.type !== "QC")); S.total(["GT trucks", all.n, all.crates, all.km || null, all.rev, all.cost, all.pct, all.perCrate, allP.pct], ["", MIS_NUM, MIS_NUM, MIS_NUM, MIS_RS, MIS_RS, MIS_PCT2, '"₹"#,##0.00', MIS_PCT2]); }
+    S.blank(6);
+    S.note("Whole trucks that carried GT orders, at their full cost. The P&L above charges GT only its share of trucks that also carried Swiggy / Zepto POs.", 9);
+    S.blank(12);
+    /* distributor health */
+    S.section("Distributor health");
+    S.head(["Status", "Distributors", "Revenue", "Share", `Revenue · ${cmpTxt}`, "Change", "", "", ""]);
+    ["Growing", "Declining", "New / returning", "Stopped", "Not buying"].forEach((k) => { const y = SG[k]; if (!y) return; S.line([k, y.n, y.cur || null, dTot ? y.cur / dTot : null, y.prev || null, y.prev ? misChg(y.cur, y.prev) : null, "", "", ""], ["", MIS_NUM, MIS_RS, MIS_PCT, MIS_RS, MIS_CHG, "", "", ""], { zebra: 1, colors: { 0: k === "Stopped" || k === "Declining" ? MIS.bad : k === "Not buying" ? MIS.grey : MIS.good } }); });
+    S.total(["All distributors", DL.length, dTot, 1, P.gt.rev, misChg(dTot, P.gt.rev), "", "", ""], ["", MIS_NUM, MIS_RS, MIS_PCT, MIS_RS, MIS_CHG, "", "", ""]);
+    S.blank(12);
+    S.section("Top 10 distributors", "full list on the GT distributors sheet");
+    S.head(["Distributor", "District", "Orders", "Crates", "Revenue", "Share", `Revenue · ${cmpTxt}`, "Change", "Status"], ["left", "left"]);
+    DL.filter((x) => x.cur > 0).slice(0, 10).forEach((x) => { const s2 = st(x); S.line([x.dist, districtOf(x.dist), x.orders.size || null, x.cr, x.cur, dTot ? x.cur / dTot : null, x.prev || null, x.prev ? misChg(x.cur, x.prev) : null, s2], ["", "", MIS_NUM, MIS_DEC, MIS_RS, MIS_PCT, MIS_RS, MIS_CHG, ""], { zebra: 1, colors: { 8: s2 === "Declining" ? MIS.bad : MIS.good } }); });
+    S.blank(12);
+    prodTop(S, C.s.facts, P.s.facts, (f) => f.ch === "gt", "GT");
+    trendBlock(S, "GT · six months", [["Revenue", (d) => d.gt.rev, MIS_LK, { b: 1 }], ["Crates sold", (d) => d.gt.cr, MIS_NUM], ["Gross profit", (d) => d.gt.gp, MIS_LK], ["Gross margin", (d) => d.gt.gpPct, MIS_PCT], ["Logistics % of revenue", (d) => (d.gt.rev ? d.gt.logi / d.gt.rev : null), MIS_PCT2], ["Warehousing % of revenue", (d) => (d.gt.rev ? d.gt.wh / d.gt.rev : null), MIS_PCT2], ["Contribution", (d) => d.gt.contrib, MIS_LK, { b: 1 }], ["Contribution margin", (d) => d.gt.cPct, MIS_PCT2], ["Distributors billed", (d) => d.s.dists.size, MIS_NUM], ["Orders dispatched", (d) => d.s.orders.size, MIS_NUM], ["Average order value", (d) => (d.s.orders.size ? d.gt.rev / d.s.orders.size : null), MIS_RS], ["Fill rate", (d) => d.s.fillGT, MIS_PCT], ["Days of stock", (d) => d.gt.days, MIS_DEC]]);
+    S.note("GT = general trade: sales to distributors. Amounts marked L are in ₹ lakhs. A truck with both channels is shared by the value on board; warehousing by the crates each channel holds.", 9);
+    sheets.push(S.build());
+  }
+
+  /* --- quick commerce dashboard --- */
+  {
+    const S = misSheet(X, "Dashboard · QC", W9), c = C.qc, p = P.qc;
+    S.title(`Quick commerce dashboard · ${R.name}`, sub);
+    const plat = (from, to) => { const o = { swiggy: { pos: 0, pcs: 0, acc: 0, lap: 0, lapV: 0, cr: 0 }, zepto: { pos: 0, pcs: 0, acc: 0, lap: 0, lapV: 0, cr: 0 } };
+      D.qcPOs.forEach((q) => { const d = (q.deliveredOn || (q.status === "Lapsed" ? q.expiry : "") || "").slice(0, 10); if (!d || d < from || d > to) return; const k = /zepto/i.test(q.platform || "") ? "zepto" : "swiggy"; if (q.status === "Lapsed") { o[k].lap++; o[k].lapV += q.value || 0; return; } o[k].pos++; o[k].pcs += q.pcs || 0; o[k].acc += q.pcsAccepted || 0; });
+      return o; };
+    const A = plat(C.from, C.to), B = plat(P.from, P.to), sum = (o) => ({ pos: o.swiggy.pos + o.zepto.pos, pcs: o.swiggy.pcs + o.zepto.pcs, acc: o.swiggy.acc + o.zepto.acc, lap: o.swiggy.lap + o.zepto.lap, lapV: o.swiggy.lapV + o.zepto.lapV });
+    const At = sum(A), Bt = sum(B), crBy = { swiggy: 0, zepto: 0 }; C.s.facts.forEach((f) => { if (f.ch === "swiggy" || f.ch === "zepto") crBy[f.ch] += f.crates || 0; });
+    const msg = [], sw = C.s.swiggy, ze = C.s.zepto;
+    msg.push(`Quick commerce revenue ${rs(c.rev)}${p.rev ? `, ${c.rev >= p.rev ? "up" : "down"} ${pct(Math.abs(misChg(c.rev, p.rev)), 1)} vs ${cmpTxt}` : ""}: Swiggy ${rs(sw)} (${c.rev ? pct(sw / c.rev, 0) : "–"}), Zepto ${rs(ze)} (${c.rev ? pct(ze / c.rev, 0) : "–"}). ${C.all.rev ? pct(c.rev / C.all.rev, 0) : "–"} of total revenue.`);
+    msg.push(`Service fee ${rs(c.gp)} (${pct(QC_GP_RATE, 0)}); logistics ${rs(c.logi)} and warehousing ${rs(c.wh)} leave a contribution of ${misRs(c.contrib)} (${c.cPct != null ? pct(c.cPct, 2) : "–"})${c.contrib < 0 ? " — the channel does not yet cover its own storage and freight" : ""}.`);
+    msg.push(`${nf(At.pos)} POs delivered (average ${At.pos ? rs(c.rev / At.pos) : "–"}); fill rate ${At.pcs ? pct(At.acc / At.pcs, 1) : "–"} of pieces ordered (Swiggy ${A.swiggy.pcs ? pct(A.swiggy.acc / A.swiggy.pcs, 1) : "–"}, Zepto ${A.zepto.pcs ? pct(A.zepto.acc / A.zepto.pcs, 1) : "–"}).`);
+    msg.push(At.lap ? `${nf(At.lap)} PO${At.lap > 1 ? "s" : ""} lapsed without delivery, worth ${rs(At.lapV)} (Swiggy ${nf(A.swiggy.lap)}, Zepto ${nf(A.zepto.lap)}).` : "No PO lapsed this month.");
+    msg.push(`Quick commerce stock: ${nf(c.held || 0, 0)} crates on average, ${c.days != null ? nf(c.days, 1) : "–"} days of sales.`);
+    keyMsgs(S, msg);
+    plBlock(S, "qc", `Service fee (${pct(QC_GP_RATE, 0)})`);
+    /* platforms */
+    S.section("Swiggy and Zepto", "POs counted in the month they were delivered or lapsed");
+    S.head(["", "Swiggy", "Zepto", "Total", `Total · ${cmpTxt}`, "Change", "", "", ""]);
+    const PL = (lbl, f, z, o = {}) => { const a = f(A.swiggy, "swiggy"), b = f(A.zepto, "zepto"), t = f(At, "all"), pt = f(Bt, "allP"); S.line([lbl, a, b, t, pt, t != null && pt != null ? (o.pts ? (t - pt) * 100 : misChg(t, pt)) : null, "", "", ""], ["", z, z, z, z, chgFmt(o.bad, o.pts), "", "", ""], { zebra: 1, b: o.b }); };
+    const rv = (x, k) => (k === "swiggy" ? C.s.swiggy : k === "zepto" ? C.s.zepto : k === "all" ? C.s.qc : P.s.qc);
+    PL("Revenue", rv, MIS_LK, { b: 1 });
+    PL("Share of quick commerce", (x, k) => (k === "allP" ? 1 : C.s.qc ? rv(x, k) / C.s.qc : null), MIS_PCT);
+    PL("Crates", (x, k) => (k === "swiggy" || k === "zepto" ? crBy[k] : k === "all" ? c.cr : p.cr), MIS_NUM);
+    PL("POs delivered", (x) => x.pos, MIS_NUM);
+    PL("Average PO value", (x, k) => (x.pos ? rv(x, k) / x.pos : null), MIS_RS);
+    PL("Pieces ordered", (x) => x.pcs, MIS_NUM); PL("Pieces accepted", (x) => x.acc, MIS_NUM);
+    PL("Fill rate (pieces)", (x) => (x.pcs ? x.acc / x.pcs : null), MIS_PCT, { pts: 1 });
+    PL("POs lapsed", (x) => x.lap, MIS_NUM, { bad: 1 }); PL("Value of POs lapsed", (x) => x.lapV, MIS_RS, { bad: 1 });
+    S.blank(12);
+    /* stock and freight */
+    S.section("Stock and freight");
+    S.head(["", "This month", cmpTxt, "Change", "", "", "", "", ""]);
+    const V = (lbl, a, b, z, o = {}) => S.line([lbl, a, b, a != null && b != null ? misChg(a, b) : null, "", "", "", "", ""], ["", z, z, chgFmt(o.bad), "", "", "", "", ""], { zebra: 1 });
+    V("Trips carrying quick commerce", C.lg.nQC, P.lg.nQC, MIS_NUM); V("Freight charged to quick commerce", c.logi, p.logi, MIS_RS, { bad: 1 }); V("Freight per crate", c.cr ? c.logi / c.cr : null, p.cr ? p.logi / p.cr : null, '"₹"#,##0.00', { bad: 1 });
+    V("Warehousing per crate", c.cr ? c.wh / c.cr : null, p.cr ? p.wh / p.cr : null, '"₹"#,##0.00', { bad: 1 }); V("Average crates held", c.held, p.held, MIS_NUM, { bad: 1 }); V("Days of stock", c.days, p.days, MIS_DEC, { bad: 1 });
+    S.blank(12);
+    if (partial) { const open = openQC(), soon = open.filter((q) => daysLeft(q) <= 1);
+      S.section("Open POs today", stampOf(NOW()));
+      S.head(["", "POs", "Value", "Crates", "", "", "", "", ""]);
+      S.line(["Open", open.length, open.reduce((a, q) => a + (q.value || 0), 0), open.reduce((a, q) => a + (q.crates || 0), 0), "", "", "", "", ""], ["", MIS_NUM, MIS_RS, MIS_DEC, "", "", "", "", ""], { zebra: 1 });
+      S.line(["Expiring by tomorrow", soon.length, soon.reduce((a, q) => a + (q.value || 0), 0), soon.reduce((a, q) => a + (q.crates || 0), 0), "", "", "", "", ""], ["", MIS_NUM, MIS_RS, MIS_DEC, "", "", "", "", ""], { zebra: 1, colors: soon.length ? { 0: MIS.bad, 1: MIS.bad } : {} });
+      S.blank(12); }
+    prodTop(S, C.s.facts, P.s.facts, (f) => f.ch === "swiggy" || f.ch === "zepto", "quick commerce");
+    trendBlock(S, "Quick commerce · six months", [["Revenue", (d) => d.qc.rev, MIS_LK, { b: 1 }], ["  Swiggy", (d) => d.s.swiggy, MIS_LK, { c: MIS.grey }], ["  Zepto", (d) => d.s.zepto, MIS_LK, { c: MIS.grey }], ["Share of total revenue", (d) => (d.all.rev ? d.qc.rev / d.all.rev : null), MIS_PCT], ["Crates sold", (d) => d.qc.cr, MIS_NUM], [`Service fee (${pct(QC_GP_RATE, 0)})`, (d) => d.qc.gp, MIS_LK], ["Logistics % of revenue", (d) => (d.qc.rev ? d.qc.logi / d.qc.rev : null), MIS_PCT2], ["Warehousing % of revenue", (d) => (d.qc.rev ? d.qc.wh / d.qc.rev : null), MIS_PCT2], ["Contribution", (d) => d.qc.contrib, MIS_LK, { b: 1 }], ["POs delivered", (d) => d.s.qcDeliveries.size, MIS_NUM], ["Fill rate (pieces)", (d) => d.s.fillQC, MIS_PCT], ["Days of stock", (d) => d.qc.days, MIS_DEC]]);
+    S.note("Quick commerce = Swiggy and Zepto. Revenue is the value they accepted on delivered POs; SahiReach earns the service fee on it. Amounts marked L are in ₹ lakhs.", 9);
     sheets.push(S.build());
   }
 
