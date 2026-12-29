@@ -968,7 +968,7 @@ VIEWS.home = () => {
   return `<div class="page">
     <div class="topbar mob-only"><div class="brand"><img src="${LOGO}" alt=""><div class="brand-name">Sahi<span>Reach</span></div></div><button class="icon-btn" data-act="cmd" aria-label="Search">${ic("search")}</button></div>
     <div class="page-head"><div><div class="eyebrow">${esc(dateStr)}</div><h1 class="title">${greeting()}, ${esc(FIRST)}</h1></div>
-      <div class="head-actions"><button class="btn btn-secondary" data-act="salesShare">${ic("arrowR", "sm")} Share sales</button><button class="btn btn-secondary desk-only" data-act="cmd">${ic("search", "sm")} Search <span class="dim" style="font-weight:500">⌘K</span></button><button class="btn btn-primary" data-act="newOrder">${ic("plus", "sm")} New order</button></div></div>
+      <div class="head-actions">${SEE_MONEY ? `<button class="btn btn-secondary" data-act="misOpen">${ic("doc", "sm")} MIS report</button>` : ""}<button class="btn btn-secondary" data-act="salesShare">${ic("arrowR", "sm")} Share sales</button><button class="btn btn-secondary desk-only" data-act="cmd">${ic("search", "sm")} Search <span class="dim" style="font-weight:500">⌘K</span></button><button class="btn btn-primary" data-act="newOrder">${ic("plus", "sm")} New order</button></div></div>
     ${dataUpdateBanner()}
     ${priceNudgeHome()}
     <div><div class="group-label"><span>Needs attention today</span></div><div class="attn">${attention(facts).map((a) => `<button class="attn-card" data-act="${a.act || "nav"}" data-to="${a.go || ""}"><span class="attn-ic ${a.cls}">${ic(a.ic)}</span><span class="grow"><div class="attn-title">${esc(a.title)}</div><div class="attn-sub">${esc(a.sub)}</div></span>${ic("chevR", "sm dim")}</button>`).join("")}</div></div>
@@ -6367,8 +6367,8 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
-const VIEW_INS = new Set("inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
+const VIEW_ACTS = new Set("misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_INS = new Set("misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || (ROLE === "accountant" && /^ace/.test(n || ""));
 const viewOK = (el) => CAN_EDIT || (el.dataset.act ? VIEW_ACTS.has(el.dataset.act) || acOK(el.dataset.act) : VIEW_INS.has(el.dataset.in) || acOK(el.dataset.in));
@@ -6999,7 +6999,7 @@ function whCost(from, to) {
   let storage = 0, handling = 0; const P = { gt: { s: 0, h: 0 }, qc: { s: 0, h: 0 } };
   for (let m = a.slice(0, 7); m <= b.slice(0, 7); ) {
     const M = whMonth(m);
-    M.weeks.forEach((w) => { for (let d = w.a; d <= w.b; d = addDays(d, 1)) if (d >= a && d <= b) { storage += w.amt / w.len; P.gt.s += w.gt / w.len; P.qc.s += w.qc / w.len; } });
+    M.weeks.forEach((w) => { for (let d = w.a; d <= w.b; d = addDays(d, 1)) if (d >= from && d <= b) { storage += w.amt / w.len; P.gt.s += w.gt / w.len; P.qc.s += w.qc / w.len; } });
     M.hand.forEach((h) => { if (h.d >= a && h.d <= b) { handling += h.amt; P.gt.h += h.gt; P.qc.h += h.qc; } });
     if (M.C.handOut > 0) M.days.forEach((x) => { if (x.d >= a && x.d <= b && x.out > 0.01) { const v = whCeil(x.out / M.C.cpp) * M.C.handOut, g = v * (x.gOut / x.out); handling += v; P.gt.h += g; P.qc.h += v - g; } });
     const [y, mo] = m.split("-").map(Number); m = ymd(new Date(y, mo, 1)).slice(0, 7);
@@ -7058,6 +7058,418 @@ ACT.whExcel = async (el) => {
     ["Week", "Days", "Highest pallets", "Billed pallets", "Amount", "GT", "QC"]].concat(M.weeks.map((w) => [`${dmyOf(w.a)} to ${dmyOf(w.b)}`, w.len, w.peak, w.billed, w.amt, w.gt, w.qc]), [["Storage", "", "", "", M.storage, M.gt.storage, M.qc.storage], [], ["Handling date", "Crates in", "Pallets", "", "Amount", "GT", "QC"]], M.hand.map((h) => [dmyOf(h.d), Math.round(h.crates), h.pallets, "", h.amt, h.gt, h.qc]), [["Handling", "", "", "", M.handling, M.gt.handling, M.qc.handling], ["TOTAL", "", "", "", M.total, M.gt.total, M.qc.total], ["Revenue", "", "", "", H ? Math.round(H.all.sales) : null, H ? Math.round(H.gt.sales) : null, H ? Math.round(H.qc.sales) : null], ["Cost as % of revenue", "", "", "", H && H.all.sales ? stkR2(M.total / H.all.sales * 100) : null, H && H.gt.sales ? stkR2(M.gt.total / H.gt.sales * 100) : null, H && H.qc.sales ? stkR2(M.qc.total / H.qc.sales * 100) : null], [], ["Date", "Opening crates", "In", "Out", "Closing crates", "Chargeable pallets"]], M.days.map((x) => [dmyOf(x.d), Math.round(x.open), Math.round(x.inn), Math.round(x.out), Math.round(x.close), x.pallets]));
   if (await downloadXlsx(el, aoa, [24, 14, 12, 12, 14, 16, 12], `SahiReach warehousing ${mName}.xlsx`, "Warehousing")) toast("Downloaded", "doc");
 };
+/* ===== MONTHLY MIS REPORT (Excel) =====
+   A board-style monthly report for one month: executive summary with key messages, channel P&L (GT, quick commerce,
+   combined) down to contribution after logistics and warehousing, a six-month trend, distributors, products, quick
+   commerce platforms, logistics, warehousing, inventory and service levels, and notes on how every figure is worked
+   out. Built in the browser with xlsx-js-style; numbers come from the same functions as the dashboard, worked out for
+   all channels and districts whatever the dashboard filter shows. */
+const MIS = { ink: "1D1D1F", grey: "6E6E73", line: "D9DDE1", band: "F4F6F7", dark: "0B3D35", tint: "0B7A70", soft: "E3F1EF", good: "1E7B34", bad: "C0392B", amber: "B7791F", white: "FFFFFF" };
+const MIS_RS = '[>=10000000]"₹"##\\,##\\,##\\,##0;[>=100000]"₹"##\\,##\\,##0;"₹"##,##0';
+const MIS_LK = '"₹"#,##0.00" L";[Red]-"₹"#,##0.00" L";"–"'; /* lakhs: the value is divided by 1,00,000 when written */
+const MIS_RSW = '"₹"#,##0;[Red]-"₹"#,##0;"–"';
+const MIS_CHGI = '[Red]"▲ "0.0%;[Color10]"▼ "0.0%;"– "0.0%', MIS_PTSI = '[Red]"▲ "0.00" pts";[Color10]"▼ "0.00" pts";"–"'; /* for costs and stock: up is bad */
+const MIS_L = '"₹"#,##0.00" L"', MIS_PCT = "0.0%", MIS_PCT2 = "0.00%", MIS_CHG = '[Color10]"▲ "0.0%;[Red]"▼ "0.0%;"– "0.0%', MIS_PTS = '[Color10]"▲ "0.00" pts";[Red]"▼ "0.00" pts";"–"', MIS_NUM = "#,##0", MIS_DEC = "#,##0.0", MIS_DATE = "dd-mmm-yy";
+/* the cost of each trip split between GT and quick commerce: a truck carrying both shares it by the value on board */
+function misTripSplit(t) {
+  if (t.cost == null) return { gt: 0, qc: 0 };
+  const os = (t.orders || []).map(orderById).filter(Boolean), qs = (t.qc || []).map((po) => D.qcPOs.find((p) => p.po === po)).filter(Boolean);
+  if (os.length && qs.length) { const g = os.reduce((a, o) => a + (o.value || (linesByOrder[o.id] || []).reduce((s2, l) => s2 + (l.value || 0), 0)), 0), q = qs.reduce((a, p) => a + ((qcTripInfo(p) || {}).revenue || 0), 0); const sh = g + q > 0 ? g / (g + q) : 0.5; return { gt: t.cost * sh, qc: t.cost * (1 - sh) }; }
+  return t.type === "QC" ? { gt: 0, qc: t.cost } : { gt: t.cost, qc: 0 };
+}
+/* everything for one month (or any from..to), unfiltered */
+function misData(from, to) {
+  const keep = { ch: S.dash.ch, district: S.dash.district }; S.dash.ch = "all"; S.dash.district = "all";
+  try {
+    const facts = salesFacts(), s = periodStats(facts, from, to);
+    const trips = logi().trips.filter((t) => t.date >= from && t.date <= to);
+    const lg = { gt: 0, qc: 0, n: trips.length, nGT: 0, nQC: 0, km: 0, missing: trips.filter((t) => t.cost == null).length };
+    trips.forEach((t) => { const x = misTripSplit(t); lg.gt += x.gt; lg.qc += x.qc; lg.km += t.km || 0; if (x.gt > 0) lg.nGT++; if (x.qc > 0) lg.nQC++; });
+    lg.all = lg.gt + lg.qc;
+    const W = whCost(from, to) || { storage: 0, handling: 0, total: 0, gt: { storage: 0, handling: 0, total: 0 }, qc: { storage: 0, handling: 0, total: 0 } };
+    const H = heldStats(from, to);
+    const qcP = { swiggy: { pos: 0, pcs: 0, acc: 0 }, zepto: { pos: 0, pcs: 0, acc: 0 } };
+    D.qcPOs.forEach((p) => { const d = (p.deliveredOn || (p.status === "Lapsed" ? p.expiry : "") || "").slice(0, 10); if (!d || d < from || d > to) return; const k = /zepto/i.test(p.platform || "") ? "zepto" : "swiggy"; qcP[k].pos++; qcP[k].pcs += p.pcs || 0; qcP[k].acc += p.pcsAccepted || 0; });
+    const ch = (k) => {
+      const rev = k === "gt" ? s.gt : k === "qc" ? s.qc : s.net, tod = k === "qc" ? 0 : s.tod, gp = k === "gt" ? s.gpGT : k === "qc" ? s.gpQC : s.gp, cr = k === "gt" ? s.gtCrates : k === "qc" ? s.qcCrates : s.crates;
+      const l = k === "all" ? lg.all : lg[k], w = k === "all" ? W : W[k], contrib = gp - l - w.total;
+      return { rev, tod, cogs: rev + tod - gp, gp, gpPct: rev ? gp / rev : null, cr, logi: l, store: w.storage, hand: w.handling, wh: w.total, contrib, cPct: rev ? contrib / rev : null, held: H ? H[k].held : null, days: H ? H[k].days : null, perCrate: H ? H[k].perCrate : null };
+    };
+    return { from, to, s, facts, trips, lg, W, H, qcP, gt: ch("gt"), qc: ch("qc"), all: ch("all") };
+  } finally { S.dash.ch = keep.ch; S.dash.district = keep.district; }
+}
+/* the months that can be reported: from the first sale to this month */
+function misMonths() {
+  const out = [], first = firstSaleDate(), now = ymd(NOW()).slice(0, 7); if (first === "9999") return [now];
+  for (let m = first.slice(0, 7); m <= now; ) { out.push(m); const [y, mo] = m.split("-").map(Number); m = ymd(new Date(y, mo, 1)).slice(0, 7); }
+  return out.reverse();
+}
+const misRange = (m) => { const [y, mo] = m.split("-").map(Number); return { from: m + "-01", to: ymd(new Date(y, mo, 0)), name: MONTH_LONG[mo - 1] + " " + y, short: MONTH_LONG[mo - 1].slice(0, 3) + " " + String(y).slice(2) }; };
+const misPrevM = (m) => { const [y, mo] = m.split("-").map(Number); return ymd(new Date(y, mo - 2, 1)).slice(0, 7); };
+
+/* ---------- a small styled-sheet builder ---------- */
+function misSheet(X, name, widths) {
+  const rows = [], merges = [], heights = {};
+  const st = (o) => {
+    const s = { font: { name: "Arial", sz: o.sz || 10, bold: !!o.b, italic: !!o.i, color: { rgb: o.c || MIS.ink } }, alignment: { vertical: "center", horizontal: o.al || (o.num ? "right" : "left"), wrapText: !!o.wrap, indent: o.ind || 0 } };
+    s.fill = { patternType: "solid", fgColor: { rgb: o.f || MIS.white } };
+    const bd = {}; if (o.bt) bd.top = { style: o.bt, color: { rgb: o.btc || MIS.line } }; if (o.bb) bd.bottom = { style: o.bb, color: { rgb: o.bbc || MIS.line } }; if (Object.keys(bd).length) s.border = bd;
+    if (o.z) s.numFmt = o.z; return s;
+  };
+  const cell = (v, o = {}) => (v == null || v === "" || (typeof v === "number" && !isFinite(v)) ? { v: o.dash === false ? "" : o.num ? "–" : "", t: "s", s: st(Object.assign({}, o, { al: o.num ? "right" : o.al })) } : typeof v === "number" ? { v: o.z === MIS_LK ? v / 1e5 : v, t: "n", s: st(Object.assign({ num: 1 }, o)) } : { v: String(v), t: "s", s: st(o) });
+  const S = {
+    rows, merges, heights,
+    row(cells, h) { rows.push(cells); if (h) heights[rows.length - 1] = h; return rows.length - 1; },
+    blank(h = 8) { return S.row([], h); },
+    cell,
+    title(t, sub) { S.row([cell("SahiReach LLP · Monthly MIS", { sz: 9, b: 1, c: MIS.tint })], 16); S.row([cell(t, { sz: 18, b: 1, c: MIS.dark })], 28); if (sub) S.row([cell(sub, { sz: 9.5, c: MIS.grey })], 16); S.row(widths.map(() => cell("", { bb: "medium", bbc: MIS.dark })), 6); S.blank(10); },
+    section(t, note) { const r = S.row([cell(t, { sz: 11.5, b: 1, c: MIS.dark })].concat(note ? [] : []), 20); if (note) { rows[r][widths.length - 1] = cell(note, { sz: 8.5, i: 1, c: MIS.grey, al: "right" }); } S.row(widths.map(() => cell("", { bb: "thin", bbc: MIS.tint })), 4); return r; },
+    head(cols, align) { return S.row(cols.map((c, i) => cell(c, { b: 1, c: MIS.white, f: MIS.dark, sz: 9, al: (align && align[i]) || (i ? "right" : "left"), wrap: 1 })), 30); },
+    line(vals, fmts, o = {}) { const r = rows.length; return S.row(vals.map((v, i) => cell(v, Object.assign({ z: fmts && fmts[i], f: o.f || (o.zebra && r % 2 ? MIS.band : MIS.white), b: o.b || (o.bold0 && i === 0), bb: o.bb || "hair", bbc: MIS.line, c: o.colors && o.colors[i] ? o.colors[i] : o.c, ind: i === 0 ? o.ind || 0 : 0, al: o.al && o.al[i], wrap: o.wrap && o.wrap[i] }, typeof v === "number" || (fmts && fmts[i]) ? { num: 1 } : {}))), o.h); },
+    total(vals, fmts) { return S.row(vals.map((v, i) => cell(v, Object.assign({ z: fmts && fmts[i], b: 1, f: MIS.soft, bt: "thin", btc: MIS.dark, bb: "thin", bbc: MIS.dark }, typeof v === "number" || (fmts && fmts[i]) ? { num: 1 } : {}))), 18); },
+    note(t, span) { const r = S.row([cell(t, { sz: 8.5, i: 1, c: MIS.grey, wrap: 1 })], t.length > 140 ? 30 : 15); merges.push({ s: { r, c: 0 }, e: { r, c: (span || widths.length) - 1 } }); return r; },
+    merge(r, c1, c2) { merges.push({ s: { r, c: c1 }, e: { r, c: c2 } }); },
+    build() {
+      const n = Math.max(rows.length + 6, 40), W = widths.length + 2;
+      const aoa = []; for (let r = 0; r < n; r++) { const src = rows[r] || []; const out = []; for (let c = 0; c < W; c++) out.push(src[c] || cell("", { dash: false })); aoa.push(out); }
+      const ws = X.utils.aoa_to_sheet([[""]]);
+      aoa.forEach((row, r) => row.forEach((c, ci) => { ws[X.utils.encode_cell({ r, c: ci })] = c; }));
+      ws["!ref"] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: n - 1, c: W - 1 } });
+      ws["!cols"] = widths.concat([4, 4]).map((w) => ({ wch: w }));
+      ws["!rows"] = Array.from({ length: n }, (_, r) => (heights[r] ? { hpt: heights[r] } : { hpt: 15 }));
+      ws["!merges"] = merges; ws["!margins"] = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 };
+      return { name, ws };
+    },
+  };
+  return S;
+}
+const misChg = (a, b) => (b ? (a - b) / Math.abs(b) : null);
+const misRs = (v) => (v < 0 ? "−" + rs(-v) : rs(v));
+
+/* ---------- the workbook ---------- */
+function misBook(X, m) {
+  const R = misRange(m), pm = misPrevM(m), PR = misRange(pm), today = ymd(NOW()), partial = R.to > today;
+  const C = misData(R.from, partial ? today : R.to), P = misData(PR.from, partial ? ymd(new Date(+PR.from.slice(0, 4), +PR.from.slice(5, 7) - 1, Math.min(+today.slice(8), +PR.to.slice(8)))) : PR.to);
+  const cmpTxt = partial ? `${PR.short} (same days)` : PR.short, sheets = [], co = (D.company || {}).name || "SahiReach LLP";
+  const sub = `${R.name}${partial ? ` · month to date, 1–${+today.slice(8)} ${MONTH_LONG[+m.slice(5) - 1].slice(0, 3)}` : ""} · ${co} · Hangyo super stockist · prepared ${stampOf(NOW())}`;
+  /* six months for the trend, oldest first */
+  const months = []; for (let i = 5, k = m; i >= 0; i--) { months.unshift(k); k = misPrevM(k); }
+  const T = months.map((k) => { const r = misRange(k); return { k, r, d: misData(r.from, r.to > today ? today : r.to) }; }).filter((x) => x.r.from <= today);
+
+  /* ===== 1. Executive summary ===== */
+  {
+    const S = misSheet(X, "Summary", [34, 15, 15, 15, 15, 13, 4, 44]);
+    S.title(`Monthly MIS · ${R.name}`, sub);
+    /* key messages */
+    const msg = [], c = C.all, p = P.all, gtSh = c.rev ? C.gt.rev / c.rev : 0;
+    if (p.rev) msg.push(`Revenue ${c.rev >= p.rev ? "up" : "down"} ${pct(Math.abs(misChg(c.rev, p.rev)), 1)} vs ${cmpTxt} to ${rs(c.rev)}; GT ${pct(gtSh, 0)} of the mix, quick commerce ${pct(1 - gtSh, 0)}.`);
+    else msg.push(`Revenue ${rs(c.rev)}: GT ${pct(gtSh, 0)} of the mix, quick commerce ${pct(1 - gtSh, 0)}.`);
+    msg.push(`Gross profit ${rs(c.gp)} (${c.gpPct != null ? pct(c.gpPct, 1) : "–"} of revenue)${p.gpPct != null && c.gpPct != null ? `, ${c.gpPct >= p.gpPct ? "up" : "down"} ${(Math.abs(c.gpPct - p.gpPct) * 100).toFixed(1)} pts` : ""}. GT earns ${C.gt.gpPct != null ? pct(C.gt.gpPct, 1) : "–"}; quick commerce earns the ${pct(QC_GP_RATE, 0)} service fee.`);
+    msg.push(`Logistics ${rs(c.logi)} (${c.rev ? pct(c.logi / c.rev, 2) : "–"}) and warehousing ${rs(c.wh)} (${c.rev ? pct(c.wh / c.rev, 2) : "–"}) take ${c.gp > 0 ? pct((c.logi + c.wh) / c.gp, 0) : "–"} of gross profit.`);
+    msg.push(`Contribution after logistics and warehousing ${misRs(c.contrib)} (${c.cPct != null ? pct(c.cPct, 2) : "–"}): GT ${misRs(C.gt.contrib)}, quick commerce ${misRs(C.qc.contrib)}${C.qc.contrib < 0 ? " — quick commerce does not yet cover its own storage and freight" : ""}.`);
+    if (c.days != null) msg.push(`Stock held: ${nf(c.held, 0)} crates on average, ${nf(c.days, 1)} days of sales (GT ${C.gt.days != null ? nf(C.gt.days, 1) : "–"}, QC ${C.qc.days != null ? nf(C.qc.days, 1) : "–"}).`);
+    const fill = C.s.fillGT, fq = C.s.fillQC;
+    if (fill != null || fq != null) msg.push(`Service: distributor fill rate ${fill != null ? pct(fill, 1) : "–"} (${nf(C.s.missed, 0)} crates missed); quick commerce fill ${fq != null ? pct(fq, 1) : "–"} of pieces ordered.`);
+    S.section("Key messages");
+    msg.forEach((t, i) => { const r = S.row([S.cell(`${i + 1}.  ${t}`, { wrap: 1, sz: 10, al: "left" })], 16 + 13 * Math.ceil(t.length / 150)); S.merge(r, 0, 7); });
+    S.blank(12);
+    S.section("Headline numbers", partial ? `against ${cmpTxt}` : `against ${PR.name}`);
+    S.head(["", "GT · distributors", "Quick commerce", "Combined", `Combined · ${cmpTxt}`, "Change"]);
+    const k = (lbl, f, z, chz, o) => { const bad = o && o.bad; return S.line([lbl, f(C.gt), f(C.qc), f(C.all), f(P.all), chz === "pts" ? (f(C.all) != null && f(P.all) != null ? (f(C.all) - f(P.all)) * 100 : null) : chz ? misChg(f(C.all), f(P.all)) : null], ["", z, z, z, z, chz === "pts" ? (bad ? MIS_PTSI : MIS_PTS) : bad ? MIS_CHGI : MIS_CHG], Object.assign({ zebra: 1 }, o || {})); };
+    k("Revenue", (x) => x.rev, MIS_LK, 1, { b: 1 });
+    k("Crates sold", (x) => x.cr, MIS_NUM, 1);
+    k("Gross profit (incl. TOD)", (x) => x.gp, MIS_LK, 1);
+    k("Gross margin", (x) => x.gpPct, MIS_PCT, "pts");
+    k("Logistics cost", (x) => x.logi, MIS_LK, 1, { bad: 1 });
+    k("Logistics % of revenue", (x) => (x.rev ? x.logi / x.rev : null), MIS_PCT2, "pts", { bad: 1 });
+    k("Warehousing cost", (x) => x.wh, MIS_LK, 1, { bad: 1 });
+    k("Warehousing % of revenue", (x) => (x.rev ? x.wh / x.rev : null), MIS_PCT2, "pts", { bad: 1 });
+    k("Contribution", (x) => x.contrib, MIS_LK, 1, { b: 1 });
+    k("Contribution margin", (x) => x.cPct, MIS_PCT2, "pts", { b: 1 });
+    k("Average crates held", (x) => x.held, MIS_NUM, 1, { bad: 1 });
+    k("Days of stock", (x) => x.days, MIS_DEC, 1, { bad: 1 });
+    S.blank(12);
+    S.section("Operations");
+    S.head(["", "This month", cmpTxt, "Change", "", ""]);
+    const o = (lbl, a, b, z, bad) => S.line([lbl, a, b, typeof a === "number" && typeof b === "number" ? misChg(a, b) : null, "", ""], ["", z, z, bad ? MIS_CHGI : MIS_CHG, "", ""], { zebra: 1 });
+    o("Distributor orders dispatched", C.s.orders.size, P.s.orders.size, MIS_NUM);
+    o("Distributors billed", C.s.dists.size, P.s.dists.size, MIS_NUM);
+    o("Average order value", C.s.orders.size ? C.gt.rev / C.s.orders.size : null, P.s.orders.size ? P.gt.rev / P.s.orders.size : null, MIS_LK);
+    o("Quick commerce POs delivered", C.s.qcDeliveries.size, P.s.qcDeliveries.size, MIS_NUM);
+    o("Trips", C.lg.n, P.lg.n, MIS_NUM);
+    o("Logistics cost per crate", C.all.cr ? C.lg.all / C.all.cr : null, P.all.cr ? P.lg.all / P.all.cr : null, '"₹"#,##0.00', 1);
+    o("Warehousing cost per crate", C.all.cr ? C.all.wh / C.all.cr : null, P.all.cr ? P.all.wh / P.all.cr : null, '"₹"#,##0.00', 1);
+    o("Distributor fill rate", C.s.fillGT, P.s.fillGT, MIS_PCT);
+    o("Quick commerce fill rate", C.s.fillQC, P.s.fillQC, MIS_PCT);
+    S.blank(10);
+    S.section("Contents");
+    [["Channel P&L", "Revenue to contribution for GT, quick commerce and combined; unit economics per crate"], ["Trend", "Six months of revenue, margin, logistics, warehousing and contribution"], ["GT distributors", "Every distributor: revenue, share, profit, change and status; by district"], ["Products", "Product and category mix across both channels, with the 80% line"], ["Quick commerce", "Swiggy and Zepto: revenue, POs, fill rate and channel economics"], ["Logistics", "Freight by channel and transporter, and every trip"], ["Warehousing", "Tropicana storage by week, handling and the day-by-day pallet count"], ["Inventory & service", "Stock held, days of stock, turns, fill rates and missed products"], ["Notes", "How each figure is worked out"]].forEach(([a, b]) => { const r = S.line([a, b, "", "", "", "", "", ""], [], { bold0: 1, c: MIS.ink }); S.merge(r, 1, 7); });
+    S.blank(10);
+    S.note("Amounts marked L are in ₹ lakhs (1 L = ₹1,00,000). GT = general trade (distributors). Quick commerce = Swiggy and Zepto. See the Notes sheet for how each figure is worked out.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 2. Channel P&L ===== */
+  {
+    const S = misSheet(X, "Channel P&L", [36, 15, 10, 15, 10, 15, 10, 15, 12]);
+    S.title(`Channel P&L · ${R.name}`, sub);
+    S.section("Profit and loss by channel, down to contribution", "% = share of the channel's revenue");
+    S.head(["", "GT · distributors", "% rev", "Quick commerce", "% rev", "Combined", "% rev", `Combined · ${cmpTxt}`, "Change"]);
+    const L = (lbl, f, o = {}) => { const v = (x) => f(x); const pc = (x) => (x.rev ? v(x) / x.rev : null); return S.line([lbl, v(C.gt), pc(C.gt), v(C.qc), pc(C.qc), v(C.all), pc(C.all), v(P.all), misChg(v(C.all), v(P.all))], ["", MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, o.noChg ? "" : MIS_CHG], o); };
+    L("Revenue", (x) => x.rev, { b: 1 });
+    L("TOD and scheme income", (x) => x.tod, { ind: 1 });
+    L("Cost of goods sold", (x) => -x.cogs, { ind: 1 });
+    S.total(["Gross profit", C.gt.gp, C.gt.gpPct, C.qc.gp, C.qc.gpPct, C.all.gp, C.all.gpPct, P.all.gp, misChg(C.all.gp, P.all.gp)], ["", MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, MIS_CHG]);
+    L("Logistics (freight)", (x) => -x.logi, { ind: 1 });
+    L("Warehousing: storage", (x) => -x.store, { ind: 1 });
+    L("Warehousing: handling", (x) => -x.hand, { ind: 1 });
+    S.total(["Contribution", C.gt.contrib, C.gt.cPct, C.qc.contrib, C.qc.cPct, C.all.contrib, C.all.cPct, P.all.contrib, misChg(C.all.contrib, P.all.contrib)], ["", MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, MIS_PCT, MIS_LK, MIS_CHG]);
+    S.blank(12);
+    S.section("Unit economics, per crate sold");
+    S.head(["", "GT · distributors", "", "Quick commerce", "", "Combined", "", `Combined · ${cmpTxt}`, "Change"]);
+    const U = (lbl, f, z) => { const pc = (x) => (x.cr ? f(x) / x.cr : null); S.line([lbl, pc(C.gt), "", pc(C.qc), "", pc(C.all), "", pc(P.all), misChg(pc(C.all), pc(P.all))], ["", z, "", z, "", z, "", z, MIS_CHG], { zebra: 1 }); };
+    U("Revenue per crate", (x) => x.rev, '"₹"#,##0'); U("Gross profit per crate", (x) => x.gp, '"₹"#,##0.00'); U("Logistics per crate", (x) => x.logi, '"₹"#,##0.00'); U("Warehousing per crate", (x) => x.wh, '"₹"#,##0.00'); U("Contribution per crate", (x) => x.contrib, '"₹"#,##0.00;[Red]-"₹"#,##0.00');
+    S.blank(12);
+    S.section("Cost of serving each channel as a share of gross profit");
+    S.head(["", "GT · distributors", "", "Quick commerce", "", "Combined", "", "", ""]);
+    const G = (lbl, f) => S.line([lbl, C.gt.gp > 0 ? f(C.gt) / C.gt.gp : null, "", C.qc.gp > 0 ? f(C.qc) / C.qc.gp : null, "", C.all.gp > 0 ? f(C.all) / C.all.gp : null, "", "", ""], ["", MIS_PCT, "", MIS_PCT, "", MIS_PCT, "", "", ""], { zebra: 1 });
+    G("Logistics ÷ gross profit", (x) => x.logi); G("Warehousing ÷ gross profit", (x) => x.wh); G("Logistics + warehousing ÷ gross profit", (x) => x.logi + x.wh);
+    S.blank(10);
+    S.note(`Quick commerce revenue is the value Swiggy and Zepto accepted; SahiReach's gross profit on it is the ${pct(QC_GP_RATE, 0)} service fee. Logistics on a truck carrying both channels is shared by the value on board. Warehousing is shared by each channel's crates on each week's highest day (storage) and by whose stock came in (handling).`);
+    sheets.push(S.build());
+  }
+
+  /* ===== 3. Six-month trend ===== */
+  {
+    const n = T.length, S = misSheet(X, "Trend", [32].concat(T.map(() => 13)));
+    S.title(`Six-month trend to ${R.name}`, sub);
+    S.section("Revenue, profit and cost to serve by month", T.some((x) => x.r.to > today) ? "current month is month to date" : "");
+    S.head([""].concat(T.map((x) => x.r.short + (x.r.to > today ? " (MTD)" : ""))));
+    const rowT = (lbl, f, z, o) => S.line([lbl].concat(T.map((x) => f(x.d))), [""].concat(T.map(() => z)), Object.assign({ zebra: 1 }, o || {}));
+    rowT("Revenue · GT", (d) => d.gt.rev, MIS_LK); rowT("Revenue · quick commerce", (d) => d.qc.rev, MIS_LK); rowT("Revenue · combined", (d) => d.all.rev, MIS_LK, { b: 1 });
+    rowT("  Swiggy", (d) => d.s.swiggy, MIS_LK, { c: MIS.grey }); rowT("  Zepto", (d) => d.s.zepto, MIS_LK, { c: MIS.grey });
+    rowT("Quick commerce share of revenue", (d) => (d.all.rev ? d.qc.rev / d.all.rev : null), MIS_PCT);
+    rowT("Crates sold", (d) => d.all.cr, MIS_NUM);
+    rowT("Gross profit", (d) => d.all.gp, MIS_LK, { b: 1 }); rowT("Gross margin", (d) => d.all.gpPct, MIS_PCT);
+    rowT("Logistics cost", (d) => d.all.logi, MIS_LK); rowT("Logistics % of revenue", (d) => (d.all.rev ? d.all.logi / d.all.rev : null), MIS_PCT2);
+    rowT("Warehousing cost", (d) => d.all.wh, MIS_LK); rowT("Warehousing % of revenue", (d) => (d.all.rev ? d.all.wh / d.all.rev : null), MIS_PCT2);
+    rowT("Contribution", (d) => d.all.contrib, MIS_LK, { b: 1 }); rowT("Contribution margin", (d) => d.all.cPct, MIS_PCT2, { b: 1 });
+    rowT("Distributors billed", (d) => d.s.dists.size, MIS_NUM); rowT("Orders dispatched", (d) => d.s.orders.size, MIS_NUM);
+    rowT("Distributor fill rate", (d) => d.s.fillGT, MIS_PCT); rowT("Average crates held", (d) => d.all.held, MIS_NUM); rowT("Days of stock", (d) => d.all.days, MIS_DEC);
+    S.blank(10);
+    S.note("Logistics and warehousing are counted from when the tool started recording trips and stock movements; earlier months show what was recorded.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 4. Distributors ===== */
+  {
+    const S = misSheet(X, "GT distributors", [34, 14, 9, 10, 15, 9, 13, 10, 15, 11, 12]);
+    S.title(`GT · distributors · ${R.name}`, sub);
+    const g = {}, gp = {};
+    const add = (F, key) => F.forEach((f) => { if (f.ch !== "gt" || f.kind === "todx" || !f.dist) return; const x = (g[f.dist] = g[f.dist] || { dist: f.dist, cur: 0, prev: 0, cr: 0, gp: 0, orders: new Set(), last: null }); x[key] += f.value; if (key === "cur") { x.cr += f.crates; x.gp += f.noCost ? 0 : f.value + f.tod - f.cost; if (f.kind === "order" || f.kind === "vyapar") x.orders.add(f.ref); } });
+    add(C.s.facts, "cur"); add(P.s.facts, "prev");
+    C.facts.forEach((f) => { if (f.ch === "gt" && f.dist && f.value > 0 && f.date <= C.to && g[f.dist] && (!g[f.dist].last || f.date > g[f.dist].last)) g[f.dist].last = f.date; });
+    D.distributors.forEach((d) => { if (!g[d.name]) g[d.name] = { dist: d.name, cur: 0, prev: 0, cr: 0, gp: 0, orders: new Set(), last: null }; });
+    const lastAny = {}; C.facts.forEach((f) => { if (f.ch === "gt" && f.dist && f.value > 0 && f.date <= C.to && (!lastAny[f.dist] || f.date > lastAny[f.dist])) lastAny[f.dist] = f.date; });
+    const L = Object.values(g).sort((a, b) => b.cur - a.cur || b.prev - a.prev), tot = L.reduce((a, x) => a + x.cur, 0);
+    const st = (x) => (x.cur > 0 && !x.prev ? "New / returning" : x.cur > 0 ? (x.cur >= x.prev ? "Growing" : "Declining") : x.prev > 0 ? "Stopped" : "Not buying");
+    S.section(`${L.filter((x) => x.cur > 0).length} of ${L.length} distributors billed this month`, "sorted by revenue");
+    S.head(["Distributor", "District", "Orders", "Crates", "Revenue", "Share", "Gross profit", "GP %", `Revenue · ${cmpTxt}`, "Change", "Status"], ["left", "left"]);
+    L.forEach((x, i) => { const s2 = st(x); S.line([x.dist, districtOf(x.dist), x.orders.size || null, x.cr || null, x.cur || null, tot ? x.cur / tot : null, x.cur ? x.gp : null, x.cur ? x.gp / x.cur : null, x.prev || null, x.prev ? misChg(x.cur, x.prev) : null, s2], ["", "", MIS_NUM, MIS_DEC, MIS_RS, MIS_PCT, MIS_RSW, MIS_PCT, MIS_RS, MIS_CHG, ""], { zebra: 1, colors: { 10: s2 === "Stopped" || s2 === "Declining" ? MIS.bad : s2 === "Not buying" ? MIS.grey : MIS.good } }); });
+    S.total(["Total", "", C.s.orders.size, C.gt.cr, tot, 1, C.gt.gp, C.gt.gpPct, P.gt.rev, misChg(tot, P.gt.rev), ""], ["", "", MIS_NUM, MIS_DEC, MIS_RS, MIS_PCT, MIS_RSW, MIS_PCT, MIS_RS, MIS_CHG, ""]);
+    S.blank(12);
+    /* districts */
+    const dg = {}; L.forEach((x) => { const k = districtOf(x.dist), y = (dg[k] = dg[k] || { k, cur: 0, prev: 0, cr: 0, n: 0, nb: 0 }); y.cur += x.cur; y.prev += x.prev; y.cr += x.cr; y.n++; if (x.cur > 0) y.nb++; });
+    S.section("By district");
+    S.head(["District", "Distributors", "Billed", "Crates", "Revenue", "Share", "", "", `Revenue · ${cmpTxt}`, "Change", ""], ["left"]);
+    Object.values(dg).sort((a, b) => b.cur - a.cur).forEach((y) => S.line([y.k, y.n, y.nb, y.cr, y.cur, tot ? y.cur / tot : null, "", "", y.prev, misChg(y.cur, y.prev), ""], ["", MIS_NUM, MIS_NUM, MIS_DEC, MIS_RS, MIS_PCT, "", "", MIS_RS, MIS_CHG, ""], { zebra: 1 }));
+    S.blank(10);
+    /* concentration */
+    const top5 = L.slice(0, 5).reduce((a, x) => a + x.cur, 0);
+    S.note(`Concentration: the top 5 distributors make ${tot ? pct(top5 / tot, 0) : "–"} of GT revenue. "Stopped" = bought last month, nothing this month.`);
+    sheets.push(S.build());
+  }
+
+  /* ===== 5. Products ===== */
+  {
+    const S = misSheet(X, "Products", [42, 15, 8, 10, 10, 10, 14, 14, 14, 8, 13]);
+    S.title(`Product mix · ${R.name}`, sub);
+    const g = {}; C.s.facts.forEach((f) => { if (f.kind === "todx" || !(f.sap || f.product)) return; const k = f.sap || f.product, x = (g[k] = g[k] || { sap: f.sap, name: (f.sap && stkInfo(f.sap).name) || f.product || k, gtC: 0, qcC: 0, gtV: 0, qcV: 0, gp: 0 }); if (f.ch === "gt") { x.gtC += f.crates; x.gtV += f.value; x.gp += f.noCost ? 0 : f.value + f.tod - f.cost; } else { x.qcC += f.crates; x.qcV += f.value; x.gp += f.value * QC_GP_RATE; } });
+    const L = Object.values(g).filter((x) => Math.abs(x.gtV + x.qcV) > 0.5).sort((a, b) => b.gtV + b.qcV - (a.gtV + a.qcV)), tot = L.reduce((a, x) => a + x.gtV + x.qcV, 0);
+    let cum = 0;
+    S.section(`${L.length} products sold`, "sorted by revenue");
+    S.head(["Product", "Category", "Class", "Crates · GT", "Crates · QC", "Crates · total", "Revenue · GT", "Revenue · QC", "Revenue · total", "Share", "Cumulative"], ["left", "left", "left"]);
+    L.forEach((x) => { const t = x.gtV + x.qcV; cum += t; S.line([x.name, (x.sap && stkInfo(x.sap).cat) || "", (x.sap && (replBySap[x.sap] || {}).cls) || "", x.gtC || null, x.qcC || null, x.gtC + x.qcC, x.gtV || null, x.qcV || null, t, tot ? t / tot : null, tot ? cum / tot : null], ["", "", "", MIS_DEC, MIS_DEC, MIS_DEC, MIS_RS, MIS_RS, MIS_RS, MIS_PCT, MIS_PCT], { zebra: 1 }); });
+    S.total(["Total", "", "", C.gt.cr, C.qc.cr, C.all.cr, C.gt.rev, C.qc.rev, C.all.rev, 1, ""], ["", "", "", MIS_DEC, MIS_DEC, MIS_DEC, MIS_RS, MIS_RS, MIS_RS, MIS_PCT, ""]);
+    S.blank(12);
+    const cg = {}; L.forEach((x) => { const k = (x.sap && stkInfo(x.sap).cat) || "Other", y = (cg[k] = cg[k] || { k, cr: 0, v: 0, gt: 0, qc: 0 }); y.cr += x.gtC + x.qcC; y.v += x.gtV + x.qcV; y.gt += x.gtV; y.qc += x.qcV; });
+    S.section("By category");
+    S.head(["Category", "", "", "", "", "Crates", "Revenue · GT", "Revenue · QC", "Revenue · total", "Share", ""], ["left"]);
+    Object.values(cg).sort((a, b) => b.v - a.v).forEach((y) => S.line([y.k, "", "", "", "", y.cr, y.gt, y.qc, y.v, tot ? y.v / tot : null, ""], ["", "", "", "", "", MIS_DEC, MIS_RS, MIS_RS, MIS_RS, MIS_PCT, ""], { zebra: 1 }));
+    S.blank(10);
+    const n80 = (() => { let c = 0, i = 0; for (; i < L.length; i++) { c += L[i].gtV + L[i].qcV; if (c >= tot * 0.8) break; } return i + 1; })();
+    S.note(`${n80} of ${L.length} products make 80% of revenue. Class (Hero / Core / Tail) is from the replenishment plan.`);
+    sheets.push(S.build());
+  }
+
+  /* ===== 6. Quick commerce ===== */
+  {
+    const S = misSheet(X, "Quick commerce", [32, 15, 15, 15, 15, 12]);
+    S.title(`Quick commerce · ${R.name}`, sub);
+    S.section("Swiggy and Zepto");
+    S.head(["", "Swiggy", "Zepto", "Total", `Total · ${cmpTxt}`, "Change"]);
+    const q = C.qcP, pq = P.qcP, Q = (lbl, f, z) => { const a = f(q.swiggy, "swiggy", C), b = f(q.zepto, "zepto", C), t = f({ pos: q.swiggy.pos + q.zepto.pos, pcs: q.swiggy.pcs + q.zepto.pcs, acc: q.swiggy.acc + q.zepto.acc }, "all", C), pt = f({ pos: pq.swiggy.pos + pq.zepto.pos, pcs: pq.swiggy.pcs + pq.zepto.pcs, acc: pq.swiggy.acc + pq.zepto.acc }, "all", P); S.line([lbl, a, b, t, pt, misChg(t, pt)], ["", z, z, z, z, MIS_CHG], { zebra: 1 }); };
+    const rev = (x, k, D2) => (k === "all" ? D2.s.qc : D2.s[k]);
+    Q("Revenue (value accepted)", rev, MIS_LK);
+    Q("Share of quick commerce", (x, k, D2) => (D2.s.qc ? rev(x, k, D2) / D2.s.qc : null), MIS_PCT);
+    Q("POs closed", (x) => x.pos, MIS_NUM);
+    Q("Pieces ordered", (x) => x.pcs, MIS_NUM);
+    Q("Pieces accepted", (x) => x.acc, MIS_NUM);
+    Q("Fill rate (accepted ÷ ordered)", (x) => (x.pcs ? x.acc / x.pcs : null), MIS_PCT);
+    Q("Average PO value", (x, k, D2) => (x.pos ? rev(x, k, D2) / x.pos : null), MIS_LK);
+    S.blank(12);
+    S.section("Quick commerce economics");
+    S.head(["", "This month", cmpTxt, "Change", "", ""]);
+    const E = (lbl, a, b, z, bad) => S.line([lbl, a, b, misChg(a, b), "", ""], ["", z, z, bad ? MIS_CHGI : MIS_CHG, "", ""], { zebra: 1 });
+    E("Revenue", C.qc.rev, P.qc.rev, MIS_LK); E(`Service fee (${pct(QC_GP_RATE, 0)})`, C.qc.gp, P.qc.gp, MIS_LK); E("Logistics", C.qc.logi, P.qc.logi, MIS_LK, 1); E("Warehousing", C.qc.wh, P.qc.wh, MIS_LK, 1); E("Contribution", C.qc.contrib, P.qc.contrib, MIS_LK);
+    E("Average crates held", C.qc.held, P.qc.held, MIS_NUM, 1); E("Days of stock", C.qc.days, P.qc.days, MIS_DEC, 1);
+    S.blank(10);
+    S.note("POs are counted in the month they were delivered (or lapsed). Fill rate uses pieces.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 7. Logistics ===== */
+  {
+    const S = misSheet(X, "Logistics", [11, 8, 36, 18, 18, 9, 9, 13, 14, 10, 12, 12]);
+    S.title(`Logistics · ${R.name}`, sub);
+    S.section("Summary");
+    S.head(["", "", "", "GT", "Quick commerce", "", "", "Combined", cmpTxt, "Change", "", ""], ["left"]);
+    const sm = (lbl, a, b, c, p, z, neutral) => { const r = S.line([lbl, "", "", a, b, "", "", c, p, misChg(c, p), "", ""], ["", "", "", z, z, "", "", z, z, neutral ? MIS_CHG : MIS_CHGI, "", ""], { zebra: 1 }); S.merge(r, 0, 2); };
+    sm("Freight cost", C.gt.logi, C.qc.logi, C.all.logi, P.all.logi, MIS_LK);
+    sm("% of revenue", C.gt.rev ? C.gt.logi / C.gt.rev : null, C.qc.rev ? C.qc.logi / C.qc.rev : null, C.all.rev ? C.all.logi / C.all.rev : null, P.all.rev ? P.all.logi / P.all.rev : null, MIS_PCT2);
+    sm("Cost per crate sold", C.gt.cr ? C.gt.logi / C.gt.cr : null, C.qc.cr ? C.qc.logi / C.qc.cr : null, C.all.cr ? C.all.logi / C.all.cr : null, P.all.cr ? P.all.logi / P.all.cr : null, '"₹"#,##0.00');
+    sm("Trips", C.lg.nGT, C.lg.nQC, C.lg.n, P.lg.n, MIS_NUM, 1);
+    sm("Kilometres", null, null, C.lg.km || null, P.lg.km || null, MIS_NUM, 1);
+    S.blank(12);
+    const tr = {}; C.trips.forEach((t) => { const k = t.transporter || "Not set", y = (tr[k] = tr[k] || { k, n: 0, cost: 0, cr: 0, km: 0 }); y.n++; y.cost += t.cost || 0; y.cr += t.crates || 0; y.km += t.km || 0; });
+    S.section("By transporter");
+    S.head(["Transporter", "", "", "", "", "Trips", "Crates", "Cost", "Cost / crate", "Km", "", ""], ["left"]);
+    Object.values(tr).sort((a, b) => b.cost - a.cost).forEach((y) => { const r = S.line([y.k, "", "", "", "", y.n, y.cr, y.cost, y.cr ? y.cost / y.cr : null, y.km || null, "", ""], ["", "", "", "", "", MIS_NUM, MIS_NUM, MIS_RS, '"₹"#,##0.00', MIS_NUM, "", ""], { zebra: 1 }); S.merge(r, 0, 4); });
+    S.blank(12);
+    S.section(`All trips · ${C.trips.length}`);
+    S.head(["Date", "Type", "Sellers", "Route", "Transporter", "Crates", "Km", "Value carried", "Cost", "Cost %", "GT share", "QC share"], ["left", "left", "left", "left", "left"]);
+    C.trips.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((t) => { const x = misTripSplit(t); S.line([ilSerial(t.date), (t.orders || []).length && (t.qc || []).length ? "GT + QC" : t.type, t.sellers || "", t.route || "", t.transporter || "", t.crates, t.km, t.revenue, t.cost, t.revenue && t.cost != null ? t.cost / t.revenue : null, x.gt || null, x.qc || null], [MIS_DATE, "", "", "", "", MIS_DEC, MIS_NUM, MIS_RS, MIS_RS, MIS_PCT2, MIS_RS, MIS_RS], { zebra: 1, al: { 0: "left" } }); });
+    S.total(["Total", "", "", "", "", C.trips.reduce((a, t) => a + (t.crates || 0), 0), C.lg.km, C.trips.reduce((a, t) => a + (t.revenue || 0), 0), C.lg.all, null, C.lg.gt, C.lg.qc], ["", "", "", "", "", MIS_DEC, MIS_NUM, MIS_RS, MIS_RS, "", MIS_RS, MIS_RS]);
+    S.blank(10);
+    if (C.lg.missing) S.note(`${C.lg.missing} trip${C.lg.missing > 1 ? "s have" : " has"} no cost yet and count as ₹0.`);
+    S.note("A truck carrying both distributor orders and Swiggy / Zepto POs is shared between GT and QC by the value on board.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 8. Warehousing ===== */
+  {
+    const S = misSheet(X, "Warehousing", [22, 13, 13, 15, 15, 15, 4, 18]);
+    S.title(`Warehousing · Tropicana cold storage · ${R.name}`, sub);
+    const M = whMonth(m), Cf = M.C, E = whExpect(M);
+    S.section("Summary", `${Cf.cpp} crates a pallet · ₹${Cf.rate} a pallet a week (min ${Cf.minP}) · handling ₹${Cf.handIn} a pallet in`);
+    S.head(["", "", "", "GT", "Quick commerce", "Combined", "", ""]);
+    const w = (lbl, a, b, c, z) => { const r = S.line([lbl, "", "", a, b, c, "", ""], ["", "", "", z, z, z, "", ""], { zebra: 1 }); S.merge(r, 0, 2); };
+    w("Storage", M.gt.storage, M.qc.storage, M.storage, MIS_LK); w("Handling", M.gt.handling, M.qc.handling, M.handling, MIS_LK);
+    const r0 = S.total(["Total", "", "", M.gt.total, M.qc.total, M.total, "", ""], ["", "", "", MIS_LK, MIS_LK, MIS_LK, "", ""]); S.merge(r0, 0, 2);
+    w("% of the channel's revenue", C.gt.rev ? M.gt.total / C.gt.rev : null, C.qc.rev ? M.qc.total / C.qc.rev : null, C.all.rev ? M.total / C.all.rev : null, MIS_PCT2);
+    w("Per crate sold", C.gt.cr ? M.gt.total / C.gt.cr : null, C.qc.cr ? M.qc.total / C.qc.cr : null, C.all.cr ? M.total / C.all.cr : null, '"₹"#,##0.00');
+    w("Average crates held", C.gt.held, C.qc.held, C.all.held, MIS_NUM);
+    if (E) { const r = S.line(["Expected month bill if nothing moves", "", "", E.gt.total, E.qc.total, E.total, "", ""], ["", "", "", MIS_LK, MIS_LK, MIS_LK, "", ""], { b: 1, c: MIS.amber }); S.merge(r, 0, 2); }
+    S.blank(12);
+    S.section("Storage by week", "billed on each week's highest day");
+    S.head(["Week", "Days", "Highest pallets", "Billed pallets", "GT", "Quick commerce", "", "Amount"], ["left"]);
+    M.weeks.forEach((x) => S.line([`${+x.a.slice(8)}–${+x.b.slice(8)} ${MONTH_LONG[+m.slice(5) - 1].slice(0, 3)}${x.open ? " (so far)" : ""}`, x.len, x.peak, x.billed, x.gt, x.qc, "", x.amt], ["", MIS_NUM, MIS_NUM, MIS_NUM, MIS_RS, MIS_RS, "", MIS_RS], { zebra: 1 }));
+    S.total(["Storage", "", "", "", M.gt.storage, M.qc.storage, "", M.storage], ["", "", "", "", MIS_RS, MIS_RS, "", MIS_RS]);
+    S.blank(12);
+    S.section("Handling in");
+    S.head(["Date", "Crates in", "Pallets", "", "GT", "Quick commerce", "", "Amount"], ["left"]);
+    M.hand.forEach((h) => S.line([ilSerial(h.d), h.crates, h.pallets, "", h.gt, h.qc, "", h.amt], [MIS_DATE, MIS_NUM, MIS_NUM, "", MIS_RS, MIS_RS, "", MIS_RS], { zebra: 1, al: { 0: "left" } }));
+    S.total(["Handling", M.hand.reduce((a, h) => a + h.crates, 0), M.hand.reduce((a, h) => a + h.pallets, 0), "", M.hand.reduce((a, h) => a + h.gt, 0), M.hand.reduce((a, h) => a + h.qc, 0), "", M.hand.reduce((a, h) => a + h.amt, 0)], ["", MIS_NUM, MIS_NUM, "", MIS_RS, MIS_RS, "", MIS_RS]);
+    S.blank(12);
+    S.section("Day by day");
+    S.head(["Date", "Opening crates", "In", "Out", "Closing crates", "Chargeable pallets", "", ""], ["left"]);
+    M.days.forEach((x) => S.line([ilSerial(x.d), x.open, x.inn || null, x.out || null, x.close, x.pallets, "", ""], [MIS_DATE, MIS_NUM, MIS_NUM, MIS_NUM, MIS_NUM, MIS_NUM, "", ""], { zebra: 1, al: { 0: "left" } }));
+    S.blank(10);
+    S.note("Worked out from the stock in the order tool, the way Tropicana bills: what comes in counts the same day, what goes out comes off the next day. It can differ a little from Tropicana's own count.");
+    sheets.push(S.build());
+  }
+
+  /* ===== 9. Inventory and service ===== */
+  {
+    const S = misSheet(X, "Inventory & service", [36, 15, 15, 15, 15, 12]);
+    S.title(`Inventory and service levels · ${R.name}`, sub);
+    S.section("Stock held against sales");
+    S.head(["", "GT · own stock", "Quick commerce", "Combined", `Combined · ${cmpTxt}`, "Change"]);
+    const I = (lbl, f, z, bad) => S.line([lbl, f(C.gt), f(C.qc), f(C.all), f(P.all), misChg(f(C.all), f(P.all))], ["", z, z, z, z, bad ? MIS_CHGI : MIS_CHG], { zebra: 1 });
+    I("Average crates held", (x) => x.held, MIS_NUM, 1); I("Crates sold", (x) => x.cr, MIS_NUM); I("Days of stock", (x) => x.days, MIS_DEC, 1);
+    I("Stock turns a year", (x) => (x.days ? 365 / x.days : null), MIS_DEC); I("Sales a month per crate held", (x) => x.perCrate, MIS_RSW);
+    S.blank(12);
+    S.section("Service levels");
+    S.head(["", "This month", cmpTxt, "Change", "", ""]);
+    const V = (lbl, a, b, z, chz) => S.line([lbl, a, b, chz === "pts" ? (a != null && b != null ? (a - b) * 100 : null) : misChg(a, b), "", ""], ["", z, z, chz === "pts" ? MIS_PTS : MIS_CHG, "", ""], { zebra: 1 });
+    V("Distributor fill rate (crates)", C.s.fillGT, P.s.fillGT, MIS_PCT, "pts"); V("Crates missed (asked, not supplied)", C.s.missed, P.s.missed, MIS_DEC);
+    V("Quick commerce fill rate (pieces)", C.s.fillQC, P.s.fillQC, MIS_PCT, "pts"); V("Average days from order to dispatch", C.s.o2dAvg, P.s.o2dAvg, '0.0" days"');
+    V("Returns and credit notes (GT)", C.s.returns || null, P.s.returns || null, MIS_RS);
+    S.blank(12);
+    /* products missed most this month */
+    const mm = {}; D.oos.forEach((o) => { const ord = D.orders.find((x) => x.id === o.id), d = ord && ord.status === "Dispatched" && ord.dispatched ? ord.dispatched.slice(0, 10) : null; if (typeof o.missed !== "number" || !d || d < C.from || d > C.to) return; const k = o.product || o.sap, y = (mm[k] = mm[k] || { k, cr: 0, v: 0, n: 0 }); y.cr += o.missed; y.v += typeof o.value === "number" ? o.value : 0; y.n++; });
+    const ML = Object.values(mm).sort((a, b) => b.cr - a.cr).slice(0, 15);
+    S.section("Most missed products", ML.length ? "top 15 by crates" : "");
+    S.head(["Product", "Orders short", "Crates missed", "Value missed", "", ""], ["left"]);
+    if (ML.length) ML.forEach((y) => S.line([y.k, y.n, y.cr, y.v || null, "", ""], ["", MIS_NUM, MIS_DEC, MIS_RS, "", ""], { zebra: 1 })); else S.line(["Nothing was missed this month.", "", "", "", "", ""], [], { c: MIS.grey });
+    sheets.push(S.build());
+  }
+
+  /* ===== 10. Notes ===== */
+  {
+    const S = misSheet(X, "Notes", [30, 90]);
+    S.title("Notes and definitions", sub);
+    const N = [
+      ["Period", `${R.name}${partial ? ", month to date; the comparison uses the same days of " + PR.name : ", against " + PR.name}.`],
+      ["GT", "General trade: sales to distributors (orders dispatched from the tool, sales imported from Vyapar, and credit / debit notes)."],
+      ["Quick commerce (QC)", "Swiggy and Zepto: the value they accepted on delivered POs, in the month of delivery."],
+      ["Revenue", "Billed value net of returns and credit notes. TOD received is shown separately as income."],
+      ["Gross profit", `GT: revenue + TOD − cost of goods at the SS rate (products without a cost are estimated at the margin of the rest). QC: the ${pct(QC_GP_RATE, 0)} service fee.`],
+      ["Logistics", "Freight cost of trips logged in the Logistics page. A truck with both channels is shared by the value on board. Trips without a cost count as ₹0."],
+      ["Warehousing", "Tropicana storage (pallets of 20 crates, highest day of each week × the weekly rate, at least the minimum pallets) and handling on crates in. Shared between GT and QC by crates held on each week's highest day and by whose stock came in. Rates are on the Warehousing page."],
+      ["Contribution", "Gross profit − logistics − warehousing. Office costs, salaries and interest are not included."],
+      ["Crates held / days of stock", "Average of the crates at Tropicana at the end of each day, worked back from today's stock through every recorded movement. Days of stock = crates held ÷ crates sold a day."],
+      ["Fill rate", "Distributors: crates supplied ÷ crates asked for. Quick commerce: pieces accepted ÷ pieces ordered."],
+      ["Source", `SahiReach Order Tool, ${stampOf(NOW())}. Figures change if records for the month are edited later.`],
+    ];
+    S.head(["Item", "How it is worked out"], ["left", "left"]);
+    N.forEach(([a, b]) => S.line([a, b], [], { zebra: 1, bold0: 1, wrap: { 1: 1 }, h: 6 + 13 * Math.ceil(b.length / 95) }));
+    sheets.push(S.build());
+  }
+  return { sheets, file: `SahiReach MIS ${R.name}.xlsx` };
+}
+ACT.misOpen = () => {
+  const ms = misMonths(), cur = S.misMonth && ms.includes(S.misMonth) ? S.misMonth : ms.length > 1 && +ymd(NOW()).slice(8) < 5 ? ms[1] : ms[0];
+  openSheet("Monthly MIS report", `<div class="card card-pad"><div class="row-sub" style="margin-bottom:12px">A board-ready Excel for one month: summary with key messages, channel P&L (GT, quick commerce and combined) down to contribution, six-month trend, distributors, products, quick commerce, logistics, warehousing, inventory and service levels, and notes.</div>
+    <div class="field"><label class="label" for="mis-month">Month</label><select class="select" id="mis-month" data-in="misMonth">${ms.map((m) => `<option value="${m}" ${m === cur ? "selected" : ""}>${misRange(m).name}${m === ymd(NOW()).slice(0, 7) ? " (month to date)" : ""}</option>`).join("")}</select></div></div>`,
+    `<button class="btn btn-primary" data-act="misExcel">${ic("doc", "sm")} Download Excel</button>`);
+  S.misMonth = cur;
+};
+IN.misMonth = (el) => { S.misMonth = el.value; };
+ACT.misExcel = async (el) => {
+  const m = S.misMonth || ymd(NOW()).slice(0, 7); if (el) el.disabled = true;
+  try { await loadScriptOnce(XLSXS_SRC, () => !!(window.XLSX && window.XLSX.style_version)); }
+  catch (e) { if (el) el.disabled = false; toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
+  try {
+    const X = window.XLSX, B = misBook(X, m), wb = X.utils.book_new();
+    B.sheets.forEach((s) => X.utils.book_append_sheet(wb, s.ws, s.name));
+    wb.Props = { Title: B.file.replace(/\.xlsx$/, ""), Author: (D.company || {}).name || "SahiReach LLP", Company: (D.company || {}).name || "SahiReach LLP" };
+    X.writeFile(wb, B.file, { compression: true, cellStyles: true });
+    logActivity("MIS report downloaded", misRange(m).name, "Excel"); toast("MIS report downloaded", "doc");
+  } catch (e) { console.error(e); toast("Could not make the report: " + e.message, "alert"); }
+  if (el) el.disabled = false;
+};
+
 VIEWS.logistics = () => {
   const L = logi(), F = (S.logi = S.logi || { preset: "all", type: "all", tr: "all" }), R = logiRange(F.preset);
   const trips = logiFilter(L.trips, F, R.from, R.to).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
