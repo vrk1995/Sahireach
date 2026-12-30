@@ -785,3 +785,9 @@ table.t.mom th.fy, table.t.mom td.fy { background: var(--surface-2); font-weight
 
 /* deleting and cancelling are for owners only */
 .no-del [data-act="cancelOrderAsk"], .no-del [data-act="cancelOrderYes"], .no-del [data-act="qcCancelAsk"], .no-del [data-act="qcCancelPO"], .no-del [data-act="noteCancelAsk"], .no-del [data-act="noteCancelYes"], .no-del [data-act="qrCancel"], .no-del [data-act="distDelete"], .no-del [data-act="tripDelAsk"], .no-del [data-act="tripDel"], .no-del [data-act="locDel"], .no-del [data-act="vehDel"], .no-del [data-act="inbCancel"], .no-del [data-act="aceDel"] { display: none !important; }
+
+/* delivery link: progress, and the numbered stops */
+.run-bar { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; margin-top: 12px; }
+.run-bar i { display: block; height: 100%; background: var(--good); border-radius: 4px; transition: width 0.4s var(--ease); }
+.run-no { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--tint-soft); color: var(--tint); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+.run-no.ok { background: var(--good); color: #fff; }

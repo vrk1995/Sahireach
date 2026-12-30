@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<title>SahiReach deliveries</title>
+<meta property="og:title" content="SahiReach deliveries">
+<meta property="og:description" content="Today's stops, maps and phone numbers.">
+<meta property="og:image" content="https://sahireach.com/logo.png">
+<meta name="theme-color" content="#0b7a70">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+/* The driver's page: one column, large type and large buttons, always light so it reads in the sun. */
+:root { color-scheme: light; --bg: #eef1f1; --card: #fff; --ink: #14201f; --ink-2: #55625f; --line: #d9dfde; --tint: #0b7a70; --tint-d: #08625a; --soft: #e2f1ef; --good: #1f7a36; --good-soft: #e3f4e7; --call: #0a5fc2; --warn: #8a4100; --warn-soft: #fff0dc; --bad: #b3001b; --bad-soft: #fde8ea; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+.top { background: var(--tint); color: #fff; padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); }
+.in { max-width: 560px; margin: 0 auto; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand img { width: 40px; height: 40px; object-fit: contain; background: #fff; border-radius: 10px; padding: 4px; }
+.brand b { font-size: 20px; letter-spacing: -0.02em; }
+.brand span { margin-left: auto; font-size: 16px; font-weight: 600; opacity: 0.92; }
+.sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.sum div { background: rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 10px 14px; }
+.sum b { display: block; font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.sum small { font-size: 15px; opacity: 0.95; }
+.bar { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.25); margin-top: 14px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #fff; border-radius: 5px; transition: width 0.4s ease; }
+main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); display: grid; gap: 12px; }
+.card { background: var(--card); border-radius: 18px; padding: 16px; border: 1px solid var(--line); }
+.card.next { border: 3px solid var(--tint); padding: 14px; }
+.flag { display: inline-block; background: var(--tint); color: #fff; font-weight: 700; font-size: 15px; border-radius: 8px; padding: 3px 10px; margin-bottom: 10px; }
+.head { display: flex; gap: 12px; align-items: flex-start; }
+.no { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--soft); color: var(--tint-d); font-size: 22px; font-weight: 700; display: grid; place-items: center; }
+.next .no { background: var(--tint); color: #fff; }
+.who { flex: 1; min-width: 0; }
+.who h2 { font-size: 20px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.who p { color: var(--ink-2); font-size: 16px; }
+.cr { flex: none; text-align: center; background: var(--soft); border-radius: 12px; padding: 6px 12px; color: var(--tint-d); }
+.cr b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cr small { font-size: 14px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px; border-radius: 14px; font-size: 18px; font-weight: 700; text-decoration: none; padding: 8px 12px; text-align: center; line-height: 1.2; }
+.btn svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.btn:active { transform: scale(0.98); }
+.btn:focus-visible, input:focus-visible { outline: 3px solid var(--call); outline-offset: 2px; }
+.map { background: #fff; border: 2px solid var(--tint); color: var(--tint-d); }
+.call { background: #fff; border: 2px solid var(--call); color: var(--call); }
+.off { background: #f1f3f3; border: 2px dashed var(--line); color: var(--ink-2); font-size: 15px; font-weight: 600; }
+.done-btn { background: #fff; border: 2px solid var(--good); color: var(--good); margin-top: 10px; }
+.next .done-btn, .go { background: var(--good); border: 2px solid var(--good); color: #fff; }
+.next .done-btn { min-height: 64px; font-size: 20px; }
+.card.ok { background: var(--good-soft); border-color: #bfe3c8; padding: 12px 14px; }
+.ok .head { align-items: center; }
+.ok .no { background: var(--good); color: #fff; }
+.ok .no svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ok h2 { font-size: 18px; }
+.undo { flex: none; min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 700; font-size: 16px; color: var(--ink-2); text-decoration: underline; }
+.km h2 { font-size: 20px; }
+.km p { color: var(--ink-2); font-size: 16px; margin-top: 2px; }
+.km label { display: block; font-weight: 600; margin: 12px 0 6px; font-size: 16px; }
+.km input { width: 100%; height: 64px; border: 2px solid #9fb0ad; border-radius: 14px; font-size: 30px; font-weight: 700; text-align: center; letter-spacing: 0.04em; background: #fff; font-variant-numeric: tabular-nums; }
+.km .btn { margin-top: 10px; }
+.km .err { color: var(--bad); font-weight: 600; margin-top: 8px; }
+.kmrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 16px; }
+.kmrow b { font-variant-numeric: tabular-nums; }
+.ask { background: var(--warn-soft); color: var(--warn); border-radius: 14px; padding: 14px; font-weight: 600; margin-top: 12px; }
+.note { border-radius: 14px; padding: 12px 14px; font-size: 16px; font-weight: 600; }
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.info { background: #e4eefb; color: #0b4a94; }
+.plain { min-height: 48px; color: var(--ink-2); font-weight: 600; text-decoration: underline; width: 100%; font-size: 16px; }
+.big { text-align: center; padding: 34px 20px; }
+.big .tick { width: 84px; height: 84px; border-radius: 50%; background: var(--good); color: #fff; margin: 0 auto 16px; display: grid; place-items: center; }
+.big .tick svg { width: 46px; height: 46px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.big h1 { font-size: 26px; letter-spacing: -0.02em; }
+.big p { color: var(--ink-2); margin-top: 8px; font-size: 18px; }
+.facts { display: grid; gap: 0; margin-top: 20px; text-align: left; }
+.facts div { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 12px 2px; }
+.facts b { font-variant-numeric: tabular-nums; }
+.spin { width: 38px; height: 38px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--tint); margin: 0 auto 14px; animation: s 0.8s linear infinite; }
+@keyframes s { to { transform: rotate(360deg); } }
+@media (max-width: 350px) { .btn { font-size: 16px; } .cr { padding: 6px 8px; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .spin { animation-duration: 2.4s; } .btn:active { transform: none; } }
+</style>
+</head>
+<body>
+<header class="top"><div class="in"><div class="brand"><img src="/logo.png" alt=""><b>SahiReach</b><span id="date"></span></div><div id="sum"></div></div></header>
+<main id="main" aria-live="polite"><div class="card big"><div class="spin"></div><p>Opening your deliveries…</p></div></main>
+<noscript><p style="padding:20px">Please open this link in Chrome or Safari.</p></noscript>
+<script>
+(function () {
+  "use strict";
+  var API = "https://rfkxgfpoecugcubshwvv.supabase.co/rest/v1/rpc/", KEY = "sb_publishable_vYObsiaY6R2Zb_Yjf-a0hA_kKjo4w2Y";
+  var token = (/^#([0-9a-f]{32})$/.exec(location.hash) || [])[1] || "", view = /[?&]view=1\b/.test(location.search), STORE = "sr.run." + token;
+  var $ = function (id) { return document.getElementById(id); };
+  /* data: what the server last said, with this phone's own taps on top · queue: taps not yet received by the server */
+  var data = null, queue = [], offline = false, busy = false, hold = 0, ui = { editStart: false, end: false, start: "", km: "", ask: null, err: "" };
+
+  var ICON = {
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+    call: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 5.9 5.9l1.6-2.2 4.4 1.7v3.6a2 2 0 0 1-2.2 2A17 17 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2z"/></svg>',
+    tick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.7 4.7L19 7.5"/></svg>'
+  };
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function num(n) { return n == null || isNaN(n) ? "–" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(n); }
+  function time(s) { var d = new Date(s); return isNaN(d) ? "" : d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); }
+  function day(s) { var d = new Date(String(s).slice(0, 10) + "T00:00"); return isNaN(d) ? "" : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); }
+  function crates(n) { return num(n) + (n === 1 ? " crate" : " crates"); }
+
+  /* ---------- talking to the office ---------- */
+  function rpc(fn, body) {
+    var c = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (c) c.abort(); }, 20000);
+    return fetch(API + fn, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: c ? c.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).finally(function () { clearTimeout(t); });
+  }
+  function live() { return !!(data && data.ok && !data.finished); }
+  function keep() {
+    if (view) return;
+    try { if (live() || queue.length) localStorage.setItem(STORE, JSON.stringify({ data: data, queue: queue })); else localStorage.removeItem(STORE); } catch (e) {}
+  }
+  function apply(d, a) {
+    if (!d || !d.ok || d.finished) return d;
+    if (a.t === "done") { d.marks = d.marks || {}; if (!d.marks[a.id]) d.marks[a.id] = a.at; }
+    if (a.t === "undo" && d.marks) delete d.marks[a.id];
+    if (a.t === "start") d.km_start = a.km;
+    if (a.t === "end") { d = { ok: true, finished: true, date: d.date, crates: d.crates, total: d.stops.length, done: Object.keys(d.marks || {}).length, km_start: d.km_start, km_end: a.km }; }
+    return d;
+  }
+  function take(d) { data = d; queue.forEach(function (a) { data = apply(data, a); }); keep(); }
+  function act(a) {
+    if (view) { alert("This is only a preview of what the driver sees."); return; }
+    a.at = new Date().toISOString(); queue.push(a); data = apply(data, a); keep(); hold = Date.now() + 500; render(); flush();
+  }
+  function flush() {
+    if (busy || !queue.length || view) return; busy = true; var n = queue.length;
+    rpc("driver_run_do", { p_token: token, p_acts: queue.slice(0, n) }).then(function (d) { queue = queue.slice(n); offline = false; take(d); busy = false; draw(); if (queue.length) flush(); })
+      .catch(function () { busy = false; offline = true; keep(); draw(); });
+  }
+  function load() {
+    if (busy) return; if (queue.length) { flush(); return; }
+    busy = true;
+    rpc("driver_run_get", { p_token: token, p_look: view }).then(function (d) { busy = false; offline = false; take(d); draw(); if (queue.length) flush(); })
+      .catch(function () { busy = false; offline = true; draw(); });
+  }
+  /* new data must not wipe a number being typed */
+  function draw() { var a = document.activeElement; if (a && a.tagName === "INPUT" && live()) { note(); return; } render(); }
+
+  /* ---------- the screen ---------- */
+  function note() { var n = $("net"); if (!n) return; n.hidden = !(offline || (queue.length && !busy)); n.textContent = queue.length ? "No signal. Your taps are saved on this phone and will be sent when the signal is back." : "No signal. Showing the last saved list."; }
+  function message(title, text, extra) { $("sum").innerHTML = ""; $("main").innerHTML = '<div class="card big"><h1>' + title + "</h1><p>" + text + "</p>" + (extra || "") + "</div>"; }
+  function mapUrl(s) {
+    var to = s.lat != null && s.lng != null ? s.lat + "," + s.lng : s.q ? encodeURIComponent(s.q) : "";
+    return to ? "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + to : "";
+  }
+  function tel(p) { var d = String(p || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "0") d = d.slice(1); if (d.length === 10) d = "91" + d; return d.length >= 8 ? "+" + d : ""; }
+  function stopCard(s, i, next) {
+    var at = data.marks && data.marks[s.id], m = mapUrl(s), t = tel(s.phone);
+    if (at) return '<section class="card ok"><div class="head"><span class="no">' + ICON.tick + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>Delivered " + esc(time(at)) + ' <span style="white-space:nowrap">· ' + crates(s.crates) + '</span></p></div><button class="undo" data-a="undo" data-id="' + esc(s.id) + '" aria-label="Undo delivered for ' + esc(s.name) + '">Undo</button></div></section>';
+    return '<section class="card' + (next ? " next" : "") + '">' + (next ? '<span class="flag">Go here next</span>' : "") +
+      '<div class="head"><span class="no">' + (i + 1) + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + esc(s.place || "") + (s.approx ? (s.place ? " · " : "") + (s.q ? "no exact pin, check the address" : "town only, call for the exact place") : "") + '</p></div><div class="cr"><b>' + num(s.crates) + "</b><small>" + (s.crates === 1 ? "crate" : "crates") + "</small></div></div>" +
+      '<div class="two">' + (m ? '<a class="btn map" href="' + esc(m) + '" target="_blank" rel="noopener">' + ICON.map + "Map</a>" : '<span class="btn off">No map pin</span>') +
+      (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="Call ' + esc(s.name) + '">' + ICON.call + "Call</a>" : '<span class="btn off">No phone number</span>') + "</div>" +
+      '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + "Mark delivered</button></section>";
+  }
+  function kmField(id, val, label) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="7" placeholder="0" value="' + esc(val) + '">'; }
+  function startCard() {
+    if (data.km_start != null && !ui.editStart) return '<section class="card kmrow"><span>Starting km <b>' + num(data.km_start) + '</b></span><button class="undo" data-a="editStart">Change</button></section>';
+    return '<section class="card km"><h2>Starting km</h2><p>Type the number on the vehicle’s meter before you leave.</p>' + kmField("km-start", ui.start, "Meter reading now") + (ui.err && !ui.end ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveStart">Save starting km</button></section>';
+  }
+  function endCard(left) {
+    if (ui.ask) {
+      var d = data.km_start != null ? ui.ask - data.km_start : null;
+      return '<section class="card km"><h2>Is this right?</h2><div class="facts"><div><span>Starting km</span><b>' + num(data.km_start) + "</b></div><div><span>Ending km</span><b>" + num(ui.ask) + "</b></div>" + (d != null ? "<div><span>You drove</span><b>" + num(d) + " km</b></div>" : "") + "</div>" +
+        (d > 1200 ? '<div class="ask">' + num(d) + " km is a lot for one trip. Please check the meter again.</div>" : "") +
+        (left ? '<div class="ask">' + left + (left === 1 ? " delivery is" : " deliveries are") + " not marked delivered. After you finish you cannot change them.</div>" : "") +
+        '<button class="btn go" data-a="finish">Yes, finish the trip</button><button class="btn map" data-a="endBack">No, change it</button></section>';
+    }
+    return '<section class="card km next"><span class="flag">Last step</span><h2>Ending km</h2><p>When you are back, type the number on the meter.</p>' + (data.km_start == null ? kmField("km-start2", ui.start, "Meter at the start") : "") + kmField("km-end", ui.km, "Meter reading now") + (ui.err ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveEnd">Next</button>' + (left ? '<button class="plain" data-a="endClose">Not yet, go back to deliveries</button>' : "") + "</section>";
+  }
+  function render() {
+    if (!token) return message("This link is not complete", "Open the full link you were sent on WhatsApp.");
+    if (!data) { if (offline) message("No internet", "Check your signal, then try again.", '<button class="btn go" style="margin-top:18px" data-a="retry">Try again</button>'); return; }
+    if (!data.ok) return message("This link has ended", data.reason === "missing" ? "The link is not right, or it was removed. Ask SahiReach to send it again." : "It worked only for a limited time. If you still have deliveries, ask SahiReach for a new link.");
+    $("date").textContent = day(data.date);
+    if (data.finished) {
+      var dr = data.km_start != null && data.km_end != null ? data.km_end - data.km_start : null; $("sum").innerHTML = "";
+      $("main").innerHTML = '<div class="note warn" id="net" hidden></div><div class="card big"><div class="tick">' + ICON.tick + "</div><h1>Trip finished</h1><p>Thank you. You can close this page.</p><div class=\"facts\"><div><span>Delivered</span><b>" + num(data.done) + " of " + num(data.total) + "</b></div><div><span>Crates carried</span><b>" + num(data.crates) + "</b></div>" + (dr != null ? "<div><span>Km driven</span><b>" + num(dr) + " km</b></div>" : "") + "</div></div>";
+      return note();
+    }
+    var st = data.stops || [], mk = data.marks || {}, done = st.filter(function (s) { return mk[s.id]; }), left = st.length - done.length, next = st.find(function (s) { return !mk[s.id]; });
+    $("sum").innerHTML = '<div class="sum"><div><b>' + num(data.crates) + "</b><small>crates in total</small></div><div><b>" + done.length + " of " + st.length + '</b><small>delivered</small></div></div><div class="bar" role="progressbar" aria-label="Deliveries done" aria-valuemin="0" aria-valuemax="' + st.length + '" aria-valuenow="' + done.length + '"><i style="width:' + (st.length ? (done.length / st.length) * 100 : 0) + '%"></i></div>';
+    var y = window.scrollY, ending = !left || ui.end;
+    $("main").innerHTML = (view ? '<div class="note info">Preview. This is what the driver sees; the buttons do not save anything here.</div>' : "") + '<div class="note warn" id="net" role="status" hidden></div>' + (ending && data.km_start == null ? "" : startCard()) + (ending ? endCard(left) : "") +
+      st.map(function (s, i) { return stopCard(s, i, s === next && !ending); }).join("") +
+      (!ending ? '<button class="plain" data-a="endOpen">Finish the trip early</button>' : "");
+    window.scrollTo(0, y); note();
+  }
+  function digits(id) { var e = $(id), v = e ? e.value.replace(/\D/g, "") : ""; return v ? Number(v) : null; }
+  document.addEventListener("input", function (e) { var t = e.target, v = t.value.replace(/\D/g, ""); if (v !== t.value) t.value = v; if (t.id === "km-end") ui.km = v; else ui.start = v; });
+  document.addEventListener("keydown", function (e) { if (e.key !== "Enter" || e.target.tagName !== "INPUT") return; e.preventDefault(); var b = e.target.closest(".km").querySelector(".go"); if (b) b.click(); });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-a]"); if (!b) return; var a = b.dataset.a, id = b.dataset.id;
+    if ((a === "done" || a === "undo") && Date.now() < hold) return; /* the list just moved: a second tap would land on the next stop */
+    if (a === "retry") { location.reload(); return; }
+    if (a === "done") { act({ t: "done", id: id }); if (navigator.vibrate) navigator.vibrate(40); var n = document.querySelector(".next"); if (n) n.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
+    if (a === "undo") { act({ t: "undo", id: id }); return; }
+    ui.err = "";
+    if (a === "editStart") { ui.editStart = true; ui.start = String(data.km_start); render(); var i = $("km-start"); if (i) i.focus(); return; }
+    if (a === "saveStart") { var s = digits("km-start"); if (s == null) { ui.err = "Type the number on the meter."; render(); return; } ui.editStart = false; ui.start = ""; act({ t: "start", km: s }); return; }
+    if (a === "endOpen") { ui.end = true; render(); window.scrollTo(0, 0); return; }
+    if (a === "endClose") { ui.end = false; render(); return; }
+    if (a === "endBack") { ui.ask = null; render(); return; }
+    if (a === "saveEnd") {
+      var st = data.km_start != null ? data.km_start : digits("km-start2"), en = digits("km-end");
+      if (st == null) ui.err = "Type the meter reading at the start too."; else if (en == null) ui.err = "Type the number on the meter."; else if (en < st) ui.err = "The ending km is less than the starting km (" + num(st) + "). Please check.";
+      if (ui.err) { render(); return; }
+      if (data.km_start == null) { if (view) { act({}); return; } ui.start = ""; act({ t: "start", km: st }); }
+      ui.ask = en; render(); window.scrollTo(0, 0); return;
+    }
+    if (a === "finish") { var k = ui.ask; if (view) { act({}); return; } ui.ask = null; act({ t: "end", km: k }); window.scrollTo(0, 0); }
+  });
+
+  window.addEventListener("online", load);
+  window.addEventListener("hashchange", function () { location.reload(); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && token) load(); });
+  setInterval(function () { if (!token || document.visibilityState !== "visible") return; if (queue.length) flush(); else if (!data || (live() && Date.now() % 60000 < 15000)) load(); }, 15000);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/delivery/sw.js", { scope: "/delivery/" }).catch(function () {});
+
+  if (token && !view) { try { var c = JSON.parse(localStorage.getItem(STORE)); if (c && c.data) { data = c.data; queue = c.queue || []; } } catch (e) {} }
+  render(); if (token) load();
+})();
+</script>
+</body>
+</html>

@@ -1520,7 +1520,7 @@ function ordersList() {
   const wayTop = !way ? "" : (() => { const ws = list.map((o) => WF[o.id]).filter(Boolean); return `<div class="banner info">${ic("truck", "sm")}<span>Showing each pending order's value <b>if it waits for the stock on the way</b>: ${ws.length} order${ws.length === 1 ? "" : "s"} get ${nf(ws.reduce((a, w) => a + w.crates, 0), 1)} more crates${SEE_MONEY ? `, worth ${rs(ws.reduce((a, w) => a + w.value, 0))}` : ""}. Older orders get the stock first.</span></div>`; })();
   const groups = []; let cur = null;
   list.forEach((o) => { const k = dayKey(toDate(when(o))); if (!cur || cur.k !== k) { cur = { k, label: (byDisp ? "Dispatched " : "") + dayLabel(when(o)).replace(/^(Today|Yesterday)$/, (m) => (byDisp ? m.toLowerCase() : m)), items: [] }; groups.push(cur); } cur.items.push(o); });
-  return wayTop + groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + val(o), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${o.status === "On hold" && o.hold ? `<span class="pill warn" style="height:20px;font-size:11px">On hold</span> ${esc(o.hold.reason || "")} · ` : ""}${backPill(o) ? backPill(o) + " " : ""}${WF && WF[o.id] && !way ? `<span class="pill tint" title="Products this order missed are on the way">+${nf(WF[o.id].crates, 1)} cr on the way</span> ` : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${statusPill(o.status)}</span>${way && WF[o.id] ? `<span style="text-align:right"><span class="row-value" style="display:block">${rs(val(o))}</span><span class="row-sub" style="color:var(--tint);font-weight:600">+${rs(WF[o.id].value)} · was ${rs(o.value)}</span></span>` : `<span class="row-value">${rs(o.value)}</span>`}${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
+  return wayTop + groups.map((g) => `<div><div class="group-label"><span>${esc(g.label)}</span><span class="num">${g.items.length} order${g.items.length > 1 ? "s" : ""} · ${rs(g.items.reduce((a, o) => a + val(o), 0))}</span></div><div class="group">${g.items.map((o) => `<button class="row" data-act="orderSheet" data-id="${esc(o.id)}"><span class="avatar soft">${esc(initials(o.dist))}</span><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub clip">${o.status === "On hold" && o.hold ? `<span class="pill warn" style="height:20px;font-size:11px">On hold</span> ${esc(o.hold.reason || "")} · ` : ""}${backPill(o) ? backPill(o) + " " : ""}${WF && WF[o.id] && !way ? `<span class="pill tint" title="Products this order missed are on the way">+${nf(WF[o.id].crates, 1)} cr on the way</span> ` : ""}${byDisp ? "Ordered " + fmtDT(o.time) : fmtTime(o.time)}${!byDisp && o.status === "Dispatched" && o.dispatched ? " · dispatched " + fmtDT(o.dispatched) : ""}${o.status === "Dispatched" && RUNS.order[o.id] ? ` · <span style="color:var(--good);font-weight:600">delivered ${fmtTime(RUNS.order[o.id].at)}</span>` : ""} · ${o.lines} line${o.lines === 1 ? "" : "s"} · ${nf(o.crates)} crates${o.timesEdited ? " · edited" : ""}</div></span><span class="row-end"><span class="c-hide">${orderPill(o)}</span>${way && WF[o.id] ? `<span style="text-align:right"><span class="row-value" style="display:block">${rs(val(o))}</span><span class="row-sub" style="color:var(--tint);font-weight:600">+${rs(WF[o.id].value)} · was ${rs(o.value)}</span></span>` : `<span class="row-value">${rs(o.value)}</span>`}${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`).join("");
 }
 VIEWS.orders = () => {
   const count = (s) => D.orders.filter((o) => o.status === s).length;
@@ -1541,13 +1541,14 @@ function showOrder(id, confirmCancel, confirmUndo) {
   if (o.edited) tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>Edited${o.timesEdited > 1 ? " " + o.timesEdited + " times" : ""}</b><div class="row-sub">Last change ${fmtDT(o.edited)}</div></div></div>`);
   (o.undone || []).forEach((u) => tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>Dispatch undone</b><div class="row-sub">${fmtDT(u.at)}${u.by ? " by " + esc(u.by) : ""} · it had been marked dispatched ${fmtDT(u.was)}</div></div></div>`));
   if (o.status === "Dispatched") tl.push(`<div class="tl"><span class="tl-dot good"></span><div><b>Dispatched</b><div class="row-sub">${fmtDT(o.dispatched)}</div></div></div>`);
+  if (o.status === "Dispatched" && RUNS.order[o.id]) { const m = RUNS.order[o.id]; tl.push(`<div class="tl"><span class="tl-dot good"></span><div><b>Delivered</b><div class="row-sub">${fmtDT(iso(new Date(m.at)))} · marked by ${m.by === "driver" ? "the driver" : esc(m.by || "the office")}</div></div></div>`); }
   if (o.status === "Cancelled") tl.push(`<div class="tl"><span class="tl-dot bad"></span><div><b>Cancelled</b><div class="row-sub">Stock went back on the shelf</div></div></div>`);
   (o.holds || []).forEach((h) => tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>On hold</b><div class="row-sub">${fmtDT(h.on)} to ${fmtDT(h.off)}${h.by ? " · " + esc(h.by) : ""} · ${esc(h.reason || "")}</div></div></div>`));
   if (o.status === "On hold" && o.hold) tl.push(`<div class="tl"><span class="tl-dot warn"></span><div><b>On hold</b><div class="row-sub">Since ${fmtDT(o.hold.on)}${o.hold.by ? " · " + esc(o.hold.by) : ""} · ${esc(o.hold.reason || "")}</div></div></div>`);
   if (o.status === "Pending") tl.push(`<div class="tl"><span class="tl-dot"></span><div class="muted">Waiting for dispatch</div></div>`);
   const body = `
     ${holdBanner(o)}${backBanner(o)}
-    <div class="card card-pad"><div class="hstack gap-12" style="align-items:flex-start"><span class="avatar lg soft">${esc(initials(o.dist))}</span><div class="grow"><div class="section-title" style="font-size:19px">${esc(o.dist)}</div><div class="row-sub">${esc(d.district || "")}${d.pay ? " · " + esc(d.pay) : ""}${d.credit != null ? " · " + d.credit + " days credit" : ""}</div><div style="margin-top:8px" class="hstack gap-8 wrap">${statusPill(o.status)}<span class="mono dim">${esc(o.id)}</span></div></div></div>
+    <div class="card card-pad"><div class="hstack gap-12" style="align-items:flex-start"><span class="avatar lg soft">${esc(initials(o.dist))}</span><div class="grow"><div class="section-title" style="font-size:19px">${esc(o.dist)}</div><div class="row-sub">${esc(d.district || "")}${d.pay ? " · " + esc(d.pay) : ""}${d.credit != null ? " · " + d.credit + " days credit" : ""}</div><div style="margin-top:8px" class="hstack gap-8 wrap">${orderPill(o)}<span class="mono dim">${esc(o.id)}</span></div></div></div>
       <div class="divider" style="margin:16px 0"></div>
       <div class="kv"><div><div class="k">Ordered</div><div class="v">${fmtDT(o.time)}</div></div><div><div class="k">Dispatched</div><div class="v">${o.status === "Dispatched" && o.dispatched ? fmtDT(o.dispatched) : o.status === "Cancelled" ? "Cancelled" : "Not yet"}</div></div><div><div class="k">Crates</div><div class="v num">${nf(o.crates)}</div></div><div><div class="k">Value excl. GST</div><div class="v num">${rs2(o.value)}</div></div><div><div class="k">GST 5%</div><div class="v num">${rs2(o.value * 0.05)}</div></div><div><div class="k">Total incl. GST</div><div class="v num">${rs2(o.value * 1.05)}</div></div>${o.tod ? `<div><div class="k">TOD to claim</div><div class="v num">${rs2(o.tod)}</div></div>` : ""}</div></div>
     ${confirmCancel ? `<div class="confirm"><span><b>Cancel this order?</b> ${nf(o.crates)} crates go back into stock. This cannot be undone.</span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="orderSheet" data-id="${id}">Keep order</button><button class="btn btn-sm btn-danger" data-act="cancelOrderYes" data-id="${id}">Cancel order</button></span></div>` : ""}
@@ -1555,6 +1556,7 @@ function showOrder(id, confirmCancel, confirmUndo) {
     ${o.status === "Pending" ? orderQCOfferHtml(o) : ""}${orderLocHtml(o)}${rtMinHtml(o)}${wayHtml(o)}
     ${o.notes ? `<div class="banner info">${ic("info", "sm")}<span>${esc(o.notes)}</span></div>` : ""}
     <div><div class="group-label"><span>Timeline</span></div><div class="card card-pad"><div class="timeline">${tl.join("")}</div></div></div>
+    ${orderRunHtml(o)}
     ${o.status === "Dispatched" ? `<div><div class="group-label"><span>Vyapar invoice</span></div><div class="group"><button class="row" data-act="aceInvOne" data-t="order" data-id="${id}" data-back="order"><span class="attn-ic ${o.inv ? "tint" : "warn"}">${ic("doc")}</span><span class="grow"><div class="row-title">${o.inv ? esc(o.inv) : "Add the invoice number"}</div><div class="row-sub">${o.ewb ? "E-way bill " + esc(o.ewb) : "E-way bill not recorded"} · as made in Vyapar</div></span>${ic("chevR", "sm chev")}</button></div></div>` : ""}
     ${lines.length ? `<div><div class="group-label"><span>${lines.length} line${lines.length > 1 ? "s" : ""}</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0))} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crate${l.crates === 1 ? "" : "s"} · ${nf(l.ea)} boxes × ${rs2(l.billed)}${l.tod ? ` · TOD ${rs2(l.tod)}` : ""}${l.qc > 0 ? ` · <span style="color:var(--tint);font-weight:600">${nf(l.qc, 2)} from quick commerce stock</span>` : ""}${l.part || (l.crates % 1 && Math.abs(l.crates % 1) > 1e-6) ? ` · <span style="color:var(--tint);font-weight:600">broken crate</span>` : ""}</div></span><span class="row-end"><span class="row-value">${rs2(l.value)}</span></span></div>`).join("")}</div></div>` : ""}
     ${missed.length ? `<div><div class="group-label"><span>Not supplied in full</span></div><div class="group">${missed.map((m) => `<div class="row"><span class="attn-ic warn" style="width:28px;height:28px">${ic("alert", "sm")}</span><span class="grow"><div class="row-title clip">${esc(shortName(m.product))}</div><div class="row-sub">${esc(m.reason)}</div></span>${typeof m.missed === "number" ? `<span class="row-end"><span class="pill warn plain">${m.missed} missed</span></span>` : ""}</div>`).join("")}</div></div>` : ""}`;
@@ -2752,7 +2754,7 @@ ACT.dispatchNow = () => {
   sel.forEach((o) => { o.status = "Dispatched"; o.dispatched = now; delete S.picked[o.id]; });
   logActivity("Orders dispatched", `${sel.length} order(s)`, sel.map((o) => shortOf(o.dist)).join(", "));
   closeSheet(); render(); toast(`${sel.length} order${sel.length > 1 ? "s" : ""} marked dispatched`, "truck");
-  setTimeout(() => openSheet("Let them know?", `<div class="success"><div class="tick">${ic("truck")}</div><div class="section-title">${sel.length} order${sel.length > 1 ? "s" : ""} on the way</div><div class="muted">Send each distributor a short “your order is on its way” email with the crates and the payment due date.</div></div><div class="group">${sel.map((o) => { const d = distByKey[key(o.dist)] || {}; return `<div class="row"><span class="grow"><div class="row-title">${esc(o.dist)}</div><div class="row-sub">${d.email ? esc(d.email) : `<span style="color:var(--warn)">No email saved</span>`}</div></span><span class="row-end">${nf(o.crates, 2)} crates</span></div>`; }).join("")}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Not now</button><button class="btn btn-secondary" data-act="tripSelf" data-orders="${sel.map((o) => o.id).join(",")}">Self pickup</button>${logi().trips.length ? `<button class="btn btn-secondary" data-act="tripJoin" data-orders="${sel.map((o) => o.id).join(",")}">Same vehicle as a trip</button>` : ""}<button class="btn btn-secondary" data-act="tripForm" data-orders="${sel.map((o) => o.id).join(",")}">${ic("truck", "sm")} Log the trip</button><button class="btn btn-primary" data-act="emailDispatch" data-ids="${sel.map((o) => o.id).join(",")}">${ic("arrowR", "sm")} Preview and send</button>`), 450);
+  setTimeout(() => openSheet("Let them know?", `<div class="success"><div class="tick">${ic("truck")}</div><div class="section-title">${sel.length} order${sel.length > 1 ? "s" : ""} on the way</div><div class="muted">Send each distributor a short “your order is on its way” email with the crates and the payment due date.</div></div>${runCan() ? `<div class="group"><button class="row" data-act="tripForm" data-send="1" data-orders="${sel.map((o) => o.id).join(",")}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title">Send the stops to the driver</div><div class="row-sub">A link with the order of deliveries, maps and phone numbers</div></span>${ic("chevR", "sm chev")}</button></div>` : ""}<div class="group">${sel.map((o) => { const d = distByKey[key(o.dist)] || {}; return `<div class="row"><span class="grow"><div class="row-title">${esc(o.dist)}</div><div class="row-sub">${d.email ? esc(d.email) : `<span style="color:var(--warn)">No email saved</span>`}</div></span><span class="row-end">${nf(o.crates, 2)} crates</span></div>`; }).join("")}</div>`, `<button class="btn btn-secondary" data-act="closeSheet">Not now</button><button class="btn btn-secondary" data-act="tripSelf" data-orders="${sel.map((o) => o.id).join(",")}">Self pickup</button>${logi().trips.length ? `<button class="btn btn-secondary" data-act="tripJoin" data-orders="${sel.map((o) => o.id).join(",")}">Same vehicle as a trip</button>` : ""}<button class="btn btn-secondary" data-act="tripForm" data-orders="${sel.map((o) => o.id).join(",")}">${ic("truck", "sm")} Log the trip</button><button class="btn btn-primary" data-act="emailDispatch" data-ids="${sel.map((o) => o.id).join(",")}">${ic("arrowR", "sm")} Preview and send</button>`), 450);
 };
 
 /* ===== QUICK COMMERCE ===== */
@@ -2793,7 +2795,7 @@ function qcWhyHtml(r) {
 }
 function qcOpenHtml() {
   qcLocksClean(); if (!sheetOpen) S.qcLockView = null;
-  const list = openQC().filter((p) => p.platform === S.qcPlatform && !qcLockOf(p.po)).sort((a, b) => (a.expiry > b.expiry ? 1 : -1)), Dl = qcDeliveryLive(), locks = qcLocksHtml();
+  const list = openQC().filter((p) => p.platform === S.qcPlatform && !qcLockOf(p.po)).sort((a, b) => (a.expiry > b.expiry ? 1 : -1)), Dl = qcDeliveryLive(), locks = (typeof runQcHtml === "function" ? runQcHtml(S.qcPlatform) : "") + qcLocksHtml();
   const ok = Dl.value >= Dl.min, prog = Dl.min ? Math.min(100, (Dl.value / Dl.min) * 100) : 100;
   if (!list.length) return `${locks}<div class="group"><div class="empty"><div class="big">No ${locks ? "other " : ""}open ${esc(S.qcPlatform)} POs</div>Add a PO when it arrives and it will show here until it is delivered or lapses.</div></div>`;
   return `${locks}<div class="split s320">
@@ -6381,7 +6383,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
@@ -7819,7 +7821,7 @@ VIEWS.logistics = () => {
   const chips = (name, list, val) => list.map(([v, l]) => `<button class="chip" data-act="logiF" data-f="${name}" data-v="${esc(v)}" aria-pressed="${val === v}">${esc(l)}</button>`).join("");
   return `<div class="page">
     <div class="page-head"><div><h1 class="title">Logistics</h1><div class="subtitle">What each trip cost and what share of the invoiced sales it takes.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="logiExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="logiTransporters">${ic("truck", "sm")} Transporters</button><button class="btn btn-primary" data-act="tripForm">${ic("plus", "sm")} Log a trip</button></div></div>
-    ${runs.length ? `<div><div class="group-label"><span>No trip logged yet</span><span>${runs.length}</span></div><div class="group">${runs.map((r) => `<div class="row" style="flex-wrap:wrap;gap:10px"><span class="attn-ic warn" style="width:30px;height:30px">${ic(r.kind === "QC" ? "bolt" : "truck", "sm")}</span><span class="grow" style="min-width:200px"><div class="row-title clip">${esc(fmtDate(r.date))} · ${esc(runLabel(r))}</div><div class="row-sub">${r.kind === "QC" ? `Quick commerce · ${r.qc.length} PO${r.qc.length > 1 ? "s" : ""}${r.qc.some((po) => { const q = qcTripInfo(D.qcPOs.find((x) => x.po === po) || {}); return q && q.sent; }) ? " · pick list sent, not delivered yet" : ""}` : `Distributors · ${r.orders.length} order${r.orders.length > 1 ? "s" : ""}`}</div></span><span class="row-end hstack gap-8 wrap run-btns"><button class="btn btn-sm btn-secondary" data-act="tripSelf" data-run="${esc(r.key)}">Self pickup</button>${(() => { const o = runs.find((x) => x.date === r.date && x.kind !== r.kind); return o ? `<button class="btn btn-sm btn-secondary" data-act="tripForm" data-run="${esc(r.key)}" data-run2="${esc(o.key)}">${ic("truck", "sm")} One truck with ${esc(runShort(o))}</button>` : ""; })()}${L.trips.length ? `<button class="btn btn-sm btn-secondary" data-act="tripJoin" data-run="${esc(r.key)}">${ic("truck", "sm")} Same vehicle as a trip</button>` : ""}<button class="btn btn-sm btn-primary" data-act="tripForm" data-run="${esc(r.key)}">${ic("plus", "sm")} Log trip</button></span></div>`).join("")}</div></div>` : ""}
+    ${runsOutHtml()}${runs.length ? `<div><div class="group-label"><span>No trip logged yet</span><span>${runs.length}</span></div><div class="group">${runs.map((r) => `<div class="row" style="flex-wrap:wrap;gap:10px"><span class="attn-ic warn" style="width:30px;height:30px">${ic(r.kind === "QC" ? "bolt" : "truck", "sm")}</span><span class="grow" style="min-width:200px"><div class="row-title clip">${esc(fmtDate(r.date))} · ${esc(runLabel(r))}</div><div class="row-sub">${r.kind === "QC" ? `Quick commerce · ${r.qc.length} PO${r.qc.length > 1 ? "s" : ""}${r.qc.some((po) => { const q = qcTripInfo(D.qcPOs.find((x) => x.po === po) || {}); return q && q.sent; }) ? " · pick list sent, not delivered yet" : ""}` : `Distributors · ${r.orders.length} order${r.orders.length > 1 ? "s" : ""}`}</div></span><span class="row-end hstack gap-8 wrap run-btns"><button class="btn btn-sm btn-secondary" data-act="tripSelf" data-run="${esc(r.key)}">Self pickup</button>${(() => { const o = runs.find((x) => x.date === r.date && x.kind !== r.kind); return o ? `<button class="btn btn-sm btn-secondary" data-act="tripForm" data-run="${esc(r.key)}" data-run2="${esc(o.key)}">${ic("truck", "sm")} One truck with ${esc(runShort(o))}</button>` : ""; })()}${L.trips.length ? `<button class="btn btn-sm btn-secondary" data-act="tripJoin" data-run="${esc(r.key)}">${ic("truck", "sm")} Same vehicle as a trip</button>` : ""}<button class="btn btn-sm ${runCan() && daysBetween(r.date, ymd(NOW())) <= 3 ? "btn-secondary" : "btn-primary"}" data-act="tripForm" data-run="${esc(r.key)}">${ic("plus", "sm")} Log trip</button>${runCan() && daysBetween(r.date, ymd(NOW())) <= 3 ? `<button class="btn btn-sm btn-primary" data-act="tripForm" data-run="${esc(r.key)}" data-send="1">${ic("truck", "sm")} Send to driver</button>` : ""}</span></div>`).join("")}</div></div>` : ""}
     <div class="hstack gap-12 wrap"><div class="chips" style="margin:0;flex-wrap:wrap">${chips("preset", [["month", "This month"], ["lastMonth", "Last month"], ["3m", "Last 3 months"], ["all", "All time"]], F.preset)}</div><div class="chips" style="margin:0">${chips("type", [["all", "GT and QC"], ["GT", "GT"], ["QC", "QC"]], F.type)}</div><div class="chips" style="margin:0">${chips("route", [["all", "All runs"], ["Short", "Short"], ["Long", "Long"]], F.route || "all")}</div>
       <select class="select sm" style="width:auto" data-in="logiTr" aria-label="Transporter"><option value="all">All transporters</option>${[...new Set(L.trips.map((t) => t.transporter || "").filter(Boolean))].sort().map((n) => `<option ${F.tr === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
     <div class="tiles tiles-4">
@@ -7838,7 +7840,7 @@ VIEWS.logistics = () => {
     </div>
     <div><div class="group-label"><span>Trips · ${esc(R.label)}</span><span>${trips.length}</span></div>
       ${trips.length ? `<div class="dg" style="--cols:84px minmax(0,2fr) 64px 64px 72px 70px 100px 88px 60px minmax(90px,130px);--cols-sm:minmax(0,1fr) auto"><div class="dg-row dg-head"><span class="c-hide">Date</span><span>Sellers</span><span class="r c-hide">Crates</span><span class="r c-hide">Km</span><span class="r c-hide" title="The km the route should have taken: the stops in the shortest order (or yours), or what Google Maps shows">Expected</span><span class="r c-hide" title="Km driven against expected">Over</span><span class="r c-hide">Revenue</span><span class="r">Cost</span><span class="r c-hide">%</span><span class="c-hide">Transporter</span></div>
-      ${trips.map((t) => `<button class="dg-row" data-act="tripForm" data-id="${esc(t.id)}"><span class="c-hide num">${fmtDate(t.date)}</span><span><div class="strong clip">${esc(t.sellers || "–")}</div><div class="row-sub clip"><span class="mob-only">${fmtDate(t.date)} · </span>${esc(t.type)}${t.route && t.type !== "QC" ? " · " + esc(t.route) : ""}${t.halting ? ` · ${nf(t.halting, 1)} h halting` : ""}${t.note ? " · " + esc(t.note) : ""}${(t.orders || []).length + (t.qc || []).length ? ` · ${(t.orders || []).length + (t.qc || []).length} linked` : ""}${typeof tripCredits === "function" && tripCredits(t.id).n ? ` · ${tripCredits(t.id).n} credit note${tripCredits(t.id).n > 1 ? "s" : ""} taken off` : ""}</div></span><span class="r c-hide">${t.crates != null ? nf(t.crates) : "–"}</span><span class="r c-hide">${t.km != null ? nf(t.km) : "–"}</span><span class="r c-hide">${(() => { const e = tripExp(t); return e ? nf(e.km, 0) + (e.from === "google" ? "" : `<span class="row-sub" style="display:block">estimate</span>`) : `<span class="dim">–</span>`; })()}</span><span class="r c-hide">${tripDiffCell(t)}</span><span class="r c-hide">${t.revenue != null ? rs(t.revenue) : "–"}</span><span class="r strong">${t.cost != null ? rs(t.cost) : `<span class="pill warn">Add cost</span>`}<div class="row-sub mob-only">${tripPct(t) != null ? pct(tripPct(t), 1) : ""}</div></span><span class="r c-hide">${pctCell(tripPct(t))}</span><span class="c-hide clip">${esc(t.transporter || "–")}</span></button>`).join("")}</div>` : `<div class="group"><div class="empty"><div class="big">No trips here</div>Change the filters, or log a trip.</div></div>`}</div>
+      ${trips.map((t) => `<button class="dg-row" data-act="tripForm" data-id="${esc(t.id)}"><span class="c-hide num">${fmtDate(t.date)}</span><span><div class="strong clip">${esc(t.sellers || "–")}</div><div class="row-sub clip"><span class="mob-only">${fmtDate(t.date)} · </span>${esc(t.type)}${t.route && t.type !== "QC" ? " · " + esc(t.route) : ""}${runTag(t)}${t.halting ? ` · ${nf(t.halting, 1)} h halting` : ""}${t.note ? " · " + esc(t.note) : ""}${(t.orders || []).length + (t.qc || []).length ? ` · ${(t.orders || []).length + (t.qc || []).length} linked` : ""}${typeof tripCredits === "function" && tripCredits(t.id).n ? ` · ${tripCredits(t.id).n} credit note${tripCredits(t.id).n > 1 ? "s" : ""} taken off` : ""}</div></span><span class="r c-hide">${t.crates != null ? nf(t.crates) : "–"}</span><span class="r c-hide">${t.km != null ? nf(t.km) : "–"}</span><span class="r c-hide">${(() => { const e = tripExp(t); return e ? nf(e.km, 0) + (e.from === "google" ? "" : `<span class="row-sub" style="display:block">estimate</span>`) : `<span class="dim">–</span>`; })()}</span><span class="r c-hide">${tripDiffCell(t)}</span><span class="r c-hide">${t.revenue != null ? rs(t.revenue) : "–"}</span><span class="r strong">${t.cost != null ? rs(t.cost) : `<span class="pill warn">Add cost</span>`}<div class="row-sub mob-only">${tripPct(t) != null ? pct(tripPct(t), 1) : ""}</div></span><span class="r c-hide">${pctCell(tripPct(t))}</span><span class="c-hide clip">${esc(t.transporter || "–")}</span></button>`).join("")}</div>` : `<div class="group"><div class="empty"><div class="big">No trips here</div>Change the filters, or log a trip.</div></div>`}</div>
   </div>`;
 };
 ACT.logiF = (el) => { S.logi[el.dataset.f] = el.dataset.v; render(); };
@@ -7898,14 +7900,14 @@ ACT.tripForm = (el) => {
   }
   S.trip = T; tripCalc(T);
   openSheet(T.isNew ? "Log a trip" : "Trip of " + fmtDate(T.date), `<div id="trip-body" class="stack gap-16">${tripBody()}</div>`,
-    `${T.isNew ? "" : `<button class="btn btn-danger" data-act="tripDelAsk">Delete</button>`}<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="tripSave">Save trip</button>`, true);
+    `${T.isNew ? "" : `<button class="btn btn-danger" data-act="tripDelAsk">Delete</button>`}<button class="btn btn-secondary" data-act="closeSheet">Cancel</button>${T.isNew && !T.selfPickup && runCan() ? (el && el.dataset && el.dataset.send ? `<button class="btn btn-secondary" data-act="tripSave">Only save</button><button class="btn btn-primary" data-act="tripSend">${ic("truck", "sm")} Save and send to driver</button>` : `<button class="btn btn-secondary" data-act="tripSend">${ic("truck", "sm")} Save and send to driver</button><button class="btn btn-primary" data-act="tripSave">Save trip</button>`) : `<button class="btn btn-primary" data-act="tripSave">Save trip</button>`}`, true);
 };
 function tripBody() {
   const T = S.trip, { tr, A } = tripCalc(T), C = tripCands(T), L = logi(), p = T.revenue > 0 && T.cost != null ? T.cost / T.revenue : null;
   const num = (f, v, ph, extra = "") => `<input class="input num-in" type="number" step="any" min="0" value="${v != null ? v : ""}" placeholder="${ph || ""}" data-in="tripF" data-f="${f}" ${extra}>`;
   const auto = (f) => (A && !T.own[f] ? `<span class="pill plain" style="height:20px;font-size:11px">from the orders</span>` : "");
   const pick = C.os.length || C.qs.length ? `<div class="group" style="max-height:260px;overflow:auto">${C.os.map((o) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-in="tripLink" data-k="o" data-v="${esc(o.id)}" ${T.orders.includes(o.id) ? "checked" : ""}><span class="grow"><div class="row-title clip">${esc(o.dist)}</div><div class="row-sub">Dispatched ${fmtDate(o.dispatched)} · ${nf(o.crates, 1)} crates · ${rs(o.value)}</div></span></label>`).join("")}${C.qs.map((q) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-in="tripLink" data-k="q" data-v="${esc(q.po)}" ${T.qc.includes(q.po) ? "checked" : ""}><span class="grow"><div class="row-title clip">${platDot(q.platform)}${esc(q.platform)} <span class="mono">${esc(q.po)}</span></div><div class="row-sub">${(() => { const t = qcTripInfo(q); return t && t.sent ? `Pick list sent for ${fmtDate(t.date)} · not delivered yet · ${rs(t.revenue)} as sent` : q.deliveredOn ? `Delivered ${fmtDate(q.deliveredOn)} · ${rs(q.valueAccepted || 0)}` : "Not delivered"; })()}</div></span></label>`).join("")}</div>` : `<div class="row-sub">No dispatched orders or deliveries around this date that are not already on a trip. Fill in the details below.</div>`;
-  return `${typeof tripCreditHtml === "function" ? tripCreditHtml(T) : ""}${T.orders.length && T.qc.length ? `<div class="banner info">${ic("truck", "sm")}<span><b>One truck for distributors and quick commerce.</b> The crates${SEE_MONEY ? " and revenue" : ""} of both are added up, so the cost is shared across all of it.</span></div>` : ""}<div><div class="group-label"><span>1 · What went on this trip</span><span>${T.orders.length + T.qc.length} ticked</span></div>${pick}</div>
+  return `${tripRunHtml(T)}${typeof tripCreditHtml === "function" ? tripCreditHtml(T) : ""}${T.orders.length && T.qc.length ? `<div class="banner info">${ic("truck", "sm")}<span><b>One truck for distributors and quick commerce.</b> The crates${SEE_MONEY ? " and revenue" : ""} of both are added up, so the cost is shared across all of it.</span></div>` : ""}<div><div class="group-label"><span>1 · What went on this trip</span><span>${T.orders.length + T.qc.length} ticked</span></div>${pick}</div>
     <div><div class="group-label"><span>2 · The trip</span></div><div class="card card-pad"><div class="form-grid">
       <div class="field"><label class="label">Date</label><input class="input" type="date" value="${esc(T.date)}" data-in="tripF" data-f="date"></div>
       <div class="field full"><label class="row" style="cursor:pointer;padding:10px 12px;border-radius:12px;background:var(--fill)"><input type="checkbox" data-in="tripSelf" ${T.selfPickup ? "checked" : ""} style="width:20px;height:20px;accent-color:var(--tint)"><span class="grow"><div class="row-title">Self pickup</div><div class="row-sub">The buyer collected it from the cold store: no transporter, no transport cost</div></span></label></div>
@@ -7953,12 +7955,13 @@ ACT.tripSave = () => {
   if (!T.date) { toast("Add the date", "alert"); return; }
   if (!T.sellers && !T.orders.length && !T.qc.length) { toast("Tick what went on the trip, or type the sellers", "alert"); return; }
   let nid = T.id; if (!nid) { const base = "TRIP-" + T.date.replace(/-/g, "") + "-" + stamp(NOW()).slice(-6); nid = base; let k = 1; while (L.trips.some((x) => x.id === nid)) nid = base + "-" + ++k; }
-  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), stopOrder: Array.isArray(T.stopOrder) && T.stopOrder.length ? T.stopOrder.slice() : undefined, expKm: T.expKm != null && T.expKm > 0 ? T.expKm : undefined, source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
+  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), stopOrder: Array.isArray(T.stopOrder) && T.stopOrder.length ? T.stopOrder.slice() : undefined, runOrder: Array.isArray(T.runOrder) && T.runOrder.length ? T.runOrder.slice() : undefined, expKm: T.expKm != null && T.expKm > 0 ? T.expKm : undefined, source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
   const i = L.trips.findIndex((x) => x.id === rec.id); if (i >= 0) { rec.source = L.trips[i].source || rec.source; L.trips[i] = rec; } else L.trips.push(rec);
   logActivity(i >= 0 ? "Trip updated" : "Trip logged", fmtDate(rec.date), `${rec.sellers} · ${rec.cost != null ? rs(rec.cost) : "cost not added"}${tripPct(rec) != null ? " · " + pct(tripPct(rec), 1) : ""}`);
-  S.trip = null; closeSheet(); if (S.route === "logistics") render(); else render();
+  S.trip = null; closeSheet(); if (S.route === "logistics") render(); else render(); runSync(rec.id);
   if (rec.selfPickup) { toast(`Saved as self pickup · ${rec.sellers}`, "truck"); return; }
   toast(!SEE_MONEY ? "Trip saved" : rec.cost != null ? `Trip saved · ${tripPct(rec) != null ? pct(tripPct(rec), 1) + " of revenue" : rs(rec.cost)}` : "Trip saved. Add the cost when you have it", "truck");
+  return rec.id;
 };
 /* one tap from the list (or after marking dispatched): log it as self pickup */
 ACT.tripSelf = (el) => {
@@ -10537,8 +10540,9 @@ const rtLocTxt = (l) => `${esc(l.name || l.place || "Delivery point")}${l.distri
 /* S.loc = { dist (name) | depot: true, id, name, pin, place, district } */
 ACT.locEdit = (el) => {
   if (!CAN_EDIT) return;
-  const depot = el.dataset.depot === "1", d = depot ? null : distByKey[key(el.dataset.name)], cur = depot ? (D.routing || {}).depot : rtLocs(d).find((l) => l.id === el.dataset.id);
-  S.loc = { depot, dist: d ? d.name : null, id: cur ? cur.id : null, name: cur ? cur.name || "" : depot ? "Tropicana cold store" : rtLocs(d).length ? "" : "Main", pin: cur && !cur.approx ? `${cur.lat}, ${cur.lng}` : "", place: cur && cur.approx ? cur.place : "", district: cur ? cur.district || "" : d ? d.district || "" : "" };
+  const depot = el.dataset.depot === "1", qc = el.dataset.qc || null, d = depot || qc ? null : distByKey[key(el.dataset.name)], cur = depot ? (D.routing || {}).depot : qc ? qcLocOf(qc) : rtLocs(d).find((l) => l.id === el.dataset.id);
+  if (!el.dataset.back && el.dataset.act) S.locBack = null; /* opened from a page, not from the delivery sheet */
+  S.loc = { depot, qc, dist: d ? d.name : null, id: cur ? cur.id : null, name: cur ? cur.name || "" : depot ? "Tropicana cold store" : qc ? qc + " warehouse" : rtLocs(d).length ? "" : "Main", pin: cur && !cur.approx ? `${cur.lat}, ${cur.lng}` : "", place: cur && cur.approx ? cur.place : "", district: cur ? cur.district || "" : d ? d.district || "" : "" };
   openSheet(depot ? "Where trips start" : cur ? "Edit delivery location" : "Add delivery location", locBody(), locFoot());
 };
 function locPreview() {
@@ -10560,9 +10564,10 @@ function locBody() {
       <div class="field"><label class="label" for="lc-place">Or the nearest town</label><input class="input" id="lc-place" list="lc-place-list" value="${esc(L.place)}" placeholder="Start typing a town" data-in="locF" data-f="place" autocomplete="off"><datalist id="lc-place-list">${KL_PLACES.map((p) => `<option value="${esc(p[0])}">${esc(p[1])}</option>`).join("")}</datalist></div>
       <div class="field"><label class="label" for="lc-district">District</label><input class="input" id="lc-district" list="lc-district-list" value="${esc(L.district)}" placeholder="e.g. Kollam" data-in="locF" data-f="district" autocomplete="off"><datalist id="lc-district-list">${[...new Set(KL_PLACES.map((p) => p[1]).concat(D.distributors.map((x) => x.district).filter(Boolean)))].sort().map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
     </div><div id="lc-prev" style="margin-top:14px">${locPreview()}</div></div>
-    ${!L.depot ? `<div class="row-sub">Kollam and Trivandrum deliveries make a trip a long route. ${d && rtLocs(d).length > 1 ? "This distributor has more than one location, so each order asks where it goes." : "With two or more locations, each order asks where it goes."}</div>` : `<div class="row-sub">Every planned trip starts here and comes back here.</div>`}`;
+    ${L.qc ? `<div class="row-sub">Used for the driver's map on every ${esc(L.qc)} delivery.</div>` : !L.depot ? `<div class="row-sub">Kollam and Trivandrum deliveries make a trip a long route. ${d && rtLocs(d).length > 1 ? "This distributor has more than one location, so each order asks where it goes." : "With two or more locations, each order asks where it goes."}</div>` : `<div class="row-sub">Every planned trip starts here and comes back here.</div>`}`;
 }
-const locFoot = () => `${S.loc.id && !S.loc.depot ? `<button class="btn btn-secondary" data-act="locDel">${ic("trash", "sm")} Remove</button>` : `<button class="btn btn-secondary" data-act="${S.loc.dist ? "distSheet" : "closeSheet"}" data-name="${esc(S.loc.dist || "")}">Cancel</button>`}<button class="btn btn-primary" data-act="locSave">${ic("check", "sm")} Save</button>`;
+const locFoot = () => `${S.locBack ? `<button class="btn btn-secondary" data-act="locBack">Back</button>` : S.loc.id && !S.loc.depot && !S.loc.qc ? `<button class="btn btn-secondary" data-act="locDel">${ic("trash", "sm")} Remove</button>` : `<button class="btn btn-secondary" data-act="${S.loc.dist ? "distSheet" : "closeSheet"}" data-name="${esc(S.loc.dist || "")}">Cancel</button>`}<button class="btn btn-primary" data-act="locSave">${ic("check", "sm")} Save</button>`;
+ACT.locBack = () => { const f = S.locBack; S.locBack = null; if (f) f(); else closeSheet(); };
 IN.locF = (el) => {
   const L = S.loc; L[el.dataset.f] = el.value;
   if (el.dataset.f === "place") { const p = KL_PLACES.find((x) => key(x[0]) === key(el.value)); if (p && !L.district) { L.district = p[1]; const di = $("#lc-district"); if (di) di.value = p[1]; } }
@@ -10602,11 +10607,12 @@ ACT.locSave = () => {
   const loc = Object.assign({ id: L.id || "L" + Date.now().toString(36), name: (L.name || "").trim() || (L.depot ? "Cold store" : "Main"), district: (L.district || "").trim() || (rtNearPlace(at) || {}).district || "" }, at);
   D.routing = D.routing || {};
   if (L.depot) { D.routing.depot = loc; logActivity("Trips start point set", loc.name, `${loc.place} · ${loc.district}`); closeSheet(); render(); toast("Start point saved"); return; }
+  if (L.qc) { D.routing.qcLocs = Object.assign({}, D.routing.qcLocs, { [L.qc]: loc }); logActivity("Delivery location added", L.qc, `${loc.place} · ${loc.district}`); render(); ACT.locBack(); toast("Location saved"); return; }
   const d = distByKey[key(L.dist)]; if (!d) return; d.locs = rtLocs(d).slice(); const i = d.locs.findIndex((x) => x.id === loc.id);
   if (i >= 0) d.locs[i] = loc; else d.locs.push(loc);
   if (!d.district && loc.district) d.district = loc.district;
   logActivity(i >= 0 ? "Delivery location edited" : "Delivery location added", d.name, `${loc.name} · ${loc.place}${loc.district ? ", " + loc.district : ""}${loc.approx ? " (town centre)" : ""}`);
-  render(); ACT.distSheet({ dataset: { name: d.name } }); toast("Delivery location saved");
+  render(); if (S.locBack) ACT.locBack(); else ACT.distSheet({ dataset: { name: d.name } }); toast("Delivery location saved");
 };
 ACT.locDel = () => {
   const L = S.loc, d = L && distByKey[key(L.dist)]; if (!d || !CAN_EDIT) return;
@@ -11034,10 +11040,218 @@ const tripRouteRedraw = () => part("trip-route", tripRouteHtml(S.trip));
 ACT.tripStopMove = (el) => {
   const T = S.trip, R = tripRoute(T); if (!R.ok) return;
   const keys = R.order.map((s) => s.key), i = keys.indexOf(el.dataset.k), j = i + +el.dataset.d; if (i < 0 || j < 0 || j >= keys.length) return;
-  [keys[i], keys[j]] = [keys[j], keys[i]]; T.stopOrder = keys; tripRouteRedraw();
+  [keys[i], keys[j]] = [keys[j], keys[i]]; T.stopOrder = keys; delete T.runOrder; tripRouteRedraw();
 };
-ACT.tripStopBest = () => { delete S.trip.stopOrder; tripRouteRedraw(); };
+ACT.tripStopBest = () => { delete S.trip.stopOrder; delete S.trip.runOrder; tripRouteRedraw(); };
 IN.tripExpKm = (el) => { S.trip.expKm = el.value === "" ? null : Math.max(0, +el.value); const sc = document.activeElement; part("trip-route", tripRouteHtml(S.trip)); const i = $("#trip-expkm"); if (i && sc && sc.id === "trip-expkm") { i.focus(); } };
+
+/* ===== DELIVERY LINK: the trip, sent to the driver's phone (/delivery/) =====
+   One link per trip, no login: the stops in order with crates, map and phone number. The driver taps Delivered at
+   each stop and types the starting and ending km. The link ends when the trip is finished, when its time is up, or
+   when it is stopped here. What the driver taps is kept by the database apart from the workspace; this screen
+   collects it every few seconds. Orders then show Delivered, and the km go into the trip. */
+const RUNS = { by: {}, order: {}, since: null, loaded: false, busy: false, tick: 0 };
+const RUN_URL = "https://sahireach.com/delivery/";
+const runOpen = () => sheetOpen && !!$("#run-body"); /* a closed sheet keeps its content for a moment */
+const runOf = (tripId) => (tripId && RUNS.by[tripId]) || null;
+const runCan = () => CAN_EDIT && !!(HOST && HOST.runSave);
+const runStopsOf = (r) => (r.info && r.info.stops) || [];
+function runState(r) {
+  const st = runStopsOf(r), n = st.length, done = st.filter((s) => r.marks[s.id]).length, over = !r.stopped_at && !r.finished_at && new Date(r.expires_at).getTime() < Date.now();
+  return { n, done, live: !r.stopped_at && !r.finished_at && !over, over, all: n > 0 && done === n };
+}
+const runPill = (r) => { const s = runState(r); return `<span class="pill ${s.all ? "good" : s.live ? "tint" : "warn"}">${s.all ? "All delivered" : `${s.done} of ${s.n} delivered`}</span>`; };
+const runTag = (t) => { const r = runOf(t.id); if (!r) return ""; const s = runState(r); return s.all ? ` · <span style="color:var(--good);font-weight:600">delivered</span>` : ` · <span style="color:var(--${s.live ? "tint" : "warn"});font-weight:600">${s.done} of ${s.n} delivered</span>`; };
+const orderPill = (o) => (o.status === "Dispatched" && RUNS.order[o.id] ? `<span class="pill good plain">${ic("check", "sm")} Delivered</span>` : statusPill(o.status));
+const runPhone = (p) => { let d = String(p || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "0") d = d.slice(1); if (d.length === 12 && d.slice(0, 2) === "91") d = d.slice(2); return d; };
+const runPhoneOk = (p) => runPhone(p).length === 10;
+
+/* ---------- the stops of a trip: one per distributor (and per delivery location), then Swiggy / Zepto ---------- */
+const qcLocOf = (pl) => ((D.routing || {}).qcLocs || {})[pl] || null;
+/* the warehouse address as printed on that platform's POs: the fullest one, for a Google Maps search when there is no pin */
+const qcAddrOf = (pl) => D.qcPOs.filter((p) => p.platform === pl && /\b\d{6}\b/.test(p.to || "")).sort((a, b) => (String(a.date) < String(b.date) ? 1 : -1)).map((p) => p.to)[0] || "";
+function runBest(dep, L) {
+  if (!dep || L.length <= 6) return dep ? rtPermBest(dep, L).order : L;
+  /* more than six stops: nearest next, then untangle crossings */
+  const left = L.slice(), o = []; let at = dep; while (left.length) { left.sort((a, b) => rtKm(at, a) - rtKm(at, b)); at = left.shift(); o.push(at); }
+  const len = (x) => x.reduce((a, s, i) => a + rtKm(i ? x[i - 1] : dep, s), 0) + rtKm(x[x.length - 1], dep);
+  for (let go = true, k = 0; go && k < 40; k++) { go = false; for (let i = 0; i < o.length - 1; i++) for (let j = i + 1; j < o.length; j++) { const t = o.slice(0, i).concat(o.slice(i, j + 1).reverse(), o.slice(j + 1)); if (len(t) < len(o) - 1e-6) { o.splice(0, o.length, ...t); go = true; } } }
+  return o;
+}
+function runStops(t) {
+  const L = [], put = (id, mk) => { let s = L.find((x) => x.id === id); if (!s) L.push((s = Object.assign({ id, crates: 0, orders: [], po: [] }, mk()))); return s; };
+  (t.orders || []).forEach((id) => {
+    const o = orderById(id); if (!o) return; const d = distByKey[key(o.dist)] || {}, l = rtLocOf(o), many = rtLocs(d).length > 1;
+    const s = put("d:" + key(o.dist) + (many ? ":" + (l ? l.id : "?") : ""), () => ({ dist: o.dist, name: o.dist, place: l ? [many || !/^main$/i.test(l.name || "") ? l.name : "", l.place, l.district].filter((x, i, a) => x && a.findIndex((y) => key(y) === key(x)) === i).join(", ") : d.district || "", phone: d.phone || "", lat: l ? l.lat : null, lng: l ? l.lng : null, approx: !!(l && l.approx), key: l ? l.id || `${l.lat},${l.lng}` : null, many: many && !l }));
+    s.crates += o.crates || 0; s.orders.push(o.id);
+  });
+  (t.qc || []).forEach((po) => {
+    const p = D.qcPOs.find((x) => x.po === po); if (!p) return; const l = qcLocOf(p.platform), q = qcTripInfo(p), a = qcAddrOf(p.platform);
+    const s = put("q:" + key(p.platform), () => ({ qc: p.platform, name: p.platform + " warehouse", place: l ? [l.place, l.district].filter(Boolean).join(", ") : a.replace(/^.*?,\s*/, ""), phone: ((D.routing || {}).qcPhones || {})[p.platform] || "", lat: l ? l.lat : null, lng: l ? l.lng : null, approx: l ? !!l.approx : !!a, q: l ? "" : a.replace(/^.*?,\s*/, "") })); /* without the platform's own warehouse code, which Google Maps does not know */
+    s.crates += (q && q.crates) || p.crates || 0; s.po.push(po);
+  });
+  L.forEach((s) => { s.crates = Math.round(s.crates * 10) / 10; });
+  if (Array.isArray(t.runOrder) && t.runOrder.length) { const at = (s) => { const i = t.runOrder.indexOf(s.id); return i < 0 ? 999 : i; }; return L.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]); }
+  const on = L.filter((s) => s.lat != null), offp = L.filter((s) => s.lat == null), dep = (D.routing || {}).depot || null;
+  if (Array.isArray(t.stopOrder) && t.stopOrder.length) { /* the order set in the trip's route check */
+    const R = tripRoute(t), at = (s) => { const i = R.ok ? R.order.findIndex((x) => rtSame(x, s)) : -1; return i < 0 ? 999 : i; };
+    return on.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]).concat(offp);
+  }
+  return runBest(dep, on).concat(offp);
+}
+function runInfo(t, driver, phone) {
+  const st = runStops(t).map((s) => ({ id: s.id, name: s.name, place: s.place || "", crates: s.crates, phone: runPhone(s.phone), lat: s.lat, lng: s.lng, approx: s.approx || undefined, q: s.q || undefined, orders: s.orders, po: s.po }));
+  return { date: t.date, driver: (driver || "").trim(), driverPhone: runPhone(phone), transporter: t.transporter || "", crates: Math.round(st.reduce((a, s) => a + s.crates, 0) * 10) / 10, stops: st };
+}
+
+/* ---------- collecting what the drivers tapped ---------- */
+function runsIndex() {
+  RUNS.order = {}; Object.values(RUNS.by).forEach((r) => runStopsOf(r).forEach((s) => { const m = r.marks[s.id]; if (m) (s.orders || []).forEach((id) => { RUNS.order[id] = { at: m.at, by: m.by, trip: r.trip }; }); }));
+}
+function runTake(r) { RUNS.by[r.trip] = r; if (!RUNS.since || r.updated_at > RUNS.since) RUNS.since = r.updated_at; }
+async function runsPull() {
+  if (!HOST || !HOST.runs || RUNS.busy) return; RUNS.busy = true;
+  try {
+    const list = await HOST.runs(RUNS.since ? new Date(new Date(RUNS.since).getTime() - 10000).toISOString() : null), news = [], first = !RUNS.loaded; let changed = false;
+    (Array.isArray(list) ? list : []).forEach((r) => {
+      const was = RUNS.by[r.trip]; if (was && was.updated_at === r.updated_at) return; changed = true;
+      if (!first) { runStopsOf(r).forEach((s) => { const m = r.marks[s.id]; if (m && m.by === "driver" && !(was && was.marks[s.id])) news.push(`${s.qc ? s.name : shortOf(s.name)} delivered · ${fmtTime(m.at)}`); }); if (r.finished_at && !(was && was.finished_at)) news.push(`Trip finished${r.km_start != null && r.km_end != null ? ` · ${nf(r.km_end - r.km_start, 0)} km driven` : ""}`); }
+      runTake(r);
+    });
+    RUNS.loaded = true;
+    if (changed) {
+      runsIndex(); news.slice(0, 3).forEach((m) => toast(m, "truck")); if (news.length > 3) toast(`${news.length - 3} more deliveries marked`, "truck");
+      if (runOpen()) { if (!typingNow()) runRedraw(); } else if (!sheetOpen && !typingNow() && ["orders", "logistics", "quick"].includes(S.route)) render();
+    }
+    runKmApply();
+  } catch (e) { /* no signal: tried again shortly */ }
+  RUNS.busy = false;
+}
+/* the driver's km go into the trip once it is finished, unless km were already typed there. Only logins that see
+   costs do this, because the cost is worked out from the km at the same time. */
+function runKmApply() {
+  if (!CAN_EDIT || !SEE_MONEY || !SAVE.on || sheetOpen || SAVE.busy) return; let n = 0;
+  Object.values(RUNS.by).forEach((r) => {
+    if (!r.finished_at || r.km_start == null || r.km_end == null) return;
+    const t = logi().trips.find((x) => x.id === r.trip); if (!t || t.selfPickup || t.odoEnd != null || t.km != null) return;
+    const tr = transporterOf(t.transporter); t.odoStart = r.km_start; t.odoEnd = r.km_end; t.km = Math.round((r.km_end - r.km_start) * 10) / 10;
+    if (tr && tr.mode === "km" && tr.rate != null && t.cost == null) { t.rate = tr.rate; t.cost = Math.round(t.km * tr.rate); }
+    if (!t.route && t.type !== "QC") t.route = t.km >= 260 ? "Long" : "Short";
+    logActivity("Trip km from the driver", fmtDate(t.date), `${t.sellers} · ${nf(r.km_start)} to ${nf(r.km_end)} · ${nf(t.km, 1)} km`); n++;
+  });
+  if (n) { queueSave(); if (S.route === "logistics" && !typingNow()) render(); }
+}
+setTimeout(runsPull, 500);
+setInterval(() => { if (document.visibilityState !== "visible") return; RUNS.tick++; if (RUNS.tick % 3 === 0 || Object.values(RUNS.by).some((r) => runState(r).live)) runsPull(); }, 20000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") runsPull(); });
+
+/* ---------- the sheet: check the stops, make the link, send it, and follow the deliveries ---------- */
+/* S.run = { trip, driver, phone, days, busy, err } */
+const runTrip = () => S.run && logi().trips.find((x) => x.id === S.run.trip);
+ACT.runSheet = (el) => {
+  const id = el.dataset.trip, t = logi().trips.find((x) => x.id === id), r = runOf(id); if (!t && !r) return;
+  const last = !r && t ? Object.values(RUNS.by).filter((x) => x.info.driverPhone && key(x.info.transporter) === key(t.transporter)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] : null, f = (r || last || { info: {} }).info;
+  S.run = { trip: id, driver: f.driver || "", phone: f.driverPhone || "", days: 2, busy: false, err: "" }; runShow();
+};
+function runShow() { const r = runOf(S.run.trip), t = runTrip(); openSheet(r ? "Deliveries" : "Send to the driver", `<div id="run-body" class="stack gap-16">${runBody()}</div>`, `<div id="run-foot" class="hstack gap-8 wrap" style="justify-content:flex-end;width:100%">${runFoot()}</div>`); if (!t && !r) closeSheet(); }
+const runRedraw = () => { if (!runOpen() || !S.run) return; const y = $("#sheet-body").scrollTop; part("run-body", runBody()); part("run-foot", runFoot()); $("#sheet-body").scrollTop = y; };
+const runLink = (r) => RUN_URL + "#" + r.token;
+function runWa(r) {
+  const p = r.info.driverPhone, s = runState(r), txt = `SahiReach deliveries, ${fmtDate(r.info.date)}\n${s.n} stop${s.n === 1 ? "" : "s"}, ${nf(r.info.crates, 1)} crates\n\nOpen this link for the maps and phone numbers, and to mark each delivery:\n${runLink(r)}`;
+  return `https://wa.me/${p ? "91" + p : ""}?text=${encodeURIComponent(txt)}`;
+}
+function runBody() {
+  const U = S.run, t = runTrip(), r = runOf(U.trip), s = r ? runState(r) : null, can = runCan() && !!t, stops = r && (!t || !s.live) ? runStopsOf(r) : runStops(t), M = r ? r.marks : {};
+  const crates = stops.reduce((a, x) => a + x.crates, 0), noPin = stops.filter((x) => x.lat == null && !x.q && !M[x.id]), noTel = stops.filter((x) => !runPhoneOk(x.phone) && !M[x.id]);
+  const at = (x) => fmtDT(iso(new Date(x)));
+  const status = r ? `<div class="card card-pad"><div class="hstack between gap-8 wrap"><div><div class="section-title">${s.done} of ${s.n} delivered</div><div class="row-sub">${esc(r.info.driver || "Driver")}${r.info.driverPhone ? " · " + esc(r.info.driverPhone) : ""} · ${nf(crates, 1)} crates</div></div>${r.finished_at ? `<span class="pill good">Trip finished</span>` : r.stopped_at ? `<span class="pill bad">Link stopped</span>` : s.over ? `<span class="pill warn">Link ended</span>` : `<span class="pill tint">${r.opened_at ? "Link opened" : "Not opened yet"}</span>`}</div>
+      <div class="run-bar"><i style="width:${s.n ? (s.done / s.n) * 100 : 0}%"></i></div>
+      <div class="kv" style="margin-top:14px"><div><div class="k">Starting km</div><div class="v num">${r.km_start != null ? nf(r.km_start, 1) : "–"}</div>${r.km_start_at ? `<div class="row-sub">${at(r.km_start_at)}</div>` : ""}</div><div><div class="k">Ending km</div><div class="v num">${r.km_end != null ? nf(r.km_end, 1) : "–"}</div>${r.km_end_at ? `<div class="row-sub">${at(r.km_end_at)}</div>` : ""}</div><div><div class="k">Driven</div><div class="v num">${r.km_start != null && r.km_end != null ? nf(r.km_end - r.km_start, 1) + " km" : "–"}</div></div><div><div class="k">${s.live ? "Link works until" : r.finished_at ? "Finished" : r.stopped_at ? "Stopped" : "Ended"}</div><div class="v">${at(s.live ? r.expires_at : r.finished_at || r.stopped_at || r.expires_at)}</div></div></div></div>` : "";
+  const warn = can && (!r || s.live) ? [noPin.length ? `<div class="banner warn">${ic("pin", "sm")}<span><b>No map location for ${esc(noPin.map((x) => shortOf(x.name)).join(", "))}.</b> The driver will only have the phone number. Tap Add location below.</span></div>` : "", noTel.length ? `<div class="banner warn">${ic("phone", "sm")}<span><b>No phone number for ${esc(noTel.map((x) => (x.qc ? x.name : shortOf(x.name))).join(", "))}.</b> Type it below so the driver can call.</span></div>` : ""].join("") : "";
+  const edit = can && (!r || s.live), row = (x, i) => {
+    const m = M[x.id];
+    return `<div class="row run-row" style="flex-wrap:wrap;gap:10px"><span class="run-no ${m ? "ok" : ""}">${m ? ic("check", "sm") : i + 1}</span><span class="grow" style="min-width:150px"><div class="row-title">${esc(x.name)}</div><div class="row-sub">${nf(x.crates, 1)} crate${x.crates === 1 ? "" : "s"}${x.place ? " · " + esc(x.place) : ""}</div>${m ? `<div class="row-sub" style="color:var(--good);font-weight:600">Delivered ${at(m.at)}${m.by && m.by !== "driver" ? " · marked by " + esc(m.by) : ""}</div>` : ""}</span>
+      <span class="row-end hstack gap-8">${edit && !m ? `<button class="btn btn-sm btn-secondary icon-only" data-act="runMove" data-id="${esc(x.id)}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(x.name)} earlier" title="Earlier">↑</button><button class="btn btn-sm btn-secondary icon-only" data-act="runMove" data-id="${esc(x.id)}" data-d="1" ${i === stops.length - 1 ? "disabled" : ""} aria-label="Move ${esc(x.name)} later" title="Later">↓</button>` : ""}${r && runCan() ? `<button class="btn btn-sm btn-secondary" data-act="runMark" data-id="${esc(x.id)}" data-on="${m ? "" : "1"}">${m ? "Undo" : "Mark delivered"}</button>` : ""}</span>
+      ${edit && !m && ((x.lat == null) || !runPhoneOk(x.phone) || U.tel === x.id) ? `<span class="hstack gap-8 wrap" style="width:100%;padding-left:40px">${x.lat == null ? (x.many ? `<span class="row-sub" style="color:var(--warn)">This distributor has more than one location. Open the order's distributor and keep the right one, or send without it.</span>` : `<button class="btn btn-sm btn-secondary" data-act="runPin" data-id="${esc(x.id)}">${ic("pin", "sm")} ${x.q ? "Add exact location" : "Add location"}</button>`) : ""}${!runPhoneOk(x.phone) || U.tel === x.id ? `<input class="input sm" style="width:170px" type="tel" inputmode="tel" placeholder="Phone number" aria-label="Phone number of ${esc(x.name)}" value="${esc(x.phone || "")}" data-in="runTel" data-id="${esc(x.id)}">` : ""}</span>` : ""}</div>`; };
+  const list = `<div><div class="group-label"><span>${edit ? "Delivery order" : "Deliveries"}</span><span>${stops.length} stop${stops.length === 1 ? "" : "s"} · ${nf(crates, 1)} crates</span></div><div class="group">${stops.map(row).join("")}</div>${edit ? `<div class="row-sub" style="margin:8px 4px 0">Set to the shortest round trip. Use the arrows to change what goes first.${r ? " The driver's list updates by itself." : ""}</div>` : ""}</div>`;
+  const form = can && (!r || !s.live) && !(r && r.finished_at && s.all) ? `<div><div class="group-label"><span>${r ? "Open the link again" : "Who is driving"}</span></div><div class="card card-pad"><div class="form-grid">
+      <div class="field"><label class="label" for="run-name">Driver's name (optional)</label><input class="input" id="run-name" value="${esc(U.driver)}" data-in="runF" data-f="driver" autocomplete="off"></div>
+      <div class="field"><label class="label" for="run-tel">Driver's WhatsApp number (optional)</label><input class="input" id="run-tel" type="tel" inputmode="tel" value="${esc(U.phone)}" data-in="runF" data-f="phone" placeholder="10 digits" autocomplete="off"></div>
+      <div class="field"><label class="label" for="run-days">Link works for</label><select class="select" id="run-days" data-in="runF" data-f="days">${[[1, "1 day"], [2, "2 days"], [3, "3 days"], [7, "7 days"]].map(([v, l]) => `<option value="${v}" ${+U.days === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
+      <div class="row-sub" style="margin-top:10px">It also ends as soon as the driver finishes the trip by entering the ending km.</div></div></div>` : "";
+  const link = r && s.live && r.token ? `<div><div class="group-label"><span>The link</span></div><div class="group"><button class="row" data-act="runCopy"><span class="attn-ic tint">${ic("copy")}</span><span class="grow" style="min-width:0"><div class="row-title">Copy the link</div><div class="row-sub clip">${esc(runLink(r))}</div></span></button><a class="row" href="${esc(RUN_URL + "?view=1#" + r.token)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="attn-ic tint">${ic("search")}</span><span class="grow"><div class="row-title">See what the driver sees</div><div class="row-sub">Preview only, nothing is saved</div></span>${ic("chevR", "sm chev")}</a></div></div>` : "";
+  return `${U.err ? `<div class="banner bad">${ic("alert", "sm")}<span>${esc(U.err)}</span></div>` : ""}${!stops.length ? `<div class="banner warn">${ic("alert", "sm")}<span>Tick the orders that went on this trip first, then send it to the driver.</span></div>` : ""}${status}${warn}${list}${form}${link}${!runCan() && CAN_EDIT ? `<div class="banner warn">${ic("alert", "sm")}<span>Links can only be made in the signed-in tool.</span></div>` : ""}`;
+}
+function runFoot() {
+  const U = S.run, t = runTrip(), r = runOf(U.trip), s = r ? runState(r) : null, can = runCan() && !!t;
+  if (!can) return `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`;
+  if (r && s.live) return `<button class="btn btn-secondary" data-act="runStop">Stop the link</button><a class="btn btn-primary" href="${esc(runWa(r))}" target="_blank" rel="noopener">${ic("arrowR", "sm")} Send on WhatsApp</a>`;
+  if (r && r.finished_at && s.all) return `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`;
+  return `<button class="btn btn-secondary" data-act="closeSheet">${r ? "Close" : "Not now"}</button><button class="btn btn-primary" data-act="runMake" ${U.busy || !runStops(t).length ? "disabled" : ""}>${ic("truck", "sm")} ${U.busy ? "Making the link…" : r ? "Open the link again" : "Make the link"}</button>`;
+}
+IN.runF = (el) => { S.run[el.dataset.f] = el.value; };
+IN.runTel = (el) => {
+  const s = runStops(runTrip()).find((x) => x.id === el.dataset.id); if (!s) return; S.run.tel = s.id; const v = runPhone(el.value); if (v.length !== 10) return;
+  if (s.qc) { D.routing = D.routing || {}; D.routing.qcPhones = Object.assign({}, D.routing.qcPhones, { [s.qc]: v }); } else { const d = distByKey[key(s.dist)]; if (!d || runPhone(d.phone) === v) return; d.phone = v; }
+  logActivity("Phone number added", s.name, v); runSync(S.run.trip);
+};
+ACT.runMove = (el) => {
+  const t = runTrip(), L = runStops(t).map((s) => s.id), i = L.indexOf(el.dataset.id), j = i + +el.dataset.d; if (i < 0 || j < 0 || j >= L.length) return;
+  [L[i], L[j]] = [L[j], L[i]]; t.runOrder = L; const keys = [...new Set(runStops(t).filter((s) => s.key).map((s) => s.key))], R = tripRoute(t); /* the route check follows the same order */
+  if (R.ok) t.stopOrder = [...new Set(runStops(t).filter((s) => s.lat != null && !s.qc).map((s) => (R.stops.find((x) => rtSame(x, s)) || {}).key).filter(Boolean))]; else if (keys.length) t.stopOrder = keys;
+  runRedraw(); runSync(t.id);
+};
+ACT.runPin = (el) => {
+  const id = S.run.trip, s = runStops(runTrip()).find((x) => x.id === el.dataset.id); if (!s) return; const keepRun = S.run;
+  S.locBack = () => { S.run = keepRun; runShow(); runSync(id); };
+  ACT.locEdit({ dataset: s.qc ? { qc: s.qc } : { name: s.dist } });
+};
+async function runDo(fn, ok) {
+  const U = S.run; U.busy = true; U.err = ""; runRedraw();
+  try { const r = await fn(); runTake(r); runsIndex(); if (ok) toast(ok, "check"); } catch (e) { U.err = (e && e.message) || "That did not work. Please try again."; }
+  U.busy = false; if (S.run === U && runOpen()) runShow(); if (!sheetOpen && !typingNow()) render();
+}
+ACT.runMake = () => {
+  const U = S.run, t = runTrip(); if (!runCan() || !t) return; if (U.phone && !runPhoneOk(U.phone)) { U.err = "The driver's number should have 10 digits."; runRedraw(); return; }
+  const again = !!runOf(t.id);
+  return runDo(() => HOST.runSave(t.id, runInfo(t, U.driver, U.phone), +U.days || 2), again ? "The link works again" : "Link ready. Now send it on WhatsApp").then(() => { if (runOf(t.id) && !U.err) logActivity(again ? "Delivery link opened again" : "Delivery link made", fmtDate(t.date), `${t.sellers}${U.driver ? " · " + U.driver : ""}`); });
+};
+ACT.runStop = () => { const r = runOf(S.run.trip); if (r && runCan()) return runDo(() => HOST.runStop(r.id), "Link stopped").then(() => logActivity("Delivery link stopped", fmtDate(r.info.date), (runTrip() || {}).sellers || "")); };
+ACT.runMark = (el) => { const r = runOf(S.run.trip), on = el.dataset.on === "1"; if (r && runCan()) { const s = runStopsOf(r).find((x) => x.id === el.dataset.id); return runDo(() => HOST.runMark(r.id, el.dataset.id, on), on ? "Marked delivered" : "Marked not delivered").then(() => s && !S.run.err && logActivity(on ? "Delivery marked" : "Delivery unmarked", s.name, fmtDate(r.info.date))); } };
+ACT.runCopy = () => { const r = runOf(S.run.trip); if (r && r.token) copyText(runLink(r), "Link copied"); };
+/* the trip was saved, or its order, a pin or a phone number was changed here: the driver's list follows, while the link works */
+function runSync(id) {
+  clearTimeout(runSync.t); runSync.t = setTimeout(async () => {
+    const r = runOf(id), t = logi().trips.find((x) => x.id === id); if (!r || !t || !runCan() || !runState(r).live) return;
+    const n = runInfo(t, r.info.driver, r.info.driverPhone); if (!n.stops.length || deepEq(JSON.parse(JSON.stringify(n)), r.info)) return;
+    try { runTake(await HOST.runSave(id, n, null)); runsIndex(); if (runOpen() && !typingNow()) runRedraw(); toast("The driver's list is updated", "truck"); } catch (e) { toast("The driver's list could not be updated. Try again.", "alert"); }
+  }, 700);
+}
+ACT.tripSend = () => { const id = ACT.tripSave(); if (id) ACT.runSheet({ dataset: { trip: id } }); };
+{ const del = ACT.tripDel; ACT.tripDel = (el, e) => { const r = runOf(S.trip && S.trip.id); const x = del(el, e); if (r && runCan() && !r.stopped_at) HOST.runStop(r.id).then((q) => { runTake(q); runsIndex(); }).catch(() => {}); return x; }; }
+
+/* ---------- where it shows ---------- */
+/* Logistics: the trucks that are out, and those finished in the last day */
+function runsOutHtml() {
+  const L = Object.values(RUNS.by).filter((r) => logi().trips.some((t) => t.id === r.trip)).map((r) => ({ r, s: runState(r) })).filter(({ r, s }) => s.live || (r.finished_at && Date.now() - new Date(r.finished_at) < 864e5) || (s.over && !s.all && Date.now() - new Date(r.expires_at) < 3 * 864e5)).sort((a, b) => (b.s.live - a.s.live) || (a.r.created_at < b.r.created_at ? 1 : -1));
+  if (!L.length) return "";
+  return `<div><div class="group-label"><span>With the driver</span><span>${L.filter((x) => x.s.live).length} out now</span></div><div class="group">${L.map(({ r, s }) => `<button class="row" data-act="runSheet" data-trip="${esc(r.trip)}"><span class="attn-ic ${s.all ? "good" : "tint"}" style="width:30px;height:30px">${ic(s.all ? "check" : "truck", "sm")}</span><span class="grow" style="min-width:0"><div class="row-title clip">${esc(fmtDate(r.info.date))} · ${esc(runStopsOf(r).map((x) => (x.id[0] === "q" ? x.name.replace(" warehouse", "") : shortOf(x.name))).join(", "))}</div><div class="row-sub clip">${esc(r.info.driver || "Driver")} · ${nf(r.info.crates, 1)} crates · ${r.finished_at ? `finished ${fmtTime(r.finished_at)}${r.km_start != null && r.km_end != null ? ` · ${nf(r.km_end - r.km_start, 0)} km` : ""}` : r.km_start != null ? `started at ${nf(r.km_start, 0)} km` : r.opened_at ? "link opened, starting km not entered" : "link not opened yet"}</div></span><span class="row-end">${runPill(r)}${ic("chevR", "sm chev")}</span></button>`).join("")}</div></div>`;
+}
+/* in the trip form: a saved trip's link */
+function tripRunHtml(T) {
+  if (!T.id || T.selfPickup) return ""; const r = runOf(T.id); if (!r && !runCan()) return "";
+  return `<div class="group"><button class="row" data-act="${CAN_EDIT && !r ? "tripSend" : "runSheet"}" data-trip="${esc(T.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title">${r ? "Deliveries" : "Send to the driver"}</div><div class="row-sub">${r ? `${esc(r.info.driver || "Driver")}${r.km_start != null ? ` · started at ${nf(r.km_start, 0)} km` : ""}` : "A link with the stops, maps and phone numbers. No login needed."}</div></span><span class="row-end">${r ? runPill(r) : ""}${ic("chevR", "sm chev")}</span></button></div>`;
+}
+/* in an order: where it is */
+function orderRunHtml(o) {
+  if (o.status !== "Dispatched") return ""; const t = logi().trips.find((x) => (x.orders || []).includes(o.id)), r = t && runOf(t.id); if (!t || t.selfPickup || (!r && (!runCan() || daysBetween(t.date, ymd(NOW())) > 3))) return "";
+  return `<div class="group"><button class="row" data-act="runSheet" data-trip="${esc(t.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title">${r ? "This order's truck" : "Send this trip to the driver"}</div><div class="row-sub">${r ? `${esc(r.info.driver || "Driver")}` : "A link with the stops, maps and phone numbers"}</div></span><span class="row-end">${r ? runPill(r) : ""}${ic("chevR", "sm chev")}</span></button></div>`;
+}
+/* quick commerce: the driver has delivered, but the POs are still open here (that step moves the stock) */
+function runQcHtml(pl) {
+  const L = []; Object.values(RUNS.by).forEach((r) => runStopsOf(r).forEach((s) => { const m = r.marks[s.id]; if (m && s.id === "q:" + key(pl) && (s.po || []).some((po) => { const p = D.qcPOs.find((x) => x.po === po); return p && p.status === "Open"; })) L.push(m); }));
+  return L.length ? `<div class="banner info">${ic("truck", "sm")}<span><b>The driver marked ${esc(pl)} delivered ${fmtDT(iso(new Date(L[0].at)))}.</b> Mark the pick list delivered here too, so the crates come off stock.</span></div>` : "";
+}
 
 /* ===== shell markup (sidebar + phone tab bar), then first render ===== */
 (function buildShell() {
