@@ -884,6 +884,7 @@ function attention(facts) {
   if (typeof xferAttention === "function") out.push(...xferAttention());
   { const L = runNudges(), n = L.reduce((a, x) => a + x.os.length, 0); if (n) out.push({ ic: "truck", cls: "warn", go: "dispatch", title: `${n} order${n > 1 ? "s" : ""} left with the driver, not marked dispatched`, sub: [...new Set(L.flatMap((x) => x.os.map((o) => shortOf(o.dist))))].slice(0, 3).join(", ") + " · mark dispatched so stock and bills are right" }); }
   if (!SEE_MONEY) return out;
+  { const L = kmAsks(); if (L.length) out.push({ ic: "truck", cls: "warn", go: "logistics", title: `${L.length} trip${L.length > 1 ? "s" : ""} with a starting km that does not match`, sub: L.slice(0, 2).map(({ t }) => fmtDate(t.date) + ": " + (t.sellers || "")).join(" · ") + " · choose the right one" }); }
   const runs = typeof unloggedRuns === "function" ? unloggedRuns() : [];
   if (runs.length) out.push({ ic: "truck", cls: "warn", go: "logistics", title: `${runs.length} dispatch${runs.length > 1 ? "es" : ""} without a trip logged`, sub: runs.slice(0, 2).map((r) => fmtDate(r.date) + ": " + runLabel(r)).join(" · ") + " · add km and cost" });
   const todDue = todState().total, lastR = (D.tod.receipts || []).find((r) => r.month);
@@ -7826,7 +7827,7 @@ VIEWS.logistics = () => {
   const chips = (name, list, val) => list.map(([v, l]) => `<button class="chip" data-act="logiF" data-f="${name}" data-v="${esc(v)}" aria-pressed="${val === v}">${esc(l)}</button>`).join("");
   return `<div class="page">
     <div class="page-head"><div><h1 class="title">Logistics</h1><div class="subtitle">What each trip cost and what share of the invoiced sales it takes.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="logiExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="logiTransporters">${ic("truck", "sm")} Transporters</button><button class="btn btn-primary" data-act="tripForm">${ic("plus", "sm")} Log a trip</button></div></div>
-    ${runsOutHtml()}${runs.length ? `<div><div class="group-label"><span>No trip logged yet</span><span>${runs.length}</span></div><div class="group">${runs.map((r) => `<div class="row" style="flex-wrap:wrap;gap:10px"><span class="attn-ic warn" style="width:30px;height:30px">${ic(r.kind === "QC" ? "bolt" : "truck", "sm")}</span><span class="grow" style="min-width:200px"><div class="row-title clip">${esc(fmtDate(r.date))} · ${esc(runLabel(r))}</div><div class="row-sub">${r.kind === "QC" ? `Quick commerce · ${r.qc.length} PO${r.qc.length > 1 ? "s" : ""}${r.qc.some((po) => { const q = qcTripInfo(D.qcPOs.find((x) => x.po === po) || {}); return q && q.sent; }) ? " · pick list sent, not delivered yet" : ""}` : `Distributors · ${r.orders.length} order${r.orders.length > 1 ? "s" : ""}${r.qc.length ? ` · with ${r.qc.length} Swiggy / Zepto PO${r.qc.length > 1 ? "s" : ""}` : ""}${runOf(r.plan) ? " · the driver has the list" : ""}`}</div></span><span class="row-end hstack gap-8 wrap run-btns"><button class="btn btn-sm btn-secondary" data-act="tripSelf" data-run="${esc(r.key)}">Self pickup</button>${(() => { const o = runs.find((x) => x.date === r.date && x.kind !== r.kind); return o ? `<button class="btn btn-sm btn-secondary" data-act="tripForm" data-run="${esc(r.key)}" data-run2="${esc(o.key)}">${ic("truck", "sm")} One truck with ${esc(runShort(o))}</button>` : ""; })()}${L.trips.length ? `<button class="btn btn-sm btn-secondary" data-act="tripJoin" data-run="${esc(r.key)}">${ic("truck", "sm")} Same vehicle as a trip</button>` : ""}<button class="btn btn-sm ${runCan() && !runOf(r.plan) && daysBetween(r.date, ymd(NOW())) <= 3 ? "btn-secondary" : "btn-primary"}" data-act="tripForm" data-run="${esc(r.key)}">${ic("plus", "sm")} Log trip</button>${runCan() && !runOf(r.plan) && daysBetween(r.date, ymd(NOW())) <= 3 ? `<button class="btn btn-sm btn-primary" data-act="tripForm" data-run="${esc(r.key)}" data-send="1">${ic("truck", "sm")} Send to driver</button>` : ""}</span></div>`).join("")}</div></div>` : ""}
+    ${kmAskHtml()}${runsOutHtml()}${runs.length ? `<div><div class="group-label"><span>No trip logged yet</span><span>${runs.length}</span></div><div class="group">${runs.map((r) => `<div class="row" style="flex-wrap:wrap;gap:10px"><span class="attn-ic warn" style="width:30px;height:30px">${ic(r.kind === "QC" ? "bolt" : "truck", "sm")}</span><span class="grow" style="min-width:200px"><div class="row-title clip">${esc(fmtDate(r.date))} · ${esc(runLabel(r))}</div><div class="row-sub">${r.kind === "QC" ? `Quick commerce · ${r.qc.length} PO${r.qc.length > 1 ? "s" : ""}${r.qc.some((po) => { const q = qcTripInfo(D.qcPOs.find((x) => x.po === po) || {}); return q && q.sent; }) ? " · pick list sent, not delivered yet" : ""}` : `Distributors · ${r.orders.length} order${r.orders.length > 1 ? "s" : ""}${r.qc.length ? ` · with ${r.qc.length} Swiggy / Zepto PO${r.qc.length > 1 ? "s" : ""}` : ""}${runLogTxt(runOf(r.plan))}`}</div></span><span class="row-end hstack gap-8 wrap run-btns"><button class="btn btn-sm btn-secondary" data-act="tripSelf" data-run="${esc(r.key)}">Self pickup</button>${(() => { const o = runs.find((x) => x.date === r.date && x.kind !== r.kind); return o ? `<button class="btn btn-sm btn-secondary" data-act="tripForm" data-run="${esc(r.key)}" data-run2="${esc(o.key)}">${ic("truck", "sm")} One truck with ${esc(runShort(o))}</button>` : ""; })()}${L.trips.length ? `<button class="btn btn-sm btn-secondary" data-act="tripJoin" data-run="${esc(r.key)}">${ic("truck", "sm")} Same vehicle as a trip</button>` : ""}<button class="btn btn-sm ${runCan() && !runOf(r.plan) && daysBetween(r.date, ymd(NOW())) <= 3 ? "btn-secondary" : "btn-primary"}" data-act="tripForm" data-run="${esc(r.key)}">${ic("plus", "sm")} Log trip</button>${runCan() && !runOf(r.plan) && daysBetween(r.date, ymd(NOW())) <= 3 ? `<button class="btn btn-sm btn-primary" data-act="tripForm" data-run="${esc(r.key)}" data-send="1">${ic("truck", "sm")} Send to driver</button>` : ""}</span></div>`).join("")}</div></div>` : ""}
     <div class="hstack gap-12 wrap"><div class="chips" style="margin:0;flex-wrap:wrap">${chips("preset", [["month", "This month"], ["lastMonth", "Last month"], ["3m", "Last 3 months"], ["all", "All time"]], F.preset)}</div><div class="chips" style="margin:0">${chips("type", [["all", "GT and QC"], ["GT", "GT"], ["QC", "QC"]], F.type)}</div><div class="chips" style="margin:0">${chips("route", [["all", "All runs"], ["Short", "Short"], ["Long", "Long"]], F.route || "all")}</div>
       <select class="select sm" style="width:auto" data-in="logiTr" aria-label="Transporter"><option value="all">All transporters</option>${[...new Set(L.trips.map((t) => t.transporter || "").filter(Boolean))].sort().map((n) => `<option ${F.tr === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
     <div class="tiles tiles-4">
@@ -7875,8 +7876,8 @@ function tripAuto(T) {
 const SELF = "Self pickup";
 function tripSelfSet(T, on) {
   T.selfPickup = !!on;
-  if (on) { if (T.transporter && T.transporter !== SELF) T.lastTransporter = T.transporter; T.transporter = SELF; T.cost = 0; T.km = null; T.odoStart = null; T.odoEnd = null; T.route = null; T.halting = null; T.own.cost = true; T.own.route = true; }
-  else { T.transporter = T.lastTransporter || (logi().transporters[0] || {}).name || ""; T.cost = null; T.own.cost = false; T.own.route = false; const tr = transporterOf(T.transporter); if (tr && tr.mode === "km") T.odoStart = lastOdo(tr.name); }
+  if (on) { if (T.transporter && T.transporter !== SELF) T.lastTransporter = T.transporter; T.transporter = SELF; T.cost = 0; T.km = null; T.odoStart = null; T.odoEnd = null; T.route = null; T.halting = null; T.odoPick = ""; T.own.cost = true; T.own.route = true; }
+  else { T.transporter = T.lastTransporter || (logi().transporters[0] || {}).name || ""; T.cost = null; T.own.cost = false; T.own.route = false; T.own.km = T.own.odoEnd = false; T.odoPick = ""; kmFill(T); }
 }
 function tripCalc(T) {
   if (T.selfPickup) { const A = tripAuto(T); if (A) { if (!T.own.sellers) T.sellers = A.sellers; if (!T.own.crates) T.crates = A.crates; if (!T.own.revenue) T.revenue = A.revenue; if (!T.own.type) T.type = A.type; } T.cost = 0; T.transporter = SELF; return { tr: null, A }; }
@@ -7891,7 +7892,9 @@ function lastOdo(name) { const t = logi().trips.filter((x) => key(x.transporter)
 ACT.tripForm = (el) => {
   const L = logi(), id = el && el.dataset && el.dataset.id, run = el && el.dataset && el.dataset.run, ids = el && el.dataset && el.dataset.orders;
   let T;
-  if (id) { const t = L.trips.find((x) => x.id === id); if (!t) return; T = JSON.parse(JSON.stringify(t)); T.orders = T.orders || []; T.qc = T.qc || []; T.own = { sellers: true, crates: true, revenue: true, type: true, km: t.odoStart == null, cost: true, route: true }; T.isNew = false; T.selfPickup = !!t.selfPickup; }
+  if (id) { const t = L.trips.find((x) => x.id === id); if (!t) return; T = JSON.parse(JSON.stringify(t)); T.orders = T.orders || []; T.qc = T.qc || []; T.own = { sellers: true, crates: true, revenue: true, type: true, km: t.km != null && (t.odoStart == null || t.odoEnd == null), odoEnd: t.odoEnd != null, cost: true, route: true }; T.isNew = false; T.selfPickup = !!t.selfPickup;
+    /* the driver finished after this was logged: the km come in now, and the cost with them */
+    const r = runOf(t.id), wait = !!r && r.km_start != null && t.odoEnd == null && t.km == null; if (!T.odoPick) T.odoPick = wait || t.odoStart == null ? "" : "kept"; if (wait) { if (t.cost == null) T.own.cost = false; if (!t.route) T.own.route = false; kmFill(T); } }
   else {
     const lastGT = L.trips.filter((t) => t.type === "GT" && t.transporter).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     T = { id: null, date: ymd(NOW()), sellers: "", type: "GT", crates: null, km: null, odoStart: null, odoEnd: null, revenue: null, cost: null, transporter: lastGT ? lastGT.transporter : (L.transporters[0] || {}).name || "", halting: null, route: null, orders: [], qc: [], note: "", own: {}, isNew: true };
@@ -7900,10 +7903,9 @@ ACT.tripForm = (el) => {
     if (run2) { const r = unloggedRuns().find((x) => x.key === run2); if (r) { r.orders.forEach((i) => { if (!T.orders.includes(i)) T.orders.push(i); }); r.qc.forEach((po) => { if (!T.qc.includes(po)) T.qc.push(po); }); if (T.orders.length) T.type = "GT"; } }
     if (ids) { T.orders = ids.split(",").filter(Boolean); const o = orderById(T.orders[0]); if (o && o.dispatched) T.date = o.dispatched.slice(0, 10); }
     if (T.orders.length === 0 && T.qc.length) T.type = "QC";
-    const tr = transporterOf(T.transporter); if (tr && tr.mode === "km") T.odoStart = lastOdo(tr.name);
-    const plan = tripPlanOf(T), pr = runOf(plan);
+    const plan = tripPlanOf(T);
     if (plan) { const p = Object.assign(planTrip(plan), { orders: T.orders, qc: T.qc }); T.runOrder = runStops(p).map((s) => s.id); T.stopOrder = runStopKeys(p); }
-    if (pr) { if (pr.km_start != null) T.odoStart = pr.km_start; if (pr.km_end != null) T.odoEnd = pr.km_end; }
+    kmFill(T);
     if (el && el.dataset && el.dataset.self) tripSelfSet(T, true);
   }
   S.trip = T; tripCalc(T);
@@ -7926,7 +7928,7 @@ function tripBody() {
       <div class="field"><label class="label">Crates ${auto("crates")}</label>${num("crates", T.crates, "0")}</div>
       <div class="field"><label class="label">Invoiced revenue, excl. GST ${auto("revenue")}</label>${num("revenue", T.revenue, "0.00")}</div>
     </div></div></div>
-    ${T.selfPickup ? `<div class="banner info">${ic("info", "sm")}<span>Self pickup: saved with no transporter and ₹0 transport cost.</span></div>` : `<div><div class="group-label"><span>3 · Kilometres${SEE_MONEY || !(tr && tr.mode === "km") ? " and cost" : ""}</span><span>${tr && tr.mode === "km" ? (SEE_MONEY ? `${esc(tr.name)}: ₹${tr.rate} per km` : "Cost is worked out from the km") : "Amount paid for this trip"}</span></div><div class="card card-pad"><div class="form-grid">
+    ${T.selfPickup ? `<div class="banner info">${ic("info", "sm")}<span>Self pickup: saved with no transporter and ₹0 transport cost.</span></div>` : `<div><div class="group-label"><span>3 · Kilometres${SEE_MONEY || !(tr && tr.mode === "km") ? " and cost" : ""}</span><span>${tr && tr.mode === "km" ? (SEE_MONEY ? `${esc(tr.name)}: ₹${tr.rate} per km` : "Cost is worked out from the km") : "Amount paid for this trip"}</span></div><div id="km-box">${kmBox(T)}</div><div class="card card-pad"><div class="form-grid">
       <div class="field"><label class="label">Odometer at start</label>${num("odoStart", T.odoStart, "Reading at the start")}</div>
       <div class="field"><label class="label">Odometer at end</label>${num("odoEnd", T.odoEnd, "Reading at the end")}</div>
       <div class="field"><label class="label">Km, both ways</label>${num("km", T.km, "0")}</div>
@@ -7939,6 +7941,7 @@ function tripBody() {
     <div id="trip-route">${typeof tripRouteHtml === "function" ? tripRouteHtml(T) : ""}</div>`;
 }
 IN.tripSelf = (el) => { tripSelfSet(S.trip, el.checked); tripRedraw(); };
+ACT.kmPick = (el) => { const T = S.trip; T.odoPick = el.dataset.v; T.own.km = false; kmFill(T); tripRedraw(); if (typeof tripRouteHtml === "function") part("trip-route", tripRouteHtml(T)); };
 const tripSum = (T) => { if (!SEE_MONEY) return ""; const p = T.revenue > 0 && T.cost != null ? T.cost / T.revenue : null; return `<span class="pill ${p == null ? "plain" : p > 0.06 ? "bad" : p > 0.045 ? "warn" : "good"}">${p != null ? pct(p, 2) + " of revenue" : "Add revenue and cost to see the %"}</span>${T.crates > 0 && T.cost != null ? `<span class="pill plain">${rs2(T.cost / T.crates)} per crate</span>` : ""}${T.km > 0 && T.cost != null ? `<span class="pill plain">${rs2(T.cost / T.km)} per km</span>` : ""}`; };
 const tripRedraw = () => { const sc = $("#sheet .sheet-body") || $("#sheet"), y = sc ? sc.scrollTop : 0; part("trip-body", tripBody()); if (sc) sc.scrollTop = y; };
 IN.tripF = (el) => {
@@ -7946,8 +7949,11 @@ IN.tripF = (el) => {
   if (["crates", "km", "revenue", "cost", "halting", "odoStart", "odoEnd"].includes(f)) { T[f] = v === "" ? null : +v; if (["crates", "revenue", "cost", "km"].includes(f)) T.own[f] = v !== ""; }
   else { T[f] = v; if (["sellers", "type", "route"].includes(f)) T.own[f] = true; }
   if (f === "route") T.route = v || null;
-  if (f === "transporter") { const tr = transporterOf(v); T.own.cost = false; if (tr && tr.mode === "km" && T.odoStart == null) T.odoStart = lastOdo(tr.name); if (tr && tr.mode !== "km") T.cost = null; }
+  if (f === "transporter") { const tr = transporterOf(v); T.own.cost = false; if (T.odoPick !== "own" && T.odoPick !== "kept") T.odoPick = ""; kmFill(T); if (tr && tr.mode !== "km") T.cost = null; }
+  if (f === "date") kmFill(T);
   if (f === "odoStart" || f === "odoEnd") T.own.km = false;
+  if (f === "odoStart") { T.odoPick = v === "" ? "" : "own"; setTimeout(() => S.trip && part("km-box", kmBox(S.trip)), 0); }
+  if (f === "odoEnd") T.own.odoEnd = v !== "";
   tripCalc(T);
   if (["km", "odoStart", "odoEnd", "orders"].includes(f) && typeof tripRouteHtml === "function") setTimeout(() => part("trip-route", tripRouteHtml(S.trip)), 0);
   if (["transporter", "date", "type"].includes(f) || el.tagName === "SELECT") tripRedraw();
@@ -7956,14 +7962,15 @@ IN.tripF = (el) => {
 IN.tripLink = (el) => {
   const T = S.trip, arr = el.dataset.k === "o" ? T.orders : T.qc, v = el.dataset.v;
   if (el.checked && !arr.includes(v)) arr.push(v); if (!el.checked) arr.splice(arr.indexOf(v), 1);
-  T.own.sellers = T.own.crates = T.own.revenue = T.own.type = false; tripRedraw();
+  T.own.sellers = T.own.crates = T.own.revenue = T.own.type = false; kmFill(T); tripRedraw();
 };
 ACT.tripSave = () => {
   const L = logi(), T = S.trip; tripCalc(T);
   if (!T.date) { toast("Add the date", "alert"); return; }
   if (!T.sellers && !T.orders.length && !T.qc.length) { toast("Tick what went on the trip, or type the sellers", "alert"); return; }
+  const kc = kmCheck(T); if (kc && kc.same === false && T.odoStart == null && !T.own.km) { toast("Choose which starting km is right", "alert"); const b = $("#km-box"); if (b) b.scrollIntoView({ block: "center" }); return; }
   let nid = T.id || tripPlanOf(T); if (!nid) { const base = "TRIP-" + T.date.replace(/-/g, "") + "-" + stamp(NOW()).slice(-6); nid = base; let k = 1; while (L.trips.some((x) => x.id === nid)) nid = base + "-" + ++k; }
-  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), stopOrder: Array.isArray(T.stopOrder) && T.stopOrder.length ? T.stopOrder.slice() : undefined, runOrder: Array.isArray(T.runOrder) && T.runOrder.length ? T.runOrder.slice() : undefined, expKm: T.expKm != null && T.expKm > 0 ? T.expKm : undefined, source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
+  const rec = { id: nid, date: T.date, sellers: T.sellers || (tripAuto(T) || {}).sellers || "", type: T.type || "GT", crates: T.crates, km: T.km, odoStart: T.odoStart, odoEnd: T.odoEnd, odoPick: !T.selfPickup && T.odoPick && T.odoPick !== "kept" ? T.odoPick : undefined, revenue: T.revenue, cost: T.cost, rate: (transporterOf(T.transporter) || {}).mode === "km" ? transporterOf(T.transporter).rate : null, transporter: T.transporter || "", halting: T.halting, route: T.type === "QC" ? T.route || null : T.route || null, orders: T.orders.slice(), qc: T.qc.slice(), stopOrder: Array.isArray(T.stopOrder) && T.stopOrder.length ? T.stopOrder.slice() : undefined, runOrder: Array.isArray(T.runOrder) && T.runOrder.length ? T.runOrder.slice() : undefined, expKm: T.expKm != null && T.expKm > 0 ? T.expKm : undefined, source: T.isNew ? "app" : T.source || "app", note: T.note || "", ...(T.selfPickup ? { selfPickup: true, transporter: SELF, cost: 0, km: null, odoStart: null, odoEnd: null, rate: null, route: null, halting: null } : {}) };
   const i = L.trips.findIndex((x) => x.id === rec.id); if (i >= 0) { rec.source = L.trips[i].source || rec.source; L.trips[i] = rec; } else L.trips.push(rec);
   logActivity(i >= 0 ? "Trip updated" : "Trip logged", fmtDate(rec.date), `${rec.sellers} · ${rec.cost != null ? rs(rec.cost) : "cost not added"}${tripPct(rec) != null ? " · " + pct(tripPct(rec), 1) : ""}`);
   S.trip = null; closeSheet(); if (S.route === "logistics") render(); else render(); runSync(rec.id);
@@ -11204,23 +11211,70 @@ async function runsPull() {
     RUNS.loaded = true;
     if (changed) {
       runsIndex(); news.slice(0, 3).forEach((m) => toast(m, "truck")); if (news.length > 3) toast(`${news.length - 3} more deliveries marked`, "truck");
-      if (runOpen()) { if (!typingNow()) runRedraw(); } else if (!sheetOpen && !typingNow() && ["home", "orders", "dispatch", "logistics", "quick"].includes(S.route)) render();
+      if (runOpen()) { if (!typingNow()) runRedraw(); } else if (sheetOpen && S.trip && $("#trip-body")) { if (!typingNow()) { kmFill(S.trip); tripRedraw(); } } else if (!sheetOpen && !typingNow() && ["home", "orders", "dispatch", "logistics", "quick"].includes(S.route)) render();
     }
     runKmApply();
   } catch (e) { /* no signal: tried again shortly */ }
   RUNS.busy = false;
+}
+/* ---------- the driver's km in the trip ----------
+   A transporter paid per km runs on one odometer, so a trip should start where its last trip ended. When the driver's
+   starting km says something else, nobody guesses: the form shows both and the person logging the trip chooses.
+   trip.odoPick: "driver" or "last" when chosen, "own" when typed by hand, empty when it filled in by itself. */
+const kmRun = (T) => (T && !T.selfPickup && runOf(T.id || tripPlanOf(T))) || null;
+/* the trip before this one. Two on the same day: the one the driver's reading carries on from */
+function kmBefore(name, T, start) {
+  const c = logi().trips.filter((x) => x.id !== T.id && key(x.transporter) === key(name) && x.odoEnd != null && (!T.date || x.date <= T.date)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.odoEnd - a.odoEnd));
+  const old = c.find((x) => x.date !== T.date); return c.filter((x) => x.date === T.date).concat(old || []).find((x) => Math.abs(x.odoEnd - start) < 1) || c[0] || null;
+}
+function kmCheck(T, run) {
+  const r = run || kmRun(T); if (!r || r.km_start == null || T.selfPickup) return null; const tr = transporterOf(T.transporter), last = tr && tr.mode === "km" ? kmBefore(tr.name, T, r.km_start) : null;
+  return { r, tr, last, start: r.km_start, end: r.km_end, was: last ? last.odoEnd : null, same: last ? Math.abs(last.odoEnd - r.km_start) < 1 : null };
+}
+/* the form: readings that nobody typed or chose follow the driver, the transporter and the date */
+function kmFill(T) {
+  if (!T || T.selfPickup) return; const c = kmCheck(T), tr = transporterOf(T.transporter), P = T.odoPick;
+  if ((P === "driver" || P === "last") && !(c && c.same === false)) T.odoPick = "";
+  if (!T.odoPick) T.odoStart = c ? (c.same === false ? null : c.start) : tr && tr.mode === "km" ? lastOdo(tr.name) : null; else if (T.odoPick === "driver") T.odoStart = c.start; else if (T.odoPick === "last") T.odoStart = c.was;
+  if (!T.own.odoEnd) { if (c && c.end != null) { T.odoEnd = c.end; T.kmFrom = c.r.id; } else if (T.kmFrom) { T.odoEnd = null; T.kmFrom = ""; } }
+  if (!T.own.km && (T.odoStart == null || T.odoEnd == null || T.odoEnd < T.odoStart)) T.km = null;
+}
+function kmBox(T) {
+  const r = kmRun(T), c = kmCheck(T); if (!r) return ""; const gap = `style="margin-bottom:12px"`;
+  if (!c) return runState(r).live ? `<div class="banner info" ${gap}>${ic("truck", "sm")}<span>The driver has not typed the starting km yet. Save the trip now if you like: the km come in by themselves.</span></div>` : "";
+  const said = `The driver typed <b>${nf(c.start, 1)}</b> at the start${c.end != null ? ` and <b>${nf(c.end, 1)}</b> at the end` : ""}.`, later = c.end == null ? " The ending km comes in by itself when the driver finishes." : "";
+  if (c.same == null) return `<div class="banner info" ${gap}>${ic("truck", "sm")}<span>${said}${later}</span></div>`;
+  const who = esc(c.tr.name), day = fmtDate(c.last.date), sel = T.odoStart === c.start ? "driver" : T.odoStart === c.was ? "last" : "";
+  if (c.same) return `<div class="banner good" ${gap}>${ic("check", "sm")}<span><b>Starting km matches.</b> ${said} The last ${who} trip, on ${day}, ended at <b>${nf(c.was, 1)}</b>.${later}</span></div>`;
+  const row = (v, km, title, sub) => { const bad = c.end != null && km > c.end, d = c.end - km; return `<button class="row" role="radio" aria-checked="${sel === v}" data-act="kmPick" data-v="${v}" ${bad ? "disabled" : ""}><span class="check" aria-checked="${sel === v}">${ic("check")}</span><span class="grow" style="min-width:0"><div class="row-title"><span class="num">${nf(km, 1)}</span> · ${title}</div><div class="row-sub">${bad ? "Not possible: higher than the ending km" : c.end != null ? `Makes this trip ${nf(d, 1)} km${SEE_MONEY && c.tr.rate != null ? ` · ${rs(Math.round(d * c.tr.rate))}` : ""}` : sub}</div></span></button>`; };
+  const diff = c.start - c.was;
+  return `<div ${gap}><div class="banner warn">${ic("alert", "sm")}<span><b>Starting km does not match${sel || T.odoStart != null ? "" : ". Which one is right?"}</b>${sel || T.odoStart != null ? "." : ""} The driver's reading is ${nf(Math.abs(diff), 1)} km ${diff > 0 ? "more" : "less"} than where the last ${who} trip ended.${later}</span></div>
+    <div class="group" role="radiogroup" aria-label="Which starting km is right" style="margin-top:8px">${row("driver", c.start, "the driver's reading", "Typed on the driver's phone")}${row("last", c.was, `where the last trip ended, ${day}`, esc(c.last.sellers || ""))}</div>
+    <div class="row-sub" style="margin:8px 4px 0">Neither? Type the right one in "Odometer at start" below.</div></div>`;
+}
+/* finished by the driver, logged here, and still without km */
+const kmWaiting = (r) => { if (!r.finished_at || r.km_start == null || r.km_end == null) return null; const t = tripLogged(r.trip); return t && !t.selfPickup && t.odoEnd == null && t.km == null ? t : null; };
+const kmStartOf = (t, r) => ((t.odoPick === "own" || t.odoPick === "last") && t.odoStart != null ? t.odoStart : r.km_start);
+const kmUnsure = (t, r) => { const c = kmCheck(t, r); return (!t.odoPick && !!c && c.same === false) || kmStartOf(t, r) > r.km_end; };
+const kmAsks = () => (CAN_EDIT ? Object.values(RUNS.by).map((r) => ({ r, t: kmWaiting(r) })).filter(({ r, t }) => t && kmUnsure(t, r)) : []);
+function kmAskHtml() {
+  return kmAsks().map(({ r, t }) => { const c = kmCheck(t, r); return `<div class="banner warn" style="flex-wrap:wrap">${ic("alert", "sm")}<span class="grow" style="min-width:220px"><b>Check the starting km of ${fmtDate(t.date)} · ${esc(t.sellers || "")}.</b> The driver typed ${nf(r.km_start, 1)}${c && c.was != null && !c.same ? `, but the last ${esc(c.tr.name)} trip ended at ${nf(c.was, 1)}` : `, the trip has ${nf(kmStartOf(t, r), 1)}`}.</span><button class="btn btn-sm btn-primary" data-act="tripForm" data-id="${esc(t.id)}">Choose</button></div>`; }).join("");
+}
+/* a dispatch waiting to be logged: how far its driver is */
+function runLogTxt(r) {
+  if (!r) return ""; const s = runState(r), done = s.all ? "all delivered" : s.done ? `${s.done} of ${s.n} delivered` : "";
+  return (r.finished_at ? " · the driver has finished" : " · the driver has the list") + (done ? " · " + done : "") + (r.km_start != null && r.km_end != null ? ` · ${nf(r.km_end - r.km_start, 0)} km` : r.km_start != null ? ` · started at ${nf(r.km_start, 0)} km` : "");
 }
 /* the driver's km go into the trip once it is finished, unless km were already typed there. Only logins that see
    costs do this, because the cost is worked out from the km at the same time. */
 function runKmApply() {
   if (!CAN_EDIT || !SEE_MONEY || !SAVE.on || sheetOpen || SAVE.busy) return; let n = 0;
   Object.values(RUNS.by).forEach((r) => {
-    if (!r.finished_at || r.km_start == null || r.km_end == null) return;
-    const t = logi().trips.find((x) => x.id === r.trip); if (!t || t.selfPickup || t.odoEnd != null || t.km != null) return;
-    const tr = transporterOf(t.transporter); t.odoStart = r.km_start; t.odoEnd = r.km_end; t.km = Math.round((r.km_end - r.km_start) * 10) / 10;
+    const t = kmWaiting(r); if (!t || kmUnsure(t, r)) return;
+    const tr = transporterOf(t.transporter); t.odoStart = kmStartOf(t, r); t.odoEnd = r.km_end; t.km = Math.round((r.km_end - t.odoStart) * 10) / 10;
     if (tr && tr.mode === "km" && tr.rate != null && t.cost == null) { t.rate = tr.rate; t.cost = Math.round(t.km * tr.rate); }
     if (!t.route && t.type !== "QC") t.route = t.km >= 260 ? "Long" : "Short";
-    logActivity("Trip km from the driver", fmtDate(t.date), `${t.sellers} · ${nf(r.km_start)} to ${nf(r.km_end)} · ${nf(t.km, 1)} km`); n++;
+    logActivity("Trip km from the driver", fmtDate(t.date), `${t.sellers} · ${nf(t.odoStart)} to ${nf(r.km_end)} · ${nf(t.km, 1)} km`); n++;
   });
   if (n) { queueSave(); if (S.route === "logistics" && !typingNow()) render(); }
 }
@@ -11438,6 +11492,7 @@ function runsOutHtml() {
 }
 /* in the trip form: a saved trip's link */
 function tripRunHtml(T) {
+  if (!T.id && !T.selfPickup) { const r = kmRun(T); if (!r) return ""; const at = runStopsOf(r).filter((x) => r.marks[x.id]).map((x) => `${esc(x.qc || x.id[0] === "q" ? x.name.replace(" warehouse", "") : shortOf(x.name))} ${fmtTime(r.marks[x.id].at)}`).join(" · "); return `<div class="group"><div class="row"><span class="attn-ic ${runState(r).all ? "good" : "tint"}">${ic(runState(r).all ? "check" : "truck")}</span><span class="grow" style="min-width:0"><div class="row-title">${esc(r.info.driver || "The driver")}${r.finished_at ? ` finished ${fmtTime(r.finished_at)}` : ""}</div><div class="row-sub">${at ? `Delivered: ${at}` : "Nothing marked delivered yet"}</div></span><span class="row-end">${runPill(r)}</span></div></div>`; }
   if (!T.id || T.selfPickup) return ""; const r = runOf(T.id); if (!r && !runCan()) return "";
   return `<div class="group"><button class="row" data-act="${CAN_EDIT && !r ? "tripSend" : "runSheet"}" data-trip="${esc(T.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title">${r ? "Deliveries" : "Send to the driver"}</div><div class="row-sub">${r ? `${esc(r.info.driver || "Driver")}${r.km_start != null ? ` · started at ${nf(r.km_start, 0)} km` : ""}` : "A link with the stops, maps and phone numbers. No login needed."}</div></span><span class="row-end">${r ? runPill(r) : ""}${ic("chevR", "sm chev")}</span></button></div>`;
 }
