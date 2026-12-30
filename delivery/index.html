@@ -19,7 +19,7 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-body { background: var(--bg); color: var(--ink); font: 400 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+body { background: var(--bg); color: var(--ink); font: 400 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, "Noto Sans Malayalam UI", "Noto Sans Malayalam", "Malayalam Sangam MN", sans-serif; -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 .top { background: var(--tint); color: #fff; padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); }
@@ -27,7 +27,14 @@ button { border: 0; background: none; cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand img { width: 40px; height: 40px; object-fit: contain; background: #fff; border-radius: 10px; padding: 4px; }
 .brand b { font-size: 20px; letter-spacing: -0.02em; }
-.brand span { margin-left: auto; font-size: 16px; font-weight: 600; opacity: 0.92; }
+.bn { flex: 1; min-width: 0; line-height: 1.25; }
+.brand span { display: block; font-size: 16px; font-weight: 600; opacity: 0.95; }
+.lang { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 2px solid rgba(255, 255, 255, 0.85); color: #fff; font-weight: 700; font-size: 16px; }
+.lang:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Malayalam letters are taller and words longer */
+:lang(ml) .who h2, :lang(ml) .btn, :lang(ml) .km h2, :lang(ml) .big h1, :lang(ml) .flag { letter-spacing: 0; line-height: 1.4; }
+:lang(ml) .btn, :lang(ml) .next .done-btn, :lang(ml) .sure .go { font-size: 17px; }
+:lang(ml) .sum small, :lang(ml) .cr small, :lang(ml) .call small { line-height: 1.45; }
 .sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .sum div { background: rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 10px 14px; }
 .sum b { display: block; font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
@@ -111,7 +118,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
 </style>
 </head>
 <body>
-<header class="top"><div class="in"><div class="brand"><img src="/logo.png" alt=""><b>SahiReach</b><span id="date"></span></div><div id="sum"></div></div></header>
+<header class="top"><div class="in"><div class="brand"><img src="/logo.png" alt=""><div class="bn"><b>SahiReach</b><span id="date"></span></div><button class="lang" id="lang" data-a="lang"></button></div><div id="sum"></div></div></header>
 <main id="main" aria-live="polite"><div class="card big"><div class="spin"></div><p>Opening your deliveries…</p></div></main>
 <noscript><p style="padding:20px">Please open this link in Chrome or Safari.</p></noscript>
 <script>
@@ -129,11 +136,51 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
     down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>',
     tick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.7 4.7L19 7.5"/></svg>'
   };
+  /* every phrase on the page. {n} is filled in. Names, places and products stay as the office typed them. */
+  var TXT = {
+    en: {
+      crate: "{n} crate", crates: "{n} crates", crateW: "crate", cratesW: "crates", box: "{n} box", boxes: "{n} boxes", piece: "{n} piece", pieces: "{n} pieces", item: "{n} item", items: "{n} items", km: "{n} km",
+      total: "crates in total", done: "delivered", of: "{n} of {m}", progress: "Deliveries done",
+      noSigTaps: "No signal. Your taps are saved on this phone and will be sent when the signal is back.", noSigList: "No signal. Showing the last saved list.",
+      deliveredAt: "Delivered {t}", undo: "Undo", undoA: "Undo delivered for {s}", next: "Go here next", noPin: "no exact pin, check the address", town: "town only, call for the exact place",
+      map: "Map", noMap: "No map pin", call: "Call", callA: "Call {s}", noTel: "No phone number", unload: "What to unload", sum: "Total",
+      mark: "Mark delivered", sureA: "Confirm delivery", sure: "Did you deliver <b>{c}</b> to <b>{s}</b>?", yes: "Yes, delivered", no: "No, not yet",
+      kmStart: "Starting km", change: "Change", kmStartHelp: "Type the number on the vehicle’s meter before you leave.", kmNow: "Meter reading now", kmSave: "Save starting km",
+      right: "Is this right?", kmEnd: "Ending km", drove: "You drove", far: "{n} km is a lot for one trip. Please check the meter again.", left1: "{n} delivery is not marked delivered. After you finish you cannot change it.", left: "{n} deliveries are not marked delivered. After you finish you cannot change them.",
+      finish: "Yes, finish the trip", endBack: "No, change it", last: "Last step", kmEndHelp: "When you are back, type the number on the meter.", kmAtStart: "Meter at the start", nextB: "Next", notYet: "Not yet, go back to deliveries", early: "Finish the trip early",
+      errKm: "Type the number on the meter.", errStart: "Type the meter reading at the start too.", errLess: "The ending km is less than the starting km ({n}). Please check.",
+      badT: "This link is not complete", bad: "Open the full link you were sent on WhatsApp.", netT: "No internet", net: "Check your signal, then try again.", retry: "Try again",
+      endT: "This link has ended", missing: "The link is not right, or it was removed. Ask SahiReach to send it again.", ended: "It worked only for a limited time. If you still have deliveries, ask SahiReach for a new link.",
+      finT: "Trip finished", fin: "Thank you. You can close this page.", finDone: "Delivered", finCr: "Crates carried", finKm: "Km driven",
+      view: "Preview. This is what the driver sees; the buttons do not save anything here.", viewA: "This is only a preview of what the driver sees.", opening: "Opening your deliveries…"
+    },
+    ml: {
+      crate: "{n} ക്രേറ്റ്", crates: "{n} ക്രേറ്റ്", crateW: "ക്രേറ്റ്", cratesW: "ക്രേറ്റ്", box: "{n} ബോക്സ്", boxes: "{n} ബോക്സ്", piece: "{n} പീസ്", pieces: "{n} പീസ്", item: "{n} ഐറ്റം", items: "{n} ഐറ്റം", km: "{n} കി.മീ.",
+      total: "ആകെ ക്രേറ്റ്", done: "ഡെലിവറി കഴിഞ്ഞു", of: "{n} / {m}", progress: "കഴിഞ്ഞ ഡെലിവറികൾ",
+      noSigTaps: "സിഗ്നൽ ഇല്ല. നിങ്ങൾ മാർക്ക് ചെയ്തത് ഈ ഫോണിൽ സേവ് ചെയ്തിട്ടുണ്ട്. സിഗ്നൽ വരുമ്പോൾ തനിയെ അയക്കും.", noSigList: "സിഗ്നൽ ഇല്ല. അവസാനം സേവ് ചെയ്ത ലിസ്റ്റാണ് കാണിക്കുന്നത്.",
+      deliveredAt: "ഡെലിവറി കഴിഞ്ഞു · {t}", undo: "തിരുത്തുക", undoA: "{s}: ഡെലിവറി കഴിഞ്ഞു എന്നത് തിരുത്തുക", next: "അടുത്ത സ്റ്റോപ്പ്", noPin: "കൃത്യമായ ലൊക്കേഷൻ ഇല്ല, അഡ്രസ് നോക്കുക", town: "ടൗൺ മാത്രം, കൃത്യമായ സ്ഥലം വിളിച്ചു ചോദിക്കുക",
+      map: "മാപ്പ്", noMap: "ലൊക്കേഷൻ ഇല്ല", call: "വിളിക്കുക", callA: "{s}: വിളിക്കുക", noTel: "ഫോൺ നമ്പർ ഇല്ല", unload: "ഇറക്കേണ്ട സാധനങ്ങൾ", sum: "ആകെ",
+      mark: "ഡെലിവറി ചെയ്താൽ അമർത്തുക", sureA: "ഡെലിവറി ഉറപ്പാക്കുക", sure: "<b>{s}</b>: <b>{c}</b> ഡെലിവറി ചെയ്തോ?", yes: "അതെ, ചെയ്തു", no: "ഇല്ല, ചെയ്തിട്ടില്ല",
+      kmStart: "തുടങ്ങുമ്പോഴുള്ള കി.മീ.", change: "മാറ്റുക", kmStartHelp: "പുറപ്പെടുന്നതിന് മുമ്പ് വണ്ടിയുടെ മീറ്ററിലെ നമ്പർ ടൈപ്പ് ചെയ്യുക.", kmNow: "ഇപ്പോഴത്തെ മീറ്റർ റീഡിങ്", kmSave: "സേവ് ചെയ്യുക",
+      right: "ഇത് ശരിയാണോ?", kmEnd: "അവസാനത്തെ കി.മീ.", drove: "ആകെ ഓടിയത്", far: "ഒരു ട്രിപ്പിന് {n} കി.മീ. വളരെ കൂടുതലാണ്. മീറ്റർ ഒന്നുകൂടി നോക്കുക.", left1: "{n} ഡെലിവറി കഴിഞ്ഞതായി മാർക്ക് ചെയ്തിട്ടില്ല. ട്രിപ്പ് അവസാനിപ്പിച്ചാൽ പിന്നെ മാറ്റാൻ പറ്റില്ല.", left: "{n} ഡെലിവറികൾ കഴിഞ്ഞതായി മാർക്ക് ചെയ്തിട്ടില്ല. ട്രിപ്പ് അവസാനിപ്പിച്ചാൽ പിന്നെ മാറ്റാൻ പറ്റില്ല.",
+      finish: "അതെ, ട്രിപ്പ് അവസാനിപ്പിക്കുക", endBack: "അല്ല, മാറ്റണം", last: "അവസാന സ്റ്റെപ്പ്", kmEndHelp: "തിരിച്ചെത്തിയ ശേഷം മീറ്ററിലെ നമ്പർ ടൈപ്പ് ചെയ്യുക.", kmAtStart: "തുടങ്ങുമ്പോഴുള്ള മീറ്റർ റീഡിങ്", nextB: "അടുത്തത്", notYet: "ആയിട്ടില്ല, ഡെലിവറികളിലേക്ക് തിരിച്ചു പോകുക", early: "ട്രിപ്പ് നേരത്തെ അവസാനിപ്പിക്കുക",
+      errKm: "മീറ്ററിലെ നമ്പർ ടൈപ്പ് ചെയ്യുക.", errStart: "തുടങ്ങുമ്പോഴുള്ള മീറ്റർ റീഡിങ്ങും ടൈപ്പ് ചെയ്യുക.", errLess: "അവസാനത്തെ കി.മീ. തുടങ്ങുമ്പോഴുള്ളതിനേക്കാൾ ({n}) കുറവാണ്. ഒന്നുകൂടി നോക്കുക.",
+      badT: "ലിങ്ക് പൂർണ്ണമല്ല", bad: "വാട്സാപ്പിൽ കിട്ടിയ മുഴുവൻ ലിങ്ക് തുറക്കുക.", netT: "ഇന്റർനെറ്റ് ഇല്ല", net: "സിഗ്നൽ ഉണ്ടോ എന്ന് നോക്കി വീണ്ടും ശ്രമിക്കുക.", retry: "വീണ്ടും ശ്രമിക്കുക",
+      endT: "ഈ ലിങ്ക് അവസാനിച്ചു", missing: "ലിങ്ക് തെറ്റാണ്, അല്ലെങ്കിൽ നീക്കം ചെയ്തു. വീണ്ടും അയക്കാൻ SahiReach-നോട് പറയുക.", ended: "ഈ ലിങ്കിന്റെ സമയം കഴിഞ്ഞു. ഇനിയും ഡെലിവറി ബാക്കിയുണ്ടെങ്കിൽ SahiReach-നോട് പുതിയ ലിങ്ക് ചോദിക്കുക.",
+      finT: "ട്രിപ്പ് കഴിഞ്ഞു", fin: "നന്ദി. ഇനി ഈ പേജ് അടയ്ക്കാം.", finDone: "ഡെലിവറി കഴിഞ്ഞത്", finCr: "കൊണ്ടുപോയ ക്രേറ്റ്", finKm: "ഓടിയ കി.മീ.",
+      view: "പ്രിവ്യൂ. ഡ്രൈവർ കാണുന്നത് ഇതാണ്; ഇവിടെ ബട്ടണുകൾ ഒന്നും സേവ് ചെയ്യില്ല.", viewA: "ഡ്രൈവർ കാണുന്നതിന്റെ പ്രിവ്യൂ മാത്രമാണിത്.", opening: "ഡെലിവറികൾ തുറക്കുന്നു…"
+    }
+  };
+  /* the driver's choice is remembered on this phone for every trip; at first it follows the phone's own language */
+  var lang = "en"; try { lang = localStorage.getItem("sr.lang") || ""; } catch (e) { lang = ""; }
+  if (!TXT[lang]) lang = /^ml\b/i.test(navigator.language || "") ? "ml" : "en";
+  function L(k, v) { return TXT[lang][k].replace(/\{(\w+)\}/g, function (m, x) { return v && v[x] != null ? v[x] : ""; }); }
+  function langShow() { document.documentElement.lang = lang; var b = $("lang"); b.textContent = lang === "ml" ? "English" : "മലയാളം"; b.lang = lang === "ml" ? "en" : "ml"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function num(n) { return n == null || isNaN(n) ? "–" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(n); }
-  function time(s) { var d = new Date(s); return isNaN(d) ? "" : d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); }
-  function day(s) { var d = new Date(String(s).slice(0, 10) + "T00:00"); return isNaN(d) ? "" : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); }
-  function crates(n) { return num(n) + (n === 1 ? " crate" : " crates"); }
+  function time(s) { var d = new Date(s); return isNaN(d) ? "" : d.toLocaleTimeString(lang === "ml" ? "ml-IN" : "en-IN", { hour: "numeric", minute: "2-digit" }); }
+  function day(s) { var d = new Date(String(s).slice(0, 10) + "T00:00"); return isNaN(d) ? "" : d.toLocaleDateString(lang === "ml" ? "ml-IN" : "en-IN", { weekday: "short", day: "numeric", month: "short" }); }
+  function crates(n) { return L(n === 1 ? "crate" : "crates", { n: num(n) }); }
 
   /* ---------- talking to the office ---------- */
   function rpc(fn, body) {
@@ -156,7 +203,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   }
   function take(d) { data = d; queue.forEach(function (a) { data = apply(data, a); }); keep(); }
   function act(a) {
-    if (view) { alert("This is only a preview of what the driver sees."); return; }
+    if (view) { alert(L("viewA")); return; }
     a.at = new Date().toISOString(); queue.push(a); data = apply(data, a); keep(); hold = Date.now() + 500; render(); flush();
   }
   function flush() {
@@ -174,7 +221,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   function draw() { var a = document.activeElement; if (a && a.tagName === "INPUT" && live()) { note(); return; } render(); }
 
   /* ---------- the screen ---------- */
-  function note() { var n = $("net"); if (!n) return; n.hidden = !(offline || (queue.length && !busy)); n.textContent = queue.length ? "No signal. Your taps are saved on this phone and will be sent when the signal is back." : "No signal. Showing the last saved list."; }
+  function note() { var n = $("net"); if (!n) return; n.hidden = !(offline || (queue.length && !busy)); n.textContent = L(queue.length ? "noSigTaps" : "noSigList"); }
   function message(title, text, extra) { $("sum").innerHTML = ""; $("main").innerHTML = '<div class="card big"><h1>' + title + "</h1><p>" + text + "</p>" + (extra || "") + "</div>"; }
   function mapUrl(s) {
     var to = s.lat != null && s.lng != null ? s.lat + "," + s.lng : s.q ? encodeURIComponent(s.q) : "";
@@ -183,55 +230,55 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   function tel(p) { var d = String(p || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "0") d = d.slice(1); if (d.length === 10) d = "91" + d; return d.length >= 8 ? "+" + d : ""; }
   /* what to unload here: full crates of each product, and loose boxes or pieces when a crate is not full */
   function qty(x) {
-    var L = []; if (x.c) L.push(crates(x.c)); if (x.b) L.push(num(x.b) + (x.b === 1 ? " box" : " boxes")); if (x.p) L.push(num(x.p) + (x.p === 1 ? " piece" : " pieces"));
-    return L.map(function (t, i) { return '<span class="q">' + (i ? "+ " : "") + t + "</span>"; }).join(" ");
+    var A = []; if (x.c) A.push(crates(x.c)); if (x.b) A.push(L(x.b === 1 ? "box" : "boxes", { n: num(x.b) })); if (x.p) A.push(L(x.p === 1 ? "piece" : "pieces", { n: num(x.p) }));
+    return A.map(function (t, i) { return '<span class="q">' + (i ? "+ " : "") + t + "</span>"; }).join(" ");
   }
   function itemsBox(s) {
-    var L = s.items || []; if (!L.length) return ""; var on = !!ui.open[s.id];
-    return '<button class="items-btn" data-a="items" data-id="' + esc(s.id) + '" aria-expanded="' + on + '"><span>What to unload</span><b>' + L.length + (L.length === 1 ? " item" : " items") + "</b>" + ICON.down + "</button>" +
-      (on ? '<ul class="items">' + L.map(function (x) { return "<li><span>" + esc(x.n) + "</span><b>" + qty(x) + "</b></li>"; }).join("") + '<li class="all"><span>Total</span><b>' + crates(s.crates) + "</b></li></ul>" : "");
+    var A = s.items || []; if (!A.length) return ""; var on = !!ui.open[s.id];
+    return '<button class="items-btn" data-a="items" data-id="' + esc(s.id) + '" aria-expanded="' + on + '"><span>' + L("unload") + "</span><b>" + L(A.length === 1 ? "item" : "items", { n: A.length }) + "</b>" + ICON.down + "</button>" +
+      (on ? '<ul class="items">' + A.map(function (x) { return "<li><span>" + esc(x.n) + "</span><b>" + qty(x) + "</b></li>"; }).join("") + '<li class="all"><span>' + L("sum") + "</span><b>" + crates(s.crates) + "</b></li></ul>" : "");
   }
   function stopCard(s, i, next) {
     var at = data.marks && data.marks[s.id], m = mapUrl(s), t = tel(s.phone);
-    if (at) return '<section class="card ok"><div class="head"><span class="no">' + ICON.tick + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>Delivered " + esc(time(at)) + ' <span style="white-space:nowrap">· ' + crates(s.crates) + '</span></p></div><button class="undo" data-a="undo" data-id="' + esc(s.id) + '" aria-label="Undo delivered for ' + esc(s.name) + '">Undo</button></div></section>';
-    return '<section class="card' + (next ? " next" : "") + '">' + (next ? '<span class="flag">Go here next</span>' : "") +
-      '<div class="head"><span class="no">' + (i + 1) + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + esc(s.place || "") + (s.approx ? (s.place ? " · " : "") + (s.q ? "no exact pin, check the address" : "town only, call for the exact place") : "") + '</p></div><div class="cr"><b>' + num(s.crates) + "</b><small>" + (s.crates === 1 ? "crate" : "crates") + "</small></div></div>" +
-      '<div class="two">' + (m ? '<a class="btn map" href="' + esc(m) + '" target="_blank" rel="noopener">' + ICON.map + "Map</a>" : '<span class="btn off">No map pin</span>') +
-      (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="Call ' + esc(s.contact || s.name) + '">' + ICON.call + "<span>Call" + (s.contact ? "<small>" + esc(s.contact) + "</small>" : "") + "</span></a>" : '<span class="btn off">No phone number</span>') + "</div>" + itemsBox(s) +
-      (ui.sure === s.id ? '<div class="sure" id="sure" role="group" tabindex="-1" aria-label="Confirm delivery"><p>Did you deliver <b>' + crates(s.crates) + "</b> to <b>" + esc(s.name) + '</b>?</p><button class="btn go" data-a="yes" data-id="' + esc(s.id) + '">' + ICON.tick + 'Yes, delivered</button><button class="btn no-btn" data-a="no">No, not yet</button></div></section>'
-        : '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + "Mark delivered</button></section>");
+    if (at) return '<section class="card ok"><div class="head"><span class="no">' + ICON.tick + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + L("deliveredAt", { t: '<span style="white-space:nowrap">' + esc(time(at)) + "</span>" }) + ' <span style="white-space:nowrap">· ' + crates(s.crates) + '</span></p></div><button class="undo" data-a="undo" data-id="' + esc(s.id) + '" aria-label="' + esc(L("undoA", { s: s.name })) + '">' + L("undo") + "</button></div></section>";
+    return '<section class="card' + (next ? " next" : "") + '">' + (next ? '<span class="flag">' + L("next") + "</span>" : "") +
+      '<div class="head"><span class="no">' + (i + 1) + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + esc(s.place || "") + (s.approx ? (s.place ? " · " : "") + L(s.q ? "noPin" : "town") : "") + '</p></div><div class="cr"><b>' + num(s.crates) + "</b><small>" + L(s.crates === 1 ? "crateW" : "cratesW") + "</small></div></div>" +
+      '<div class="two">' + (m ? '<a class="btn map" href="' + esc(m) + '" target="_blank" rel="noopener">' + ICON.map + L("map") + "</a>" : '<span class="btn off">' + L("noMap") + "</span>") +
+      (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="' + esc(L("callA", { s: s.contact || s.name })) + '">' + ICON.call + "<span>" + L("call") + (s.contact ? "<small>" + esc(s.contact) + "</small>" : "") + "</span></a>" : '<span class="btn off">' + L("noTel") + "</span>") + "</div>" + itemsBox(s) +
+      (ui.sure === s.id ? '<div class="sure" id="sure" role="group" tabindex="-1" aria-label="' + L("sureA") + '"><p>' + L("sure", { c: crates(s.crates), s: esc(s.name) }) + '</p><button class="btn go" data-a="yes" data-id="' + esc(s.id) + '">' + ICON.tick + L("yes") + '</button><button class="btn no-btn" data-a="no">' + L("no") + "</button></div></section>"
+        : '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + L("mark") + "</button></section>");
   }
   function kmField(id, val, label) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="7" placeholder="0" value="' + esc(val) + '">'; }
   function startCard() {
-    if (data.km_start != null && !ui.editStart) return '<section class="card kmrow"><span>Starting km <b>' + num(data.km_start) + '</b></span><button class="undo" data-a="editStart">Change</button></section>';
-    return '<section class="card km"><h2>Starting km</h2><p>Type the number on the vehicle’s meter before you leave.</p>' + kmField("km-start", ui.start, "Meter reading now") + (ui.err && !ui.end ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveStart">Save starting km</button></section>';
+    if (data.km_start != null && !ui.editStart) return '<section class="card kmrow"><span>' + L("kmStart") + " <b>" + num(data.km_start) + '</b></span><button class="undo" data-a="editStart">' + L("change") + "</button></section>";
+    return '<section class="card km"><h2>' + L("kmStart") + "</h2><p>" + L("kmStartHelp") + "</p>" + kmField("km-start", ui.start, L("kmNow")) + (ui.err && !ui.end ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveStart">' + L("kmSave") + "</button></section>";
   }
   function endCard(left) {
     if (ui.ask) {
       var d = data.km_start != null ? ui.ask - data.km_start : null;
-      return '<section class="card km"><h2>Is this right?</h2><div class="facts"><div><span>Starting km</span><b>' + num(data.km_start) + "</b></div><div><span>Ending km</span><b>" + num(ui.ask) + "</b></div>" + (d != null ? "<div><span>You drove</span><b>" + num(d) + " km</b></div>" : "") + "</div>" +
-        (d > 1200 ? '<div class="ask">' + num(d) + " km is a lot for one trip. Please check the meter again.</div>" : "") +
-        (left ? '<div class="ask">' + left + (left === 1 ? " delivery is" : " deliveries are") + " not marked delivered. After you finish you cannot change them.</div>" : "") +
-        '<button class="btn go" data-a="finish">Yes, finish the trip</button><button class="btn map" data-a="endBack">No, change it</button></section>';
+      return '<section class="card km"><h2>' + L("right") + '</h2><div class="facts"><div><span>' + L("kmStart") + "</span><b>" + num(data.km_start) + "</b></div><div><span>" + L("kmEnd") + "</span><b>" + num(ui.ask) + "</b></div>" + (d != null ? "<div><span>" + L("drove") + "</span><b>" + L("km", { n: num(d) }) + "</b></div>" : "") + "</div>" +
+        (d > 1200 ? '<div class="ask">' + L("far", { n: num(d) }) + "</div>" : "") +
+        (left ? '<div class="ask">' + L(left === 1 ? "left1" : "left", { n: left }) + "</div>" : "") +
+        '<button class="btn go" data-a="finish">' + L("finish") + '</button><button class="btn map" data-a="endBack">' + L("endBack") + "</button></section>";
     }
-    return '<section class="card km next"><span class="flag">Last step</span><h2>Ending km</h2><p>When you are back, type the number on the meter.</p>' + (data.km_start == null ? kmField("km-start2", ui.start, "Meter at the start") : "") + kmField("km-end", ui.km, "Meter reading now") + (ui.err ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveEnd">Next</button>' + (left ? '<button class="plain" data-a="endClose">Not yet, go back to deliveries</button>' : "") + "</section>";
+    return '<section class="card km next"><span class="flag">' + L("last") + "</span><h2>" + L("kmEnd") + "</h2><p>" + L("kmEndHelp") + "</p>" + (data.km_start == null ? kmField("km-start2", ui.start, L("kmAtStart")) : "") + kmField("km-end", ui.km, L("kmNow")) + (ui.err ? '<p class="err" role="alert">' + ui.err + "</p>" : "") + '<button class="btn go" data-a="saveEnd">' + L("nextB") + "</button>" + (left ? '<button class="plain" data-a="endClose">' + L("notYet") + "</button>" : "") + "</section>";
   }
   function render() {
-    if (!token) return message("This link is not complete", "Open the full link you were sent on WhatsApp.");
-    if (!data) { if (offline) message("No internet", "Check your signal, then try again.", '<button class="btn go" style="margin-top:18px" data-a="retry">Try again</button>'); return; }
-    if (!data.ok) return message("This link has ended", data.reason === "missing" ? "The link is not right, or it was removed. Ask SahiReach to send it again." : "It worked only for a limited time. If you still have deliveries, ask SahiReach for a new link.");
+    if (!token) return message(L("badT"), L("bad"));
+    if (!data) { if (offline) message(L("netT"), L("net"), '<button class="btn go" style="margin-top:18px" data-a="retry">' + L("retry") + "</button>"); else { var w = document.querySelector(".spin + p"); if (w) w.textContent = L("opening"); } return; }
+    if (!data.ok) return message(L("endT"), L(data.reason === "missing" ? "missing" : "ended"));
     $("date").textContent = day(data.date);
     if (data.finished) {
       var dr = data.km_start != null && data.km_end != null ? data.km_end - data.km_start : null; $("sum").innerHTML = "";
-      $("main").innerHTML = '<div class="note warn" id="net" hidden></div><div class="card big"><div class="tick">' + ICON.tick + "</div><h1>Trip finished</h1><p>Thank you. You can close this page.</p><div class=\"facts\"><div><span>Delivered</span><b>" + num(data.done) + " of " + num(data.total) + "</b></div><div><span>Crates carried</span><b>" + num(data.crates) + "</b></div>" + (dr != null ? "<div><span>Km driven</span><b>" + num(dr) + " km</b></div>" : "") + "</div></div>";
+      $("main").innerHTML = '<div class="note warn" id="net" hidden></div><div class="card big"><div class="tick">' + ICON.tick + "</div><h1>" + L("finT") + "</h1><p>" + L("fin") + '</p><div class="facts"><div><span>' + L("finDone") + "</span><b>" + L("of", { n: num(data.done), m: num(data.total) }) + "</b></div><div><span>" + L("finCr") + "</span><b>" + num(data.crates) + "</b></div>" + (dr != null ? "<div><span>" + L("finKm") + "</span><b>" + L("km", { n: num(dr) }) + "</b></div>" : "") + "</div></div>";
       return note();
     }
     var st = data.stops || [], mk = data.marks || {}, done = st.filter(function (s) { return mk[s.id]; }), left = st.length - done.length, next = st.find(function (s) { return !mk[s.id]; });
-    $("sum").innerHTML = '<div class="sum"><div><b>' + num(data.crates) + "</b><small>crates in total</small></div><div><b>" + done.length + " of " + st.length + '</b><small>delivered</small></div></div><div class="bar" role="progressbar" aria-label="Deliveries done" aria-valuemin="0" aria-valuemax="' + st.length + '" aria-valuenow="' + done.length + '"><i style="width:' + (st.length ? (done.length / st.length) * 100 : 0) + '%"></i></div>';
+    $("sum").innerHTML = '<div class="sum"><div><b>' + num(data.crates) + "</b><small>" + L("total") + "</small></div><div><b>" + L("of", { n: done.length, m: st.length }) + "</b><small>" + L("done") + '</small></div></div><div class="bar" role="progressbar" aria-label="' + L("progress") + '" aria-valuemin="0" aria-valuemax="' + st.length + '" aria-valuenow="' + done.length + '"><i style="width:' + (st.length ? (done.length / st.length) * 100 : 0) + '%"></i></div>';
     var y = window.scrollY, ending = !left || ui.end;
-    $("main").innerHTML = (view ? '<div class="note info">Preview. This is what the driver sees; the buttons do not save anything here.</div>' : "") + '<div class="note warn" id="net" role="status" hidden></div>' + (ending && data.km_start == null ? "" : startCard()) + (ending ? endCard(left) : "") +
+    $("main").innerHTML = (view ? '<div class="note info">' + L("view") + "</div>" : "") + '<div class="note warn" id="net" role="status" hidden></div>' + (ending && data.km_start == null ? "" : startCard()) + (ending ? endCard(left) : "") +
       st.map(function (s, i) { return stopCard(s, i, s === next && !ending); }).join("") +
-      (!ending ? '<button class="plain" data-a="endOpen">Finish the trip early</button>' : "");
+      (!ending ? '<button class="plain" data-a="endOpen">' + L("early") + "</button>" : "");
     window.scrollTo(0, y); note();
   }
   function digits(id) { var e = $(id), v = e ? e.value.replace(/\D/g, "") : ""; return v ? Number(v) : null; }
@@ -241,6 +288,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
     var b = e.target.closest("[data-a]"); if (!b) return; var a = b.dataset.a, id = b.dataset.id;
     if ((a === "done" || a === "undo" || a === "yes" || a === "no") && Date.now() < hold) return; /* the list just moved: a second tap would land on the next stop */
     if (a === "retry") { location.reload(); return; }
+    if (a === "lang") { lang = lang === "ml" ? "en" : "ml"; try { localStorage.setItem("sr.lang", lang); } catch (e2) {} ui.err = ""; langShow(); render(); return; }
     /* a tap on Mark delivered only asks; the Yes button ignores the second half of a double tap */
     if (a === "done") { ui.sure = id; hold = Date.now() + 500; render(); var q = $("sure"); if (q) { q.focus({ preventScroll: true }); q.scrollIntoView({ block: "nearest" }); } return; }
     if (a === "no") { ui.sure = null; hold = Date.now() + 500; render(); return; }
@@ -249,13 +297,13 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
     if (a === "items") { ui.open[id] = !ui.open[id]; render(); var n2 = document.querySelector('[data-a="items"][data-id="' + CSS.escape(id) + '"]'); if (n2) n2.focus({ preventScroll: true }); return; }
     ui.err = "";
     if (a === "editStart") { ui.editStart = true; ui.start = String(data.km_start); render(); var i = $("km-start"); if (i) i.focus(); return; }
-    if (a === "saveStart") { var s = digits("km-start"); if (s == null) { ui.err = "Type the number on the meter."; render(); return; } ui.editStart = false; ui.start = ""; act({ t: "start", km: s }); return; }
+    if (a === "saveStart") { var s = digits("km-start"); if (s == null) { ui.err = L("errKm"); render(); return; } ui.editStart = false; ui.start = ""; act({ t: "start", km: s }); return; }
     if (a === "endOpen") { ui.end = true; render(); window.scrollTo(0, 0); return; }
     if (a === "endClose") { ui.end = false; render(); return; }
     if (a === "endBack") { ui.ask = null; render(); return; }
     if (a === "saveEnd") {
       var st = data.km_start != null ? data.km_start : digits("km-start2"), en = digits("km-end");
-      if (st == null) ui.err = "Type the meter reading at the start too."; else if (en == null) ui.err = "Type the number on the meter."; else if (en < st) ui.err = "The ending km is less than the starting km (" + num(st) + "). Please check.";
+      if (st == null) ui.err = L("errStart"); else if (en == null) ui.err = L("errKm"); else if (en < st) ui.err = L("errLess", { n: num(st) });
       if (ui.err) { render(); return; }
       if (data.km_start == null) { if (view) { act({}); return; } ui.start = ""; act({ t: "start", km: st }); }
       ui.ask = en; render(); window.scrollTo(0, 0); return;
@@ -270,7 +318,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/delivery/sw.js", { scope: "/delivery/" }).catch(function () {});
 
   if (token && !view) { try { var c = JSON.parse(localStorage.getItem(STORE)); if (c && c.data) { data = c.data; queue = c.queue || []; } } catch (e) {} }
-  render(); if (token) load();
+  langShow(); render(); if (token) load();
 })();
 </script>
 </body>
