@@ -11183,7 +11183,8 @@ function runItems(s) {
 }
 function runInfo(t, driver, phone) {
   const st = runStops(t).map((s) => ({ id: s.id, name: s.name, place: s.place || "", crates: s.crates, phone: runPhone(s.phone), contact: s.contact || undefined, items: runItems(s), lat: s.lat, lng: s.lng, approx: s.approx || undefined, q: s.q || undefined, orders: s.orders, po: s.po }));
-  return { date: t.date, driver: (driver || "").trim(), driverPhone: runPhone(phone), transporter: t.transporter || "", crates: Math.round(st.reduce((a, s) => a + s.crates, 0) * 10) / 10, stops: st };
+  const dep = (D.routing || {}).depot; /* where the trip starts and ends: the way back after the last stop */
+  return { from: dep && dep.lat != null ? { name: dep.name || "", place: [dep.place, dep.district].filter((x, i, a) => x && a.indexOf(x) === i).join(", "), lat: dep.lat, lng: dep.lng } : undefined, date: t.date, driver: (driver || "").trim(), driverPhone: runPhone(phone), transporter: t.transporter || "", crates: Math.round(st.reduce((a, s) => a + s.crates, 0) * 10) / 10, stops: st };
 }
 
 /* ---------- collecting what the drivers tapped ---------- */
@@ -11336,7 +11337,8 @@ function runsWatch() {
   if (!RUNS.loaded || !runCan()) return; const G = (RUNS.sig = RUNS.sig || {});
   Object.values(RUNS.by).forEach((r) => {
     if (!runState(r).live) { delete G[r.trip]; return; } const t = tripAny(r.trip), n = t ? JSON.stringify(runInfo(t)) : "";
-    if (G[r.trip] !== undefined && G[r.trip] !== n) runSync(r.trip); G[r.trip] = n;
+    const old = t && !r.info.from && runInfo(t).from; /* sent before the way back was on the list */
+    if (G[r.trip] === undefined ? old : G[r.trip] !== n) runSync(r.trip); G[r.trip] = n;
   });
 }
 setInterval(() => { if (document.visibilityState === "visible") runsWatch(); }, 3000);
