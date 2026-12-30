@@ -72,6 +72,11 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
 .done-btn { background: #fff; border: 2px solid var(--good); color: var(--good); margin-top: 10px; }
 .next .done-btn, .go { background: var(--good); border: 2px solid var(--good); color: #fff; }
 .next .done-btn { min-height: 64px; font-size: 20px; }
+.sure { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--warn-soft); outline: none; }
+.sure p { font-size: 19px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.sure .btn { margin-top: 12px; }
+.sure .go { min-height: 64px; font-size: 20px; }
+.no-btn { background: #fff; border: 2px solid #9fb0ad; color: var(--ink); }
 .card.ok { background: var(--good-soft); border-color: #bfe3c8; padding: 12px 14px; }
 .ok .head { align-items: center; }
 .ok .no { background: var(--good); color: #fff; }
@@ -116,7 +121,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   var token = (/^#([0-9a-f]{32})$/.exec(location.hash) || [])[1] || "", view = /[?&]view=1\b/.test(location.search), STORE = "sr.run." + token;
   var $ = function (id) { return document.getElementById(id); };
   /* data: what the server last said, with this phone's own taps on top · queue: taps not yet received by the server */
-  var data = null, queue = [], offline = false, busy = false, hold = 0, ui = { editStart: false, end: false, start: "", km: "", ask: null, err: "", open: {} };
+  var data = null, queue = [], offline = false, busy = false, hold = 0, ui = { editStart: false, end: false, start: "", km: "", ask: null, err: "", open: {}, sure: null };
 
   var ICON = {
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
@@ -193,7 +198,8 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
       '<div class="head"><span class="no">' + (i + 1) + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + esc(s.place || "") + (s.approx ? (s.place ? " · " : "") + (s.q ? "no exact pin, check the address" : "town only, call for the exact place") : "") + '</p></div><div class="cr"><b>' + num(s.crates) + "</b><small>" + (s.crates === 1 ? "crate" : "crates") + "</small></div></div>" +
       '<div class="two">' + (m ? '<a class="btn map" href="' + esc(m) + '" target="_blank" rel="noopener">' + ICON.map + "Map</a>" : '<span class="btn off">No map pin</span>') +
       (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="Call ' + esc(s.contact || s.name) + '">' + ICON.call + "<span>Call" + (s.contact ? "<small>" + esc(s.contact) + "</small>" : "") + "</span></a>" : '<span class="btn off">No phone number</span>') + "</div>" + itemsBox(s) +
-      '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + "Mark delivered</button></section>";
+      (ui.sure === s.id ? '<div class="sure" id="sure" role="group" tabindex="-1" aria-label="Confirm delivery"><p>Did you deliver <b>' + crates(s.crates) + "</b> to <b>" + esc(s.name) + '</b>?</p><button class="btn go" data-a="yes" data-id="' + esc(s.id) + '">' + ICON.tick + 'Yes, delivered</button><button class="btn no-btn" data-a="no">No, not yet</button></div></section>'
+        : '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + "Mark delivered</button></section>");
   }
   function kmField(id, val, label) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="7" placeholder="0" value="' + esc(val) + '">'; }
   function startCard() {
@@ -233,9 +239,12 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   document.addEventListener("keydown", function (e) { if (e.key !== "Enter" || e.target.tagName !== "INPUT") return; e.preventDefault(); var b = e.target.closest(".km").querySelector(".go"); if (b) b.click(); });
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-a]"); if (!b) return; var a = b.dataset.a, id = b.dataset.id;
-    if ((a === "done" || a === "undo") && Date.now() < hold) return; /* the list just moved: a second tap would land on the next stop */
+    if ((a === "done" || a === "undo" || a === "yes" || a === "no") && Date.now() < hold) return; /* the list just moved: a second tap would land on the next stop */
     if (a === "retry") { location.reload(); return; }
-    if (a === "done") { act({ t: "done", id: id }); if (navigator.vibrate) navigator.vibrate(40); var n = document.querySelector(".next"); if (n) n.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
+    /* a tap on Mark delivered only asks; the Yes button ignores the second half of a double tap */
+    if (a === "done") { ui.sure = id; hold = Date.now() + 500; render(); var q = $("sure"); if (q) { q.focus({ preventScroll: true }); q.scrollIntoView({ block: "nearest" }); } return; }
+    if (a === "no") { ui.sure = null; hold = Date.now() + 500; render(); return; }
+    if (a === "yes") { ui.sure = null; act({ t: "done", id: id }); if (navigator.vibrate) navigator.vibrate(40); var n = document.querySelector(".next"); if (n) n.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
     if (a === "undo") { act({ t: "undo", id: id }); return; }
     if (a === "items") { ui.open[id] = !ui.open[id]; render(); var n2 = document.querySelector('[data-a="items"][data-id="' + CSS.escape(id) + '"]'); if (n2) n2.focus({ preventScroll: true }); return; }
     ui.err = "";
