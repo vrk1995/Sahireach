@@ -54,6 +54,20 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
 .btn:focus-visible, input:focus-visible { outline: 3px solid var(--call); outline-offset: 2px; }
 .map { background: #fff; border: 2px solid var(--tint); color: var(--tint-d); }
 .call { background: #fff; border: 2px solid var(--call); color: var(--call); }
+.call span { min-width: 0; text-align: left; }
+.call small { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
+.items-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 10px; padding: 8px 14px; border-radius: 14px; background: var(--soft); color: var(--tint-d); font-size: 17px; font-weight: 700; text-align: left; }
+.items-btn span { flex: 1; }
+.items-btn b { font-weight: 600; font-size: 16px; }
+.items-btn svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.2s ease; }
+.items-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.items-btn:focus-visible { outline: 3px solid var(--call); outline-offset: 2px; }
+.items { list-style: none; padding: 0 4px; margin-top: 4px; }
+.items li { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.3; }
+.items li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.items li b { flex: none; text-align: right; max-width: 46%; font-variant-numeric: tabular-nums; }
+.items .q { white-space: nowrap; }
+.items .all { border-bottom: 0; font-weight: 700; color: var(--tint-d); }
 .off { background: #f1f3f3; border: 2px dashed var(--line); color: var(--ink-2); font-size: 15px; font-weight: 600; }
 .done-btn { background: #fff; border: 2px solid var(--good); color: var(--good); margin-top: 10px; }
 .next .done-btn, .go { background: var(--good); border: 2px solid var(--good); color: #fff; }
@@ -88,7 +102,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
 .spin { width: 38px; height: 38px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--tint); margin: 0 auto 14px; animation: s 0.8s linear infinite; }
 @keyframes s { to { transform: rotate(360deg); } }
 @media (max-width: 350px) { .btn { font-size: 16px; } .cr { padding: 6px 8px; } }
-@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .spin { animation-duration: 2.4s; } .btn:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .spin { animation-duration: 2.4s; } .btn:active { transform: none; } .items-btn svg { transition: none; } }
 </style>
 </head>
 <body>
@@ -102,11 +116,12 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
   var token = (/^#([0-9a-f]{32})$/.exec(location.hash) || [])[1] || "", view = /[?&]view=1\b/.test(location.search), STORE = "sr.run." + token;
   var $ = function (id) { return document.getElementById(id); };
   /* data: what the server last said, with this phone's own taps on top · queue: taps not yet received by the server */
-  var data = null, queue = [], offline = false, busy = false, hold = 0, ui = { editStart: false, end: false, start: "", km: "", ask: null, err: "" };
+  var data = null, queue = [], offline = false, busy = false, hold = 0, ui = { editStart: false, end: false, start: "", km: "", ask: null, err: "", open: {} };
 
   var ICON = {
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
     call: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 3.5h3.6l1.7 4.4-2.2 1.6a12 12 0 0 0 5.9 5.9l1.6-2.2 4.4 1.7v3.6a2 2 0 0 1-2.2 2A17 17 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2z"/></svg>',
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>',
     tick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.7 4.7L19 7.5"/></svg>'
   };
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -161,13 +176,23 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
     return to ? "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + to : "";
   }
   function tel(p) { var d = String(p || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "0") d = d.slice(1); if (d.length === 10) d = "91" + d; return d.length >= 8 ? "+" + d : ""; }
+  /* what to unload here: full crates of each product, and loose boxes or pieces when a crate is not full */
+  function qty(x) {
+    var L = []; if (x.c) L.push(crates(x.c)); if (x.b) L.push(num(x.b) + (x.b === 1 ? " box" : " boxes")); if (x.p) L.push(num(x.p) + (x.p === 1 ? " piece" : " pieces"));
+    return L.map(function (t, i) { return '<span class="q">' + (i ? "+ " : "") + t + "</span>"; }).join(" ");
+  }
+  function itemsBox(s) {
+    var L = s.items || []; if (!L.length) return ""; var on = !!ui.open[s.id];
+    return '<button class="items-btn" data-a="items" data-id="' + esc(s.id) + '" aria-expanded="' + on + '"><span>What to unload</span><b>' + L.length + (L.length === 1 ? " item" : " items") + "</b>" + ICON.down + "</button>" +
+      (on ? '<ul class="items">' + L.map(function (x) { return "<li><span>" + esc(x.n) + "</span><b>" + qty(x) + "</b></li>"; }).join("") + '<li class="all"><span>Total</span><b>' + crates(s.crates) + "</b></li></ul>" : "");
+  }
   function stopCard(s, i, next) {
     var at = data.marks && data.marks[s.id], m = mapUrl(s), t = tel(s.phone);
     if (at) return '<section class="card ok"><div class="head"><span class="no">' + ICON.tick + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>Delivered " + esc(time(at)) + ' <span style="white-space:nowrap">· ' + crates(s.crates) + '</span></p></div><button class="undo" data-a="undo" data-id="' + esc(s.id) + '" aria-label="Undo delivered for ' + esc(s.name) + '">Undo</button></div></section>';
     return '<section class="card' + (next ? " next" : "") + '">' + (next ? '<span class="flag">Go here next</span>' : "") +
       '<div class="head"><span class="no">' + (i + 1) + '</span><div class="who"><h2>' + esc(s.name) + "</h2><p>" + esc(s.place || "") + (s.approx ? (s.place ? " · " : "") + (s.q ? "no exact pin, check the address" : "town only, call for the exact place") : "") + '</p></div><div class="cr"><b>' + num(s.crates) + "</b><small>" + (s.crates === 1 ? "crate" : "crates") + "</small></div></div>" +
       '<div class="two">' + (m ? '<a class="btn map" href="' + esc(m) + '" target="_blank" rel="noopener">' + ICON.map + "Map</a>" : '<span class="btn off">No map pin</span>') +
-      (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="Call ' + esc(s.name) + '">' + ICON.call + "Call</a>" : '<span class="btn off">No phone number</span>') + "</div>" +
+      (t ? '<a class="btn call" href="tel:' + esc(t) + '" aria-label="Call ' + esc(s.contact || s.name) + '">' + ICON.call + "<span>Call" + (s.contact ? "<small>" + esc(s.contact) + "</small>" : "") + "</span></a>" : '<span class="btn off">No phone number</span>') + "</div>" + itemsBox(s) +
       '<button class="btn done-btn" data-a="done" data-id="' + esc(s.id) + '">' + ICON.tick + "Mark delivered</button></section>";
   }
   function kmField(id, val, label) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="7" placeholder="0" value="' + esc(val) + '">'; }
@@ -212,6 +237,7 @@ main { max-width: 560px; margin: 0 auto; padding: 14px max(12px, env(safe-area-i
     if (a === "retry") { location.reload(); return; }
     if (a === "done") { act({ t: "done", id: id }); if (navigator.vibrate) navigator.vibrate(40); var n = document.querySelector(".next"); if (n) n.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
     if (a === "undo") { act({ t: "undo", id: id }); return; }
+    if (a === "items") { ui.open[id] = !ui.open[id]; render(); var n2 = document.querySelector('[data-a="items"][data-id="' + CSS.escape(id) + '"]'); if (n2) n2.focus({ preventScroll: true }); return; }
     ui.err = "";
     if (a === "editStart") { ui.editStart = true; ui.start = String(data.km_start); render(); var i = $("km-start"); if (i) i.focus(); return; }
     if (a === "saveStart") { var s = digits("km-start"); if (s == null) { ui.err = "Type the number on the meter."; render(); return; } ui.editStart = false; ui.start = ""; act({ t: "start", km: s }); return; }
