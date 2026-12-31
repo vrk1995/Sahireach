@@ -3769,7 +3769,7 @@ ACT.makePO = () => {
     <div class="row-sub">The Hangyo portal takes boxes. Place the order there, then mark it as placed so the next plan does not order it twice.</div>`,
     `<button class="btn btn-secondary" data-act="hpoPdf">${ic("doc", "sm")} PDF</button><button class="btn btn-secondary" data-act="replExcel">${ic("doc", "sm")} Excel</button><button class="btn btn-secondary" data-act="copyPO">${ic("copy", "sm")} Copy lines</button><button class="btn btn-primary" data-act="placePO">Mark PO as placed</button>`, true);
 };
-ACT.copyPO = () => copyText(["OWN STOCK"].concat(D.repl.rows.filter((r) => r.final > 0).map((r) => `${r.name}\t${r.final} crates\t${r.final * (r.upc || 0)} boxes`), ["", "QUICK COMMERCE STOCK"], qcPOLines().map((q) => `${q.name}\t${q.final} crates\t${q.final * (q.upc || 0)} boxes`)).join("\n"), "PO lines copied");
+ACT.copyPO = () => { ordKeep("lines copied"); return copyText(["OWN STOCK"].concat(D.repl.rows.filter((r) => r.final > 0).map((r) => `${r.name}\t${r.final} crates\t${r.final * (r.upc || 0)} boxes`), ["", "QUICK COMMERCE STOCK"], qcPOLines().map((q) => `${q.name}\t${q.final} crates\t${q.final * (q.upc || 0)} boxes`)).join("\n"), "PO lines copied"); };
 ACT.placePO = () => {
   recomputeRepl();
   const own = D.repl.rows.filter((r) => r.final > 0), qc = qcPOLines();
@@ -5114,7 +5114,7 @@ ACT.hpoPdf = async (el) => {
   if (el) el.disabled = true;
   try { await loadJsPdf(); }
   catch (e) { if (el) el.disabled = false; toast("Could not prepare the PDF. Check your internet and try again.", "alert"); return; }
-  const doc = hpoPdf(P); doc.save(`SahiReach purchase order ${P.po} ${dmyOf(ymd(toDate(P.date)))}.pdf`);
+  if (P.draft) ordKeep("PDF"); const doc = hpoPdf(P); doc.save(`SahiReach purchase order ${P.po} ${dmyOf(ymd(toDate(P.date)))}.pdf`);
   if (el) el.disabled = false;
   logActivity("Hangyo PO downloaded", P.po, "PDF"); toast("Purchase order PDF downloaded", "doc");
 };
@@ -5769,7 +5769,7 @@ function inbReviewHtml() {
   const ok = L.filter((l) => !inbNeed(l)), list = R.showAll ? L : [];
   const allHtml = `<div><div class="group-label"><span>${ok.length} of ${L.length} lines matched</span><button class="btn-plain" style="height:auto;font-size:13px;font-weight:600" data-act="inbShowAll">${R.showAll ? "Hide lines" : "Show all lines"}</button></div>${R.showAll ? `<div class="group">${list.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${l.sap ? esc(shortName(inbName(l.sap))) : `<span style="color:var(--warn)">${esc(l.raw)}</span>`}</div><div class="row-sub clip">${l.sap && invKey(inbName(l.sap)) !== invKey(l.raw) ? "Invoice: " + esc(l.raw) + " · " : ""}${nf(l.ea)} boxes${inbCr(l) != null ? " · " + nf(inbCr(l), 2) + " crates" : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${money && l.rate ? " · " + rs2(l.rate) : ""}</div></span>${CAN_EDIT && R.manual ? `<span class="row-end"><button class="icon-btn" data-act="inbRm" data-i="${i}" aria-label="Remove">${ic("trash", "sm")}</button></span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
   const manual = R.manual ? `<div class="stack gap-10"><div class="search">${ic("search", "sm")}<input class="input" id="inb-add-q" type="search" placeholder="Add a product from the challan" value="${esc(R.addQ || "")}" data-in="inbAddQ" autocomplete="off"></div><div id="inb-add-res">${inbAddRes()}</div></div>` : "";
-  return head + manual + needHtml + rateHtml + allHtml + `<div id="inb-err"></div>`;
+  return head + manual + needHtml + (L.length ? `<div id="ord-box" class="stack gap-16">${ordHtml(R)}</div>` : "") + rateHtml + allHtml + `<div id="inb-err"></div>`;
 }
 function inbNeedRow(l, i) {
   if (l.sap && l.conf !== "guess" && l.conf !== "newpack" && !inbUpc(l.sap)) return `<div class="row" style="display:block"><div class="row-title">${esc(inbName(l.sap) || l.raw)}</div><div class="row-sub">${nf(l.ea)} boxes · its crate size is not set yet, so its crates cannot be worked out.</div><div class="hstack gap-8 wrap" style="margin-top:8px;align-items:center"><span class="row-sub">Boxes in a crate</span><input class="input sm num-in" style="width:84px" type="number" min="1" step="1" id="inb-upc-${i}" aria-label="Boxes in a crate"><button class="btn btn-sm btn-primary" data-act="inbUpcSave" data-i="${i}">${ic("check", "sm")} Save</button></div></div>`;
@@ -5789,8 +5789,8 @@ function inbPackTxt(l, like) {
 }
 const inbFoot = () => `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="inbSave">${ic("truck", "sm")} Save: on the way</button>`;
 const inbRefresh = () => { part("sheet-body", inbReviewHtml()); part("sheet-foot", inbFoot()); };
-IN.inbF = (el) => { S.inb[el.dataset.f] = el.value; };
-ACT.inbPool = (el) => { S.inb.pool = el.dataset.v; S.inb.kind = /QC/.test(el.dataset.v) ? "challan" : "invoice"; inbRefresh(); };
+IN.inbF = (el) => { S.inb[el.dataset.f] = el.value; if (el.dataset.f === "date" && S.inb.ord == null && $("#ord-box")) ordDraw(S.inb); };
+ACT.inbPool = (el) => { S.inb.pool = el.dataset.v; delete S.inb.ord; S.inb.kind = /QC/.test(el.dataset.v) ? "challan" : "invoice"; inbRefresh(); };
 ACT.inbShowAll = () => { S.inb.showAll = !S.inb.showAll; inbRefresh(); };
 IN.inbQ = (el) => { const i = +el.dataset.i; S.inb.q[i] = el.value; const l = S.inb.lines[i]; const res = el.value.length >= 2 ? searchProducts(el.value, 6) : []; part("inb-res-" + i, res.length ? `<div class="results">${res.map((x) => `<button class="res" data-act="inbPick" data-i="${i}" data-sap="${esc(x.c.sap)}"><span class="grow"><div class="row-title clip">${esc(x.c.name)}</div><div class="row-sub">SAP ${esc(x.c.sap)}${x.st ? "" : " · not stocked yet"}</div></span>${ic("plus", "sm dim")}</button>`).join("")}</div>` : ""); void l; };
 ACT.inbPick = (el) => { const i = +el.dataset.i, l = S.inb.lines[i]; if (!l) return; l.sap = el.dataset.sap; l.conf = "chosen"; invLearn(l.raw, l.sap); S.inb.q[i] = ""; inbRefresh(); };
@@ -5879,10 +5879,100 @@ ACT.inbSave = () => {
   if (saved.length) logActivity("SS rates updated from invoice", R.no, saved.join("; "));
   const doc = { id: "INB-" + stamp(NOW()), kind: R.kind, pool: R.pool, no: R.no.trim(), date: R.date, po: R.po, file: R.file, status: "On the way", created: iso(NOW()), by: ME.name, taxable: R.taxable, gst: R.gst, total: R.total,
     lines: R.lines.map((l) => ({ raw: l.raw, sap: l.sap, name: inbName(l.sap), ea: +l.ea || 0, pcs: l.pcs, batch: l.batch || "", mrp: l.mrp, rate: l.rate, value: l.value, rateNote: inbRateOff(l) != null && l.keepRate ? "billed " + rs2(l.rate) + ", SS rate " + rs2(ssRate(l.sap)) : "" })) };
+  const cmp = ordCmp(R); if (cmp.o) doc.ord = cmp.o.ref; /* the order it was compared with */
   inbList().unshift(doc);
-  logActivity("Stock on the way", doc.no, `${inbDocName(doc)} · ${doc.lines.length} lines, ${nf(doc.lines.reduce((a, l) => a + l.ea, 0))} boxes · ${inbIsQC(doc) ? "Swiggy / Zepto stock" : "SahiReach stock"}`);
+  logActivity("Stock on the way", doc.no, `${inbDocName(doc)} · ${doc.lines.length} lines, ${nf(doc.lines.reduce((a, l) => a + l.ea, 0))} boxes · ${inbIsQC(doc) ? "Swiggy / Zepto stock" : "SahiReach stock"}${cmp.o ? ` · ${ordName(cmp.o)}: ${cmp.miss ? `${ordCr(cmp.miss)} missed (${cmp.none.length} not sent, ${cmp.less.length} sent less)` : "nothing missed"}` : ""}`);
   closeSheet(); S.stockTab = "inbound"; S.inbPick = {}; S.inbPick[doc.id] = true; render(); toast(`${inbDocName(doc)} saved: on the way`, "truck");
 };
+/* ---------- the invoice against the Hangyo PO: what was ordered, what was billed, what was missed ----------
+   An invoice is compared with one order: a PO marked as placed, or the plan as it was when its PDF or lines were
+   taken to send to Hangyo (D.hpoDrafts, kept by ordKeep, for when "Mark PO as placed" was not tapped). The newest PO
+   before the invoice that really fits it is chosen (else the newest such plan); another can be picked. The choice is saved on the document (d.ord).
+   Compared in boxes, for the whole order: other invoices of the same order count too, so a second invoice clears what the
+   first one missed. SahiReach invoices look at the PO's SahiReach lines, challans at its quick commerce lines. */
+function ordKeep(how) {
+  if (!CAN_EDIT) return null;
+  const L = D.repl.rows.filter((r) => r.final > 0).map((r) => ({ pool: "Own stock", sap: r.sap, name: r.name, upc: r.upc || 0, crates: r.final, boxes: r.final * (r.upc || 0) })).concat(qcPOLines().map((q) => ({ pool: "QC stock", sap: q.sap, name: q.name, upc: q.upc || 0, crates: q.final, boxes: q.final * (q.upc || 0) })));
+  if (!L.length) return null;
+  const now = NOW(), day = ymd(now), used = new Set(inbList().map((d) => d.ord).filter(Boolean)), old = Array.isArray(D.hpoDrafts) ? D.hpoDrafts : [];
+  let id = "PLAN-" + stamp(now); while (old.some((x) => x.id === id && used.has(id))) id += "a";
+  /* the last one of a day is the one that was sent; ones an invoice points to are kept */
+  D.hpoDrafts = [{ id, at: iso(now), by: ME.name, how, lines: L }].concat(old.filter((x) => x.id !== id && (used.has(x.id) || String(x.at).slice(0, 10) !== day))).slice(0, 12);
+  return id;
+}
+const ordQC = (l) => /QC/i.test(l.pool || "");
+/* the orders an invoice can be compared with, newest first */
+function ordRefs(qc) {
+  const R = {}, put = (g, l) => { const x = (g.by[l.sap] = g.by[l.sap] || { boxes: 0, name: l.product || l.name, upc: l.upc || 0, pur: new Set(), rec: 0 }); x.boxes += l.boxes != null ? +l.boxes : (+l.crates || 0) * (l.upc || 0); x.rec += +l.received || 0; String(l.purchases || "").split(", ").filter(Boolean).forEach((p) => x.pur.add(p)); };
+  D.hpoLog.forEach((l) => { if (l.po && l.sap && l.placed && ordQC(l) === qc) put((R[l.po] = R[l.po] || { ref: l.po, at: l.placed, po: true, by: {} }), l); });
+  const pos = [...new Set(D.hpoLog.map((l) => l.placed).filter(Boolean))], used = new Set(inbList().map((d) => d.ord).filter(Boolean));
+  (Array.isArray(D.hpoDrafts) ? D.hpoDrafts : []).forEach((g) => { if (!used.has(g.id) && pos.some((t) => t >= g.at && t.slice(0, 10) <= addDays(g.at.slice(0, 10), 3))) return; /* it was marked as placed after that */ const o = { ref: g.id, at: g.at, by: {} }; g.lines.forEach((l) => { if (ordQC(l) === qc) put(o, l); }); if (Object.keys(o.by).length) R[g.id] = o; });
+  return Object.values(R).sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+const ordName = (o) => (o.po ? `PO of ${fmtDate(o.at)}` : `Order taken from the plan on ${fmtDate(o.at)}`);
+const ordEA = (d) => { const m = {}; (d.lines || []).forEach((l) => { if (l.sap) m[l.sap] = (m[l.sap] || 0) + (+l.ea || 0); }); return m; };
+/* what other invoices, or stock received without one, brought of the same order */
+function ordOthers(o, d) {
+  const qc = inbIsQC(d), m = {}, L = inbList().filter((x) => x.id !== d.id && x.ord === o.ref && x.status !== "Cancelled" && inbIsQC(x) === qc), skip = new Set(L.map((x) => x.purId).concat(d.purId).filter(Boolean));
+  L.forEach((x) => { const e = ordEA(x); Object.keys(e).forEach((s) => { m[s] = (m[s] || 0) + e[s]; }); });
+  if (o.po) { const before = d.created || STK_NOW, by = {}; D.purchases.forEach((p) => { const h = o.by[p.sap]; if (h && h.pur.has(p.id) && !skip.has(p.id) && p.time < before && ordQC(p) === qc) by[p.sap] = (by[p.sap] || 0) + (+p.ea || (+p.crates || 0) * h.upc); }); Object.keys(by).forEach((s) => { m[s] = (m[s] || 0) + Math.min(by[s], o.by[s].rec); }); }
+  return m;
+}
+/* the order this invoice is for: chosen, or the newest one before it that fits (null: none does) */
+function ordPick(d, R) {
+  if (d.ord != null) return R.find((o) => o.ref === d.ord) || null;
+  const day = d.date || ymd(NOW()), from = addDays(day, -21), ea = ordEA(d), sea = Object.values(ea).reduce((a, v) => a + v, 0); if (!sea) return null;
+  const fits = (o) => { const t = o.at.slice(0, 10); if (t > day || t < from) return false; const oth = ordOthers(o, d); let rem = 0, fit = 0; Object.keys(o.by).forEach((s) => { const r = Math.max(0, o.by[s].boxes - (oth[s] || 0)); rem += r; fit += Math.min(r, ea[s] || ea[skuNew(s)] || 0); }); return rem >= 0.25 * sea && fit >= 0.4 * Math.min(rem, sea); };
+  return R.find((o) => o.po && fits(o)) || R.find((o) => !o.po && fits(o)) || null;
+}
+function ordCmp(d) {
+  const qc = inbIsQC(d), R = ordRefs(qc), o = ordPick(d, R); if (!o) return { R, o: null };
+  const ea = ordEA(d), oth = ordOthers(o, d), want = {}, was = {};
+  /* a product whose pack was replaced: ordered as the old one, billed as the new one */
+  Object.keys(o.by).forEach((s) => { const n = skuNew(s), k = n && !(ea[s] || oth[s]) && (ea[n] || oth[n]) ? n : s; want[k] = (want[k] || 0) + o.by[s].boxes; if (k !== s) was[k] = o.by[s].name; });
+  const rows = [...new Set(Object.keys(want).concat(Object.keys(ea)))].map((s) => {
+    const w = want[s] || 0, e = ea[s] || 0, x = oth[s] || 0, got = e + x, u = inbUpc(s) || (o.by[s] || {}).upc || 0, st = stockBySap[s], q = qcBySap[s];
+    return { sap: s, name: inbName(s) || (o.by[s] || {}).name || s, was: was[s], u, w, e, x, qc, d: Math.round((got - w) * 1000) / 1000, left: qc ? (q ? q.crates || 0 : 0) : st && u ? stockSplit(st).avail / u : 0, k: !w ? "extra" : got < 1e-9 ? "none" : got < w - 1e-9 ? "less" : got > w + 1e-9 ? "more" : "ok" };
+  }).sort((a, b) => Math.abs(b.d) / (b.u || 1) - Math.abs(a.d) / (a.u || 1) || a.name.localeCompare(b.name));
+  const of = (k) => rows.filter((r) => r.k === k), cr = (L, f) => Math.round(L.reduce((a, r) => a + (r.u ? f(r) / r.u : 0), 0) * 100) / 100, had = rows.filter((r) => r.w > 0), short = of("none").concat(of("less"));
+  return { R, o, rows, none: of("none"), less: of("less"), more: of("more"), extra: of("extra"), ok: of("ok"), want: cr(had, (r) => r.w), got: cr(had, (r) => Math.min(r.w, r.e + r.x)), miss: cr(short, (r) => -r.d), over: cr(of("more").concat(of("extra")), (r) => r.d), value: qc ? 0 : short.reduce((a, r) => a - r.d * (ssRate(r.sap) || 0), 0), open: (d.lines || []).filter((l) => !l.sap || (d === S.inb && inbNeed(l))).length };
+}
+const ordCr = (n) => `${nf(n, n % 1 ? 1 : 0)} crate${Math.abs(n - 1) < 1e-9 ? "" : "s"}`;
+function ordRowHtml(r) {
+  const neg = r.d < 0, v = SEE_MONEY && neg && !r.qc ? ssRate(r.sap) : null; /* quick commerce stock is Hangyo's own: no value */
+  return `<div class="row" style="align-items:flex-start"><span class="grow" style="min-width:0"><div class="row-title" style="white-space:normal">${esc(shortName(r.name))}</div><div class="row-sub" style="white-space:normal">${r.w ? `Ordered ${vyQty(r.w, r.u)} · billed ${r.e ? vyQty(r.e, r.u) : "none"}` : `Billed ${vyQty(r.e, r.u)}`}${r.x ? ` · ${vyQty(r.x, r.u)} on another invoice` : ""}${neg ? ` · <span${r.left <= 0.001 ? ' style="color:var(--bad);font-weight:600"' : ""}>${r.left <= 0.001 ? "none left to sell" : `${ordCr(r.left)} left to sell`}</span>` : ""}${r.was ? ` · ordered as ${esc(shortName(r.was))}` : ""}</div></span><span class="row-end" style="text-align:right">${r.d ? `<span><div class="num" style="font-weight:600;color:${neg ? "var(--bad)" : "var(--warn)"}">${neg ? "" : "+"}${vyQty(r.d, r.u)}</div>${v ? `<div class="row-sub">₹${nf(-r.d * v)}</div>` : ""}</span>` : ic("check", "sm")}</span></div>`;
+}
+function ordHtml(d, C) {
+  C = C || ordCmp(d); const o = C.o, qc = inbIsQC(d), can = CAN_EDIT, id = d === S.inb ? "" : d.id, plan = d.status !== "Received" && can && D.repl.rows.some((r) => r.final > 0);
+  const pick = `<div class="field" style="margin-top:12px"><label class="label" for="ord-ref">Compared with</label><select class="select" id="ord-ref" data-in="ordRef" data-id="${esc(id)}" ${can ? "" : "disabled"}>${o ? "" : `<option value="">${C.R.length ? "Choose the order…" : "No order in the tool yet"}</option>`}${C.R.slice(0, 12).map((x) => `<option value="${esc(x.ref)}" ${o && x.ref === o.ref ? "selected" : ""}>${esc(ordName(x))} · ${nf(Object.values(x.by).reduce((a, l) => a + (l.upc ? l.boxes / l.upc : 0), 0))} crates</option>`).join("")}${plan ? `<option value="NOW">The order plan as it is now</option>` : ""}</select></div>`;
+  if (!o) return `<div class="card card-pad"><div class="card-title">Ordered and missed</div><div class="row-sub" style="margin-top:4px;white-space:normal">No Hangyo PO in the tool fits this ${qc ? "challan" : "invoice"}. When you send an order to Hangyo, tap <b>Mark PO as placed</b> on Replenishment; its invoice is then compared by itself.</div>${pick}</div>`;
+  const sec = (t, L) => (L.length ? `<div><div class="group-label"><span>${t}</span><span>${L.length}</span></div><div class="group">${L.map(ordRowHtml).join("")}</div></div>` : ""), rest = C.more.length + C.extra.length + C.ok.length, pct = C.want ? Math.floor((C.got / C.want) * 100 + 1e-6) : 0;
+  return `<div class="card card-pad"><div class="card-title">Ordered and missed</div>
+      <div class="kv" style="margin-top:12px"><div><div class="k">Ordered</div><div class="v num">${ordCr(C.want)}</div></div><div><div class="k">Billed of it</div><div class="v num">${ordCr(C.got)} · ${pct}%</div></div><div><div class="k">Missed</div><div class="v num" style="color:var(--${C.miss ? "bad" : "good"})">${C.miss ? ordCr(C.miss) : "Nothing"}</div></div>${SEE_MONEY && C.value ? `<div><div class="k">Missed at SS rate</div><div class="v num">₹${nf(C.value)}</div></div>` : ""}${C.over ? `<div><div class="k">Billed beyond the PO</div><div class="v num">${ordCr(C.over)}</div></div>` : ""}</div>
+      ${pick}${C.open ? `<div class="row-sub" style="margin-top:10px;color:var(--warn);white-space:normal">${C.open} invoice line${C.open > 1 ? "s are" : " is"} not matched to a product yet, so this can still change.</div>` : ""}
+      ${C.miss ? `<div class="hstack gap-8 wrap" style="margin-top:12px"><button class="btn btn-sm btn-secondary" data-act="ordCopy" data-id="${esc(id)}">${ic("copy", "sm")} Copy the missed list</button><button class="btn btn-sm btn-secondary" data-act="ordExcel" data-id="${esc(id)}">${ic("doc", "sm")} Excel</button></div>` : ""}</div>
+    ${sec("Not sent at all", C.none)}${sec("Sent less than ordered", C.less)}
+    ${rest ? `<div><button class="btn btn-sm btn-secondary" data-act="ordAll" data-id="${esc(id)}">${S.ordAll ? "Hide" : "Show"} the rest: ${[C.more.length ? `${C.more.length} sent more` : "", C.extra.length ? `${C.extra.length} not on the PO` : "", C.ok.length ? `${C.ok.length} as ordered` : ""].filter(Boolean).join(", ")}</button></div>${S.ordAll ? sec("Sent more than ordered", C.more) + sec("Not on the PO", C.extra) + sec("As ordered", C.ok) : ""}` : ""}`;
+}
+const ordDoc = (el) => (el.dataset.id ? inbById(el.dataset.id) : S.inb);
+const ordDraw = (d) => part("ord-box", ordHtml(d));
+IN.ordRef = (el) => {
+  const d = ordDoc(el); if (!d || !CAN_EDIT || !el.value) return; let v = el.value;
+  if (v === "NOW") { recomputeRepl(); v = ordKeep("chosen for an invoice"); if (!v) return; }
+  d.ord = v; ordDraw(d); if (d !== S.inb) { const o = ordRefs(inbIsQC(d)).find((x) => x.ref === v); logActivity("Invoice compared with a Hangyo PO", d.no, o ? ordName(o) : v); render(); }
+};
+ACT.ordAll = (el) => { S.ordAll = !S.ordAll; const d = ordDoc(el); if (d) ordDraw(d); };
+ACT.ordCopy = (el) => {
+  const d = ordDoc(el), C = d && ordCmp(d); if (!C || !C.o) return; const T = (r) => `${shortName(r.name)}: ordered ${vyQty(r.w, r.u)}, billed ${r.e + r.x ? vyQty(r.e + r.x, r.u) : "none"}, short ${vyQty(-r.d, r.u)}`;
+  copyText([`${CO.name || "SahiReach LLP"} · ${inbDocName(d)} dated ${dmyOf(d.date)}`, `Against our order of ${dmyOf(C.o.at)}: ${ordCr(C.miss)} missed of ${ordCr(C.want)}.`].concat(C.none.length ? ["", "NOT SENT"] : [], C.none.map(T), C.less.length ? ["", "SENT LESS"] : [], C.less.map(T)).join("\n"), "Missed list copied");
+};
+ACT.ordExcel = async (el) => {
+  const d = ordDoc(el), C = d && ordCmp(d); if (!C || !C.o) return; const ST = { none: "Not sent", less: "Sent less", more: "Sent more", extra: "Not on the PO", ok: "As ordered" }, c = (b, u) => (u ? Math.round((b / u) * 100) / 100 : ""), hid = inbIsQC(d);
+  const aoa = [[`ORDERED AND MISSED · ${inbDocName(d)} dated ${dmyOf(d.date)}`], [`Against the order of ${dmyOf(C.o.at)}${C.o.po ? ` (${C.o.ref})` : ""}: ordered ${ordCr(C.want)}, billed ${ordCr(C.got)} of it, missed ${ordCr(C.miss)}.`], [], ["Product", "SAP code", "Boxes per crate", "Ordered (crates)", "Billed (crates)", "On other invoices (crates)", "Difference (crates)", "Difference (boxes)", ...(hid ? [] : ["Missed at cost (₹)"]), "Result"]];
+  ["none", "less", "more", "extra", "ok"].forEach((k) => C[k].forEach((r) => aoa.push([r.name, r.sap, r.u || "", c(r.w, r.u), c(r.e, r.u), c(r.x, r.u), c(r.d, r.u), r.d, ...(hid ? [] : [r.d < 0 ? Math.round(-r.d * (ssRate(r.sap) || 0)) : 0]), ST[k]])));
+  if (await downloadBook(el, [{ name: "Ordered and missed", aoa, cols: [44, 12, 9, 10, 10, 12, 11, 11, ...(hid ? [] : [12]), 16] }], `SahiReach ordered and missed ${String(d.no || "invoice").replace(/[\\/:*?"<>|]+/g, "-")}.xlsx`)) toast("Ordered and missed downloaded", "doc");
+};
+
 /* ---------- the Stock → On the way tab ---------- */
 function inbTabHtml() {
   const L = inbList(), pick = S.inbPick || {}, picked = L.filter((d) => (d.status === "On the way" || d.status === "Delivered") && pick[d.id]);
@@ -5899,8 +5989,8 @@ function inbListsHtml() {
   const lineHit = (l) => hit(`${l.name || ""} ${l.raw || ""} ${shortName(l.name || l.raw || "")} ${l.sap || ""} ${l.batch || ""} ${inbName(l.sap) || ""}`);
   const docHit = (d) => !q || hit(`${d.no || ""} ${inbDocName(d)} ${d.po || ""}`) || d.lines.some(lineHit);
   const open = L.filter((d) => d.status === "On the way" && docHit(d)), dlv = L.filter((d) => d.status === "Delivered" && docHit(d)), done = L.filter((d) => d.status === "Received" && docHit(d)).slice(0, q ? 20 : 8);
-  const card = (d) => { const ea = d.lines.reduce((a, l) => a + l.ea, 0), cr = d.lines.reduce((a, l) => a + (inbCr(l) || 0), 0), diffs = (d.diff || []).length;
-    return `<div class="row"${d.status !== "Received" ? ` role="checkbox" aria-checked="${!!pick[d.id]}"` : ""}>${d.status !== "Received" ? `<span class="check" data-act="inbTick" data-id="${esc(d.id)}" aria-checked="${!!pick[d.id]}" style="cursor:pointer">${ic("check")}</span>` : `<span class="attn-ic good">${ic("check")}</span>`}<span class="grow" style="min-width:0;cursor:pointer" data-act="inbView" data-id="${esc(d.id)}"><div class="row-title clip">${esc(inbDocName(d))} <span class="pill ${inbIsQC(d) ? "plain" : "tint"}" style="height:20px;font-size:11px">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</span></div><div class="row-sub clip">${fmtDate(d.date)} · ${d.lines.length} products · ${nf(ea)} boxes · ${nf(cr, 1)} crates${d.coldSent ? " · sent to cold store" : ""}${d.status === "Delivered" ? " · delivered " + fmtDate(d.deliveredOn) : ""}${d.status === "Received" ? " · GRN " + fmtDate(d.grnOn) + (diffs ? ` · <span style="color:var(--warn);font-weight:600">${diffs} difference${diffs > 1 ? "s" : ""}</span>` : "") : ""}</div></span><span class="row-end">${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-sm btn-secondary" data-act="inbDelivered" data-id="${esc(d.id)}">Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}</span></div>`; };
+  const card = (d) => { const C = ordCmp(d), ea = d.lines.reduce((a, l) => a + l.ea, 0), cr = d.lines.reduce((a, l) => a + (inbCr(l) || 0), 0), diffs = (d.diff || []).length;
+    return `<div class="row"${d.status !== "Received" ? ` role="checkbox" aria-checked="${!!pick[d.id]}"` : ""}>${d.status !== "Received" ? `<span class="check" data-act="inbTick" data-id="${esc(d.id)}" aria-checked="${!!pick[d.id]}" style="cursor:pointer">${ic("check")}</span>` : `<span class="attn-ic good">${ic("check")}</span>`}<span class="grow" style="min-width:0;cursor:pointer" data-act="inbView" data-id="${esc(d.id)}"><div class="row-title clip">${esc(inbDocName(d))} <span class="pill ${inbIsQC(d) ? "plain" : "tint"}" style="height:20px;font-size:11px">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</span></div><div class="row-sub clip">${fmtDate(d.date)} · ${d.lines.length} products · ${nf(ea)} boxes · ${nf(cr, 1)} crates${C.o ? (C.miss ? ` · <span style="color:var(--bad);font-weight:600">${ordCr(C.miss)} missed</span>` : " · all that was ordered") : ""}${d.coldSent ? " · sent to cold store" : ""}${d.status === "Delivered" ? " · delivered " + fmtDate(d.deliveredOn) : ""}${d.status === "Received" ? " · GRN " + fmtDate(d.grnOn) + (diffs ? ` · <span style="color:var(--warn);font-weight:600">${diffs} difference${diffs > 1 ? "s" : ""}</span>` : "") : ""}</div></span><span class="row-end">${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-sm btn-secondary" data-act="inbDelivered" data-id="${esc(d.id)}">Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}</span></div>`; };
   /* the products that match, on documents not yet received */
   const coming = []; if (q) open.concat(dlv).forEach((d) => d.lines.forEach((l) => { if (lineHit(l)) coming.push({ d, l }); }));
   const bySap = {}; coming.forEach((x) => { const k = x.l.sap || x.l.name || x.l.raw; (bySap[k] = bySap[k] || []).push(x); });
@@ -5917,6 +6007,7 @@ ACT.inbView = (el) => {
   const d = inbById(el.dataset.id); if (!d) return; const money = SEE_MONEY;
   openSheet(esc(inbDocName(d)), `<div class="card card-pad"><div class="kv"><div><div class="k">Date</div><div class="v">${fmtDate(d.date)}</div></div><div><div class="k">Stock for</div><div class="v">${inbIsQC(d) ? "Swiggy / Zepto" : "SahiReach"}</div></div><div><div class="k">Status</div><div class="v">${esc(d.status)}</div></div>${money && d.taxable ? `<div><div class="k">Taxable value</div><div class="v num">${rs2(d.taxable)}</div></div>` : ""}${d.po ? `<div><div class="k">Hangyo PO</div><div class="v">${esc(d.po)}</div></div>` : ""}</div>${d.file ? `<div class="row-sub" style="margin-top:10px">From ${esc(d.file)} · added ${fmtDT(d.created)}${d.by ? " by " + esc(d.by) : ""}</div>` : ""}</div>
     ${(d.diff || []).length ? `<div class="banner warn">${ic("alert", "sm")}<span><b>Received differently from the ${d.kind === "challan" ? "challan" : "invoice"}:</b> ${d.diff.map((x) => `${esc(shortName(x.name))} ${x.got > x.ea ? "+" : "−"}${nf(Math.abs(x.got - x.ea))} box${Math.abs(x.got - x.ea) === 1 ? "" : "es"}${x.extra ? ` (not on the ${d.kind === "challan" ? "challan" : "invoice"}${x.instead ? ", in place of " + esc(shortName(x.instead)) : ""})` : ""}`).join(", ")}. Raise it with Hangyo.</span></div>` : ""}
+    <div id="ord-box" class="stack gap-16">${ordHtml(d)}</div>
     <div><div class="group-label"><span>${d.lines.length} products</span><span>${nf(d.lines.reduce((a, l) => a + l.ea, 0))} boxes</span></div><div class="group">${d.lines.map((l) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub clip">${nf(l.ea)} boxes${inbCr(l) != null ? " · " + nf(inbCr(l), 2) + " crates" : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.got != null && l.got !== l.ea ? ` · <b style="color:var(--warn)">received ${nf(l.got)}</b>` : ""}${l.rateNote && money ? ` · <span style="color:var(--warn)">${esc(l.rateNote)}</span>` : ""}</div></span>${money && l.value ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div></div>`,
     `${d.status !== "Received" && CAN_EDIT ? `<button class="btn btn-secondary" data-act="inbCancel" data-id="${esc(d.id)}">${ic("trash", "sm")} Remove</button>` : ""}<button class="btn btn-secondary" data-act="inbExcel" data-id="${esc(d.id)}">${ic("doc", "sm")} Cold store Excel</button>${d.status === "On the way" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbDelivered" data-id="${esc(d.id)}">${ic("truck", "sm")} Delivered</button>` : d.status === "Delivered" && CAN_EDIT ? `<button class="btn btn-primary" data-act="inbGrn" data-id="${esc(d.id)}">GRN</button>` : ""}`);
 };
@@ -6624,7 +6715,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel ordAll ordCopy ordExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
@@ -8677,7 +8768,7 @@ function undoApply(root, ops) {
   return clash;
 }
 /* ---------- words for the changes ---------- */
-const AREA = { orders: "Orders", orderLines: "Order lines", oos: "Missed sales", tod: "TOD", stock: "Stock", qcStock: "Quick commerce stock", qcReturns: "Quick commerce returns", qcPOs: "Quick commerce POs", qcLines: "Quick commerce PO lines", qcPick: "Quick commerce settings", qcPickLocks: "Sent QC pick lists", distributors: "Distributors", catalog: "Products", prices: "Prices", special: "Special prices", company: "Company details", purchases: "Stock received", hpo: "Hangyo orders", hpoLog: "Hangyo orders", repl: "Replenishment plan", logistics: "Logistics", transfers: "Credit notes / purchase invoices", notes: "Notes", pickSent: "Pick lists", slow: "Slow movers", orderAliases: "Order name matches", dash: "Dashboard", meta: "Settings" };
+const AREA = { orders: "Orders", orderLines: "Order lines", oos: "Missed sales", tod: "TOD", stock: "Stock", qcStock: "Quick commerce stock", qcReturns: "Quick commerce returns", qcPOs: "Quick commerce POs", qcLines: "Quick commerce PO lines", qcPick: "Quick commerce settings", qcPickLocks: "Sent QC pick lists", distributors: "Distributors", catalog: "Products", prices: "Prices", special: "Special prices", company: "Company details", purchases: "Stock received", hpo: "Hangyo orders", hpoLog: "Hangyo orders", hpoDrafts: "Hangyo orders", inbound: "Stock on the way", repl: "Replenishment plan", logistics: "Logistics", transfers: "Credit notes / purchase invoices", notes: "Notes", pickSent: "Pick lists", slow: "Slow movers", orderAliases: "Order name matches", dash: "Dashboard", meta: "Settings" };
 const areaOf = (op) => AREA[op.p[0]] || String(op.p[0] || "Data").replace(/^\w/, (c) => c.toUpperCase());
 const opAreas = (ops) => [...new Set(ops.map(areaOf))];
 const itemName = (el) => (el && typeof el === "object" ? (el.dist ? el.dist + (el.id ? " " + el.id : "") : el.name || el.product || el.po || el.id || "") : "");
