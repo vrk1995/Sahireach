@@ -632,7 +632,7 @@ const dropSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.
 function dropZone(o) {
   const name = o.file ? `<span class="drop-file">${ic("doc", "sm")}${esc(o.file.name || o.file)}</span>` : "";
   return `<div class="drop${o.compact ? " compact" : ""}${o.file ? " has" : ""}" data-drop="${esc(o.input)}" data-act="dropPick" data-for="${esc(o.input)}" role="button" tabindex="0" aria-label="${esc(o.title)}. Choose a file, drop one here, or paste it.">
-    <input id="${esc(o.input)}" type="file" accept="${esc(o.accept)}" hidden data-in="${esc(o.dataIn)}">
+    <input id="${esc(o.input)}" type="file" accept="${esc(o.accept)}"${o.multi ? " multiple" : ""} hidden data-in="${esc(o.dataIn)}">
     <span class="drop-ic">${ic("upload")}</span>
     <span class="drop-text"><span class="drop-title">${esc(o.title)}</span><span class="drop-sub" id="${esc(o.input)}-name">${name || esc(o.sub || "")}</span>${DROP_IOS && !o.file ? `<span class="drop-sub drop-ios">iPhone: tap Choose file → Recents or Browse. A PDF in WhatsApp: Share → Save to Files first.</span>` : ""}</span>
     <span class="drop-end">${DROP_TOUCH ? `<span class="drop-btns"><span class="btn btn-secondary btn-sm drop-btn">Choose file</span><button type="button" class="btn btn-secondary btn-sm drop-btn" data-act="dropPaste" data-for="${esc(o.input)}">${ic("copy", "sm")} Paste</button></span>` : `<span class="btn btn-secondary btn-sm drop-btn">Choose file</span><span class="drop-or">or drop · <kbd>${DROP_KEY}</kbd></span>`}</span>
@@ -659,14 +659,14 @@ function dropAccepts(inp, f) {
   return acc.some((a) => (a[0] === "." ? nm.endsWith(a) : a.endsWith("/*") ? ty.startsWith(a.slice(0, -1)) : ty === a));
 }
 const dropKinds = (inp) => { const a = String(inp.accept || "").toLowerCase(), k = []; if (/pdf/.test(a)) k.push("PDF"); if (/xls/.test(a)) k.push("Excel"); if (/csv/.test(a)) k.push("CSV"); if (/\.txt/.test(a)) k.push("text"); if (/image/.test(a)) k.push("a photo"); return k.length > 1 ? k.slice(0, -1).join(", ") + " or " + k[k.length - 1] : k[0] || "a file"; };
-function dropDeliver(z, f, how) {
+function dropDeliver(z, f, how, more) {
   const inp = z && $("#" + z.dataset.drop); if (!inp || !f) return false;
   if (!dropAccepts(inp, f)) {
     z.classList.remove("bad"); void z.offsetWidth; z.classList.add("bad");
     toast(how === "paste" && /^image\//.test(f.type) && !/image/.test(inp.accept) ? "That pasted a picture, not the file. Drag the file in, or choose it." : `This needs ${dropKinds(inp)}. “${f.name || "That file"}” is not one.`, "alert");
     return false;
   }
-  try { const dt = new DataTransfer(); dt.items.add(f); inp.files = dt.files; }
+  try { const dt = new DataTransfer(); dt.items.add(f); (more || []).forEach((x) => { if (dropAccepts(inp, x)) dt.items.add(x); }); inp.files = dt.files; }
   catch (e) { toast("This browser cannot take a dropped file here. Choose it instead.", "alert"); return false; }
   dropShow(z, f); z.classList.remove("got"); void z.offsetWidth; z.classList.add("got");
   inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true }));
@@ -725,9 +725,9 @@ document.addEventListener("dragover", (e) => {
 });
 document.addEventListener("drop", (e) => {
   if (!dropHasFiles(e)) return; const z = CAN_EDIT ? dropTarget(e.target) : null; e.preventDefault(); dropClear();
-  if (!z) { toast("Open the screen for that file first (Orders → Paste or upload, Add PO, Receive stock or Check with Tropicana).", "info"); return; }
-  const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (e.dataTransfer.files.length > 1) toast("One file at a time: the first one was taken.", "info");
-  dropDeliver(z, f, "drop");
+  if (!z) { toast("Open the screen for that file first (Orders → Paste or upload, Add PO, Receive stock, Check with Tropicana or Check with Vyapar).", "info"); return; }
+  const f = e.dataTransfer.files && e.dataTransfer.files[0], zi = $("#" + z.dataset.drop), many = !!(zi && zi.multiple); if (e.dataTransfer.files.length > 1 && !many) toast("One file at a time: the first one was taken.", "info");
+  dropDeliver(z, f, "drop", many ? [...e.dataTransfer.files].slice(1) : null);
 });
 /* paste: a copied file (or screenshot) goes to the zone; pasted text keeps working as normal */
 document.addEventListener("paste", (e) => {
@@ -3489,9 +3489,10 @@ VIEWS.stock = () => {
     : tab === "ageing" ? ageingHtml()
     : tab === "purchases" ? purchasesHtml() : missedHtml();
   return `<div class="page">
-    <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="catSheet">${ic("doc", "sm")} Product catalogue</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
+    <div class="page-head"><div><h1 class="title">Stock</h1><div class="subtitle">What is in Tropicana right now, what came in, and what you ran out of.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="reconSheet">${ic("check", "sm")} Check with Tropicana</button><button class="btn btn-secondary" data-act="vySheet">${ic("check", "sm")} Check with Vyapar</button><button class="btn btn-secondary" data-act="catSheet">${ic("doc", "sm")} Product catalogue</button><button class="btn btn-secondary" data-act="stockExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-secondary" data-act="stockNewProd">${ic("plus", "sm")} Add product</button><button class="btn btn-primary" data-act="receiveSheet">${ic("plus", "sm")} Receive stock</button></div></div>
     <div class="tiles"><div class="tile"><div class="tile-label">Current stock</div><div class="tile-value">${nf(crates, 0)}<small>crates</small></div><div class="tile-sub">At Tropicana now, SahiReach stock</div></div><div class="tile"><div class="tile-label">Reserved</div><div class="tile-value" ${T.res > 0.05 ? 'style="color:var(--warn)"' : ""}>${nf(T.res, 0)}<small>crates</small></div><div class="tile-sub">${nPend ? `${nPend} order${nPend > 1 ? "s" : ""} not yet dispatched` : "No orders waiting"}${T.held > 0.05 ? ` · ${nf(T.held, 0)} for Swiggy / Zepto` : ""}</div></div><div class="tile"><div class="tile-label">Available for sale</div><div class="tile-value" style="color:var(--good)">${nf(T.avail, 0)}<small>crates</small></div><div class="tile-sub">${inStock} of ${own.length} products can be sold</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Current stock at cost</div><div class="tile-value">₹${lakh(cost)}<small>L</small></div><div class="tile-sub">₹${lakh(T.vAvail)} L available for sale</div></div>` : ""}<div class="tile"><div class="tile-label">Quick commerce stock</div><div class="tile-value">${nf(qcCr, 0)}<small>crates</small></div><div class="tile-sub">${QT.res > 0.05 ? `${nf(QT.res, 0)} reserved · ${nf(QT.avail, 0)} available` : "Shared by Swiggy and Zepto"}</div></div><button class="tile" data-act="stockLow"><div class="tile-label"><span>Below reorder point</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--bad)">${low}</div><div class="tile-sub">Hero and Core products to reorder</div></button>${(() => { const T = slowSum(slowRows()); return `<button class="tile tile-wide-sm" data-act="slowList"><div class="tile-label"><span>Slow moving</span>${ic("chevR", "sm dim")}</div><div class="tile-value" style="color:var(--warn)">${T.n}</div><div class="tile-sub">${SEE_MONEY ? `₹${lakh(T.value)} L tied up · ` : ""}${nf(T.crates, 0)} crates to push</div></button>`; })()}</div>
     ${(() => { const R = (D.recon || {}).last; if (!R) return ""; const open = R.own.open + R.qcs.open; return `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="reconSheet"><span class="attn-ic ${open ? "warn" : "tint"}">${ic(open ? "alert" : "check")}</span><span class="grow"><div class="row-title">Checked with Tropicana's statement for ${esc(fmtDate(R.date || R.asOf))}</div><div class="row-sub">SahiReach ${R.own.match} of ${R.own.n} match · quick commerce ${R.qcs.match} of ${R.qcs.n} match${open ? ` · <b style="color:var(--warn)">${open} to look at</b>` : " · nothing to look at"}${R.ask && R.ask.length ? ` · ${R.ask.length} code${R.ask.length > 1 ? "s" : ""} to link` : ""}</div></span>${ic("chevR", "sm chev")}</button>`; })()}
+    ${(() => { const R = vyLast(); if (!R) return ""; const n = R.sum.open; return `<button class="row" style="border-radius:var(--r-lg);background:var(--surface)" data-act="vySheet"><span class="attn-ic ${n ? "warn" : "tint"}">${ic(n ? "alert" : "check")}</span><span class="grow"><div class="row-title">Checked with Vyapar's stock on ${esc(fmtDate(R.asOf))}</div><div class="row-sub">SahiReach ${R.sum.match} of ${R.sum.n} match${R.docs.length ? ` · ${R.docs.length} entr${R.docs.length > 1 ? "ies" : "y"} in one, not the other` : ""}${n ? ` · <b style="color:var(--warn)">${n} to look at</b>` : " · nothing to look at"}</div></span>${ic("chevR", "sm chev")}</button>`; })()}
     ${seg("stockTab", tab, [["own", "Own stock"], ["inbound", "On the way", inbOpen().length || null], ["slow", "Slow moving"], ["ageing", "Stock ageing"], ["qc", "Quick commerce"], ["damaged", "Damaged"], ["purchases", "Purchases"], ["missed", "Missed sales"]])}
     ${body}</div>`;
 };
@@ -4445,7 +4446,7 @@ function rcParse(rows, filename) {
   rows.slice(0, 6).forEach((r) => r.forEach((c) => { const m = c.match(/(\d{1,2})[-\s/]([A-Za-z]{3})[a-z]*[-\s/](\d{4})/); if (m && !date && RC_MON[m[2].toLowerCase()]) date = `${m[3]}-${pad2(RC_MON[m[2].toLowerCase()])}-${pad2(+m[1])}`; }));
   if (!date && filename) { const m = String(filename).match(/(\d{2})(\d{2})(\d{2})(?!\d)/); if (m) date = `20${m[3]}-${m[2]}-${m[1]}`; }
   const hi = rows.findIndex((r) => r.some((c) => /^code$/i.test(c)) && r.some((c) => /\bcl\b|closing/i.test(c)));
-  if (hi < 0) return { error: "This does not look like Tropicana's ledger statement: there is no Code / Base CL header." };
+  if (hi < 0) return { error: rows.slice(0, 6).some((r) => r.some((c) => /^item name$/i.test(c))) ? "This looks like Vyapar's stock report. Use “Check with Vyapar” for it." : "This does not look like Tropicana's ledger statement: there is no Code / Base CL header." };
   const H = rows[hi], col = (re) => H.findIndex((c) => re.test(c));
   const C = { code: col(/^code$/i), desc: col(/desc/i), op: col(/\bop\b|opening/i), inn: col(/\bin\b/i), out: col(/\bout\b/i), cl: col(/\bcl\b|closing/i), uom: col(/uom|unit/i) };
   const lines = []; let total = null;
@@ -4648,6 +4649,243 @@ ACT.reconExcel = async (el) => {
   R.rows.forEach((r) => aoa.push([r.qc ? "Quick commerce" : "SahiReach", r.codes.join(" + "), r.desc.join(" + "), r.saps.length ? r.names.join(" + ") : "", r.saps.join(" + "), r.op, r.inn, r.out, r.trop, r.ours, r.diff, RC_ST[r.status][1], r.why.join(" ")]));
   aoa.push(["", "", "TOTAL", "", "", "", "", "", rcR2(R.rows.reduce((a, r) => a + r.trop, 0)), rcR2(R.rows.reduce((a, r) => a + r.ours, 0)), rcR2(R.rows.reduce((a, r) => a + r.diff, 0)), "", ""]);
   if (await downloadBook(el, [{ name: "Stock check", aoa, cols: [14, 12, 44, 44, 18, 9, 8, 8, 12, 12, 12, 18, 90] }], `SahiReach stock check with Tropicana ${dmyOf(R.date || R.asOf)}.xlsx`)) toast("Stock check downloaded", "doc");
+};
+
+/* ===== CHECK THE STOCK AGAINST VYAPAR =====
+   Vyapar is SahiReach's own books: SahiReach stock only (no quick commerce), counted in boxes. Two of its reports are
+   read, one or both: Stock Detail (Item Code, Beginning, In, Out, Closing) and Stock Summary (Stock Quantity, Reserved).
+   The date is only in the file name. Vyapar's stock includes what it has reserved, so it is compared with our CURRENT
+   stock (orders not yet dispatched included), worked back to the end of the report's day when that is earlier.
+   Lines are matched by SAP code, then by name; what is left is asked once and remembered (D.recon.vy.map).
+   The two differ mostly because one paper is in one and not yet in the other: an order billed in Vyapar and still
+   waiting here, a purchase or a return entered on one side only. Those papers are looked for first (vyDocs), as whole
+   papers; only what they do not explain is left to look at. No money is stored here (staff open this too). */
+const VY_SKIP = /^(crates?|total|tod\b.*|round(ing)?[\s-]*off)$/i;
+const vyR = (x) => Math.round(x * 1000) / 1000;
+const vyNum = (v) => { const s = String(v == null ? "" : v).replace(/[,\s]/g, ""), n = parseFloat(s.replace(/^\((.*)\)$/, "-$1")); return isNaN(n) ? 0 : n; };
+/* the name without spaces, signs, "New MRP-", "NP-" and "F.D."; loose also drops the word New */
+const vyNorm = (s, loose) => { let t = String(s || "").toLowerCase().replace(/\u00a0/g, " ").replace(/\bf\.?\s?d\.?(?=\s|\)|$)/g, " ").replace(/\bnew\s*mrp\b\s*-?/g, " ").replace(/^\s*np\s*-\s*/, " "); if (loose) t = t.replace(/\bnew\b/g, " "); return t.replace(/[^a-z0-9]/g, ""); };
+/* boxes, said in crates where they make crates: "3 crates", "2 crates + 5 boxes", "4 boxes" */
+const vyBx = (n) => `${nf(n, Number.isInteger(n) ? 0 : 2)} box${Math.abs(n) === 1 ? "" : "es"}`;
+const vyQty = (n, u) => { const a = Math.abs(n), s = n < 0 ? "−" : ""; if (!u || u < 2 || a < u) return s + vyBx(a); const c = Math.floor(a / u + 1e-9), r = vyR(a - c * u); return `${s}${nf(c)} crate${c === 1 ? "" : "s"}${r ? ` + ${vyBx(r)}` : ""}`; };
+const vyStore = () => { if (!D.recon || typeof D.recon !== "object" || Array.isArray(D.recon)) D.recon = {}; return (D.recon.vy = D.recon.vy || {}); };
+const vyLast = () => ((D.recon || {}).vy || {}).last || null;
+
+/* ---------- reading the reports ---------- */
+function vyDates(name) {
+  const out = []; String(name || "").replace(/(?:^|[^\d])(\d{1,2})[_\-. ](\d{1,2})[_\-. ](\d{4}|\d{2})(?!\d)/g, (m, d, mo, y) => { if (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31) out.push(`${y.length === 2 ? "20" + y : y}-${pad2(+mo)}-${pad2(+d)}`); return m; });
+  return out.length > 1 ? { from: out[0], date: out[out.length - 1] } : { from: null, date: out[0] || null };
+}
+function vyParse(rows, filename) {
+  rows = rows.map((r) => (r || []).map((v) => (v == null ? "" : String(v).trim())));
+  const hi = rows.slice(0, 12).findIndex((r) => r.some((c) => /^item name$/i.test(c)) && r.some((c) => /^(closing quantity|stock quantity)$/i.test(c)));
+  if (hi < 0) return { error: rows.slice(0, 6).some((r) => r.some((c) => /^code$/i.test(c))) ? "This looks like Tropicana's ledger statement. Use “Check with Tropicana” for it." : "This is not Vyapar's Stock Detail or Stock Summary report: there is no Item Name / Closing Quantity (or Stock Quantity) header. In Vyapar: Reports → Stock Detail → Excel." };
+  const H = rows[hi], col = (re) => H.findIndex((c) => re.test(c)), kind = col(/^closing quantity$/i) >= 0 ? "detail" : "summary";
+  const C = { code: col(/^item code$/i), name: col(/^item name$/i), beg: col(/^begg?in+ing quantity$|^opening quantity$/i), inn: col(/^quantity in$/i), out: col(/^quantity out$/i), cl: kind === "detail" ? col(/^closing quantity$/i) : col(/^stock quantity$/i), res: col(/^reserved quantity$/i) };
+  const items = [], left = [], bad = []; let total = null, sum = 0;
+  rows.slice(hi + 1).forEach((r) => {
+    const name = r[C.name] || "", n = (j) => (j >= 0 ? vyNum(r[j]) : 0); if (!name) return;
+    if (/^total$/i.test(name)) { if (total == null) total = n(C.cl); return; }
+    const it = { name, cl: n(C.cl) }; sum += it.cl;
+    if (kind === "detail") { it.code = r[C.code] || ""; it.beg = n(C.beg); it.inn = n(C.inn); it.out = n(C.out); } else if (C.res >= 0) it.res = n(C.res);
+    if (VY_SKIP.test(name)) { left.push({ name, cl: it.cl }); return; }
+    if (kind === "detail" && Math.abs(it.beg + it.inn - it.out - it.cl) > 0.001) bad.push(`${name}: opening ${nf(it.beg, 2)} + in ${nf(it.inn, 2)} − out ${nf(it.out, 2)} is not the closing ${nf(it.cl, 2)}`);
+    items.push(it);
+  });
+  if (!items.length) return { error: "No products were found in that report." };
+  if (total != null && Math.abs(total - sum) > 0.001) bad.push(`The report's own total (${nf(total, 2)}) is not the sum of its lines (${nf(sum, 2)})`);
+  return Object.assign({ kind, items, left, bad, file: filename || "" }, vyDates(filename));
+}
+/* Detail and Summary of the same day are read together: codes and movements from one, reserved from the other */
+function vyJoin(a, b) {
+  if (!a) return b; if (!b || a.kind === b.kind || a.date !== b.date) return b || a;
+  const det = a.kind === "detail" ? a : b, sm = a.kind === "detail" ? b : a, S0 = {}, bad = det.bad.concat(sm.bad); sm.items.forEach((x) => (S0[key(x.name)] = x));
+  const items = det.items.map((x) => { const s = S0[key(x.name)]; if (!s) return x; delete S0[key(x.name)]; if (Math.abs(s.cl - x.cl) > 0.001) bad.push(`${x.name}: Stock Detail says ${nf(x.cl, 2)}, Stock Summary says ${nf(s.cl, 2)}. One was downloaded later than the other`); return Object.assign({}, x, { res: s.res }); });
+  Object.values(S0).forEach((s) => { items.push(s); if (s.cl) bad.push(`${s.name} is in Stock Summary but not in Stock Detail`); });
+  return { kind: "both", date: det.date, from: det.from, items, left: det.left, bad: [...new Set(bad)], file: `${det.file} + ${sm.file}`, parts: [det, sm] };
+}
+
+/* ---------- matching ---------- */
+function vyMatch(items) {
+  const map = ((D.recon || {}).vy || {}).map || {}, of = items.map(() => null), taken = new Set();
+  const set = (i, sap) => { of[i] = sap; if (sap !== "-") taken.add(sap); };
+  items.forEach((it, i) => { const m = map[key(it.name)]; if (m && (m === "-" || stockBySap[m])) set(i, m); });
+  items.forEach((it, i) => { if (!of[i] && it.code && stockBySap[it.code]) set(i, it.code); });
+  /* by name: only a name that fits one product, and only a product no other line already has */
+  [false, true].forEach((loose) => {
+    const by = {}; D.stock.forEach((s) => { if (!taken.has(s.sap)) (by[vyNorm(s.name, loose)] = by[vyNorm(s.name, loose)] || []).push(s.sap); });
+    const n = {}; items.forEach((it, i) => { if (!of[i]) n[vyNorm(it.name, loose)] = (n[vyNorm(it.name, loose)] || 0) + 1; });
+    items.forEach((it, i) => { const k = vyNorm(it.name, loose); if (!of[i] && k && n[k] === 1 && (by[k] || []).length === 1) set(i, by[k][0]); });
+  });
+  return { of, taken };
+}
+
+/* ---------- papers that may be in one and not in the other ----------
+   e[sap] = how many boxes OUR stock would be above Vyapar's because of this paper */
+function vyDocs(d, T) {
+  const docs = [], since = (n) => addDays(d, -n), day = (t) => String(t || "").slice(0, 10), add = (o) => { Object.keys(o.e).forEach((k) => { if (!o.e[k]) delete o.e[k]; }); if (Object.keys(o.e).length) docs.push(o); };
+  const sumBy = (L, f) => { const e = {}; (L || []).forEach((l) => { if (l.sap) e[l.sap] = vyR((e[l.sap] || 0) + (f(l) || 0)); }); return e; };
+  D.orders.forEach((o) => {
+    if (!(o.time < T)) return; const who = shortOf(o.dist), L = linesByOrder[o.id] || [], out = o.status === "Dispatched" && o.dispatched && o.dispatched < T;
+    if (o.status === "Cancelled") { if (day(o.time) >= since(21)) add({ k: "cancel", id: o.id, who, t: o.time, e: sumBy(L, (l) => l.ea) }); return; }
+    if (!out) add({ k: "wait", id: o.id, who, t: o.time, e: sumBy(L, (l) => l.ea) });
+    else if (day(o.dispatched) >= since(10)) add({ k: "sent", id: o.id, who, t: o.dispatched, e: sumBy(L, (l) => -l.ea) });
+  });
+  const pu = {}; D.purchases.forEach((p) => { if (/QC/i.test(p.pool || "") || !p.sap || !p.time || !(p.time < T) || day(p.time) < since(21)) return; const g = (pu[p.id] = pu[p.id] || { k: "buy", id: p.inv || p.id, who: p.supplier || "Hangyo", t: p.time, e: {} }); g.e[p.sap] = vyR((g.e[p.sap] || 0) + (+p.ea || 0)); });
+  Object.values(pu).forEach(add);
+  (D.inbound || []).forEach((n) => { if (n.pool && /QC|quick/i.test(n.pool)) return; if (/cancel/i.test(n.status || "") || !Array.isArray(n.lines)) return; if (n.status === "Received" && !(n.deliveredOn && day(n.deliveredOn) > d)) return; /* "Delivered" is at Tropicana but not yet in our stock */ if (day(n.date || n.created) > d) return; add({ k: "way", id: n.no || n.id, who: "Hangyo", t: n.date || n.created, e: sumBy(n.lines, (l) => -(+l.ea || 0)) }); });
+  (D.notes || []).forEach((n) => { if (n.status === "Cancelled" || !Array.isArray(n.lines) || !n.time || !(n.time < T) || day(n.time) < since(30)) return; add({ k: "note", id: n.no || n.id, who: shortOf(n.party || ""), t: n.time, back: n.lines.some((l) => l.stocked > 0), e: sumBy(n.lines, (l) => +l.stocked || 0) }); });
+  (D.transfers || []).forEach((t) => { if (!t.time || !(t.time < T) || day(t.time) < since(30)) return; const s = t.kind === "purchase" ? 1 : t.kind === "credit" ? -1 : 0; if (s) add({ k: "move", id: t.docNo || t.id, who: "", t: t.time, up: s > 0, e: sumBy(t.lines, (l) => s * (l.crates || 0) * stkUpc(l.sap)) }); });
+  return docs;
+}
+/* what a paper is, and what to do about it */
+function vyDocTxt(x) {
+  const on = fmtDate(x.t), w = x.who ? ` (${x.who})` : "";
+  if (x.k === "wait") return { t: `${x.id}${w}`, s: "Billed in Vyapar, but still waiting to go in the tool.", todo: "If it has left, mark it dispatched here." };
+  if (x.k === "sent") return { t: `${x.id}${w}`, s: `Dispatched in the tool on ${on}, but not billed in Vyapar.`, todo: "Make the invoice in Vyapar." };
+  if (x.k === "cancel") return { t: `${x.id}${w}`, s: "Cancelled in the tool, but still billed in Vyapar.", todo: "Cancel the invoice in Vyapar, or make the order again here." };
+  if (x.k === "buy") return { t: `Purchase ${x.id}${w}`, s: `Received in the tool on ${on}, but not entered in Vyapar.`, todo: "Enter the purchase bill in Vyapar." };
+  if (x.k === "way") return { t: `Hangyo invoice ${x.id}`, s: "Entered in Vyapar as bought, but not yet received in the tool.", todo: "Receive it here once it is at Tropicana." };
+  if (x.k === "note") return { t: `${x.id}${w}`, s: `${x.back ? "Return put back into stock" : "Return taken out of stock"} in the tool on ${on}, but not in Vyapar.`, todo: `Enter the ${x.back ? "credit" : "debit"} note in Vyapar.` };
+  return { t: `Stock moved ${x.up ? "from quick commerce to SahiReach" : "from SahiReach to quick commerce"} (${x.id})`, s: `Moved in the tool on ${on}, but not in Vyapar.`, todo: `Enter the ${x.up ? "purchase" : "credit note or invoice"} in Vyapar.` };
+}
+/* one product's line on a paper, as a thing to check */
+const VY_LINE = { wait: (x) => `${x.id} (${x.who}) is waiting here`, sent: (x) => `${x.id} (${x.who}), dispatched ${fmtDate(x.t)}`, cancel: (x) => `${x.id} (${x.who}), cancelled here`, buy: (x) => `purchase ${x.id}, received ${fmtDate(x.t)}`, way: (x) => `Hangyo invoice ${x.id}, not received here yet`, note: (x) => `${x.id} (${x.who}), ${fmtDate(x.t)}`, move: (x) => `stock moved ${x.up ? "from" : "to"} quick commerce, ${fmtDate(x.t)}` };
+
+/* ---------- the comparison ---------- */
+function vyRun(rep) {
+  const today = ymd(NOW()), d = rep.date && rep.date < today ? rep.date : today, T = d < today ? addDays(d, 1) + "T00:00" : STK_NOW;
+  const oursAt = stkValueAt(T, "own").v, M = vyMatch(rep.items), P = {}, ask = [], left = rep.left.slice(); let zero = 0;
+  rep.items.forEach((it, i) => {
+    const s = M.of[i];
+    if (s === "-") { left.push({ name: it.name, cl: it.cl, mine: true }); return; }
+    if (!s) { if (Math.abs(it.cl) < 0.001) { zero++; return; } const have = impMatch(it.name).filter((x) => stockBySap[x.sap] && !M.taken.has(x.sap)); ask.push({ name: it.name, code: it.code || "", cl: it.cl, opts: have.slice(0, 5).map((x) => x.sap) }); return; }
+    const g = (P[s] = P[s] || { vy: 0, names: [], codes: [], has: true, det: it.beg != null }); g.vy += it.cl; g.names.push(it.name); if (it.code) g.codes.push(it.code);
+    ["beg", "inn", "out", "res"].forEach((k) => { if (it[k] != null) g[k] = (g[k] || 0) + it[k]; });
+  });
+  D.stock.forEach((s) => { if (!P[s.sap] && Math.abs(oursAt[s.sap] || 0) > 0.001) P[s.sap] = { vy: 0, names: [], codes: [], has: false }; });
+  const r = {}; Object.keys(P).forEach((s) => { r[s] = vyR((oursAt[s] || 0) - P[s].vy); });
+  /* whole papers first: a paper is taken as the reason when nearly all of its boxes make the difference smaller */
+  const docs = vyDocs(d, T), found = [], by = {}, R0 = Object.assign({}, r);
+  const gain = (x) => { const K = Object.keys(x.e); let g = 0, w = 0, ex = 0; K.forEach((s) => { const a = r[s] || 0; g += Math.abs(a) - Math.abs(a - x.e[s]); w += Math.abs(x.e[s]); if (Math.abs(a - x.e[s]) < 0.001) ex++; }); return { g: w ? g / w : 0, n: K.length, w, all: ex === K.length }; };
+  for (let guard = 0; guard < 200; guard++) {
+    let best = null; docs.forEach((x) => { if (x.on) return; const G = gain(x); if (!(G.n >= 3 ? G.g >= 0.7 : G.all)) return; if (!best || G.g > best.G.g + 1e-9 || (Math.abs(G.g - best.G.g) < 1e-9 && G.w > best.G.w)) best = { x, G }; });
+    if (!best) break; const x = best.x; x.on = true; x.sure = best.G.n >= 3; found.push(x);
+    Object.keys(x.e).forEach((s) => { if (Math.abs((r[s] || 0) - x.e[s]) < Math.abs(r[s] || 0) - 1e-9) (by[s] = by[s] || []).push(x); r[s] = vyR((r[s] || 0) - x.e[s]); });
+  }
+  /* a report that starts after the tool began: which side of the books the difference is on */
+  const start = Object.keys(D.stockOpen || {}).filter((m) => /^\d{4}-\d{2}$/.test(m)).sort()[0], canSplit = !!(rep.from && start && rep.from >= start + "-01" && rep.from <= d);
+  const at0 = canSplit ? stkValueAt(rep.from + "T00:00", "own").v : null, mv = canSplit ? stkMoves(rep.from + "T00:00", T).own : null;
+  const rows = Object.keys(P).filter((s) => P[s].vy || Math.abs(oursAt[s] || 0) > 0.001 || Math.abs(r[s] || 0) > 0.001).map((s) => { /* nothing in either: not counted */
+    const g = P[s], st = stockBySap[s], u = st.upc || 1, x = { sap: s, name: st.name, vname: g.names.join(" + "), code: g.codes.join(" + "), u, ours: vyR(oursAt[s] || 0), vy: vyR(g.vy), diff: R0[s], rest: r[s] || 0, status: "match", why: [] };
+    if (g.det) { x.beg = g.beg; x.inn = g.inn; x.out = g.out; } if (g.res) x.res = g.res;
+    if (Math.abs(x.diff) < 0.001 && Math.abs(x.rest) < 0.001) { x.rest = 0; return x; }
+    (by[s] || []).forEach((q) => { const t = vyDocTxt(q); x.why.push(`${t.t}, ${vyQty(Math.abs(q.e[s]), u)}: ${t.s.charAt(0).toLowerCase() + t.s.slice(1)}`); });
+    if (Math.abs(x.rest) < 0.001) { x.status = "explained"; return x; }
+    x.status = "open"; const a = Math.abs(x.rest), more = x.rest > 0;
+    if (!g.has) x.why.push("This product is not in Vyapar's report.");
+    if ((by[s] || []).length) x.why.push(`That leaves ${vyQty(a, u)} not explained.`);
+    x.why.push(more ? `Vyapar has ${vyQty(a, u)} less than we do: a bill was made for more than we sent, a purchase or a return is not entered in Vyapar, or something left that is not in the tool.` : `Vyapar has ${vyQty(a, u)} more than we do: something we sent is not billed (or a line was left off the bill), or a purchase is entered in Vyapar for more than came.`);
+    /* the same number of boxes on one line of a recent paper */
+    const like = docs.filter((q) => !q.on && Math.abs((q.e[s] || 0) - x.rest) < 0.001).sort((p, q) => (p.t < q.t ? 1 : -1));
+    if (like.length) x.why.push(`Same quantity as ${like.slice(0, 3).map((q) => VY_LINE[q.k](q)).join("; ")}${like.length > 3 ? `; and ${like.length - 3} more` : ""}. Check this product on ${like.length === 1 ? "its bill" : "those bills"} in Vyapar.`);
+    if (a < u) x.why.push("It is less than a full crate: look for loose boxes typed wrong on a bill.");
+    if (g.res) x.why.push(`Vyapar shows ${vyQty(g.res, u)} of it reserved.`);
+    if (canSplit && g.det) {
+      const m = mv[s] || {}, tin = (m.recv || 0) + (m.ret || 0) + (m.fromQC || 0), tout = -((m.sold || 0) + (m.pret || 0) + (m.toPlat || 0)), o0 = vyR((at0[s] || 0) - g.beg), di = vyR(tin - g.inn), dq = vyR(tout - g.out), bits = [];
+      if (Math.abs(o0) > 0.001) bits.push(`they were already ${vyQty(Math.abs(o0), u)} apart on ${fmtDate(rep.from)}`);
+      if (Math.abs(di) > 0.001) bits.push(`came in: ${vyBx(g.inn)} in Vyapar, ${vyBx(tin)} here`); if (Math.abs(dq) > 0.001) bits.push(`went out: ${vyBx(g.out)} in Vyapar, ${vyBx(tout)} here`);
+      if (bits.length) x.why.push(`Since ${fmtDate(rep.from)}: ${bits.join("; ")}.`);
+    }
+    return x;
+  });
+  /* two products of one kind off by the same boxes in opposite directions: billed one in place of the other */
+  const grp = (x) => IMP_CAT_GROUP((stockBySap[x.sap] || {}).cat), open = rows.filter((x) => x.status === "open");
+  open.forEach((a) => open.forEach((b) => { if (a !== b && Math.abs(a.rest + b.rest) < 0.001 && grp(a) && grp(a) === grp(b)) a.why.unshift(`${shortName(b.name)} is ${vyQty(Math.abs(b.rest), b.u)} ${b.rest > 0 ? "less" : "more"} in Vyapar: one may be billed in place of the other.`); }));
+  const ord = { open: 0, explained: 1, match: 2 };
+  rows.sort((a, b) => ord[a.status] - ord[b.status] || Math.abs(b.rest) / b.u - Math.abs(a.rest) / a.u || a.name.localeCompare(b.name));
+  const n = (k) => rows.filter((x) => x.status === k).length, tot = (k) => vyR(rows.reduce((a, x) => a + x[k], 0));
+  return { at: iso(NOW()), by: HOST ? ME.name : undefined, date: rep.date, from: rep.from, asOf: d, rep, rows, ask, left, zero, bad: rep.bad, split: canSplit, start: start || null,
+    docs: found.map((x) => ({ k: x.k, id: x.id, who: x.who, t: x.t, up: x.up, back: x.back, n: Object.keys(x.e).length, ea: vyR(Object.values(x.e).reduce((a, v) => a + Math.abs(v), 0)), cr: rcR2(Object.keys(x.e).reduce((a, s) => a + Math.abs(x.e[s]) / (stkUpc(s) || 1), 0)), sure: x.sure })),
+    sum: { n: rows.length, match: n("match"), explained: n("explained"), open: n("open") + ask.length, ours: tot("ours"), vy: vyR(tot("vy") + ask.reduce((a, x) => a + x.cl, 0)) } };
+}
+
+/* ---------- screen ---------- */
+const VY_ST = { match: ["good", "Matches"], explained: ["warn", "Reason found"], open: ["bad", "Check"] };
+function vyRowHtml(x) {
+  const [cls, lbl] = VY_ST[x.status], other = x.vname && vyNorm(x.vname) !== vyNorm(x.name), c = SEE_MONEY ? (stockBySap[x.sap] || {}).cost : null;
+  return `<div class="row" style="align-items:flex-start;flex-wrap:wrap;gap:8px"><span class="grow" style="min-width:220px"><div class="row-title" style="white-space:normal">${esc(shortName(x.name))}</div>
+    <div class="row-sub" style="white-space:normal">We have ${vyQty(x.ours, x.u)} · Vyapar ${vyQty(x.vy, x.u)}${other ? ` · in Vyapar: “${esc(x.vname)}”` : ""}</div>
+    ${x.why.length ? `<ul style="margin:6px 0 0 16px;padding:0;color:var(--text-2);font-size:13px;line-height:1.45">${x.why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</span>
+    <span class="row-end" style="flex-direction:column;align-items:flex-end;gap:6px"><span class="pill ${cls}" style="height:22px;font-size:12px">${lbl}</span>${x.status !== "match" ? `<span class="num" style="font-weight:600;color:${x.diff > 0 ? "var(--warn)" : "var(--bad)"}">${x.diff > 0 ? "+" : ""}${vyQty(x.diff, x.u)}</span>${c ? `<span class="row-sub">₹${nf(Math.abs(x.diff) * c)}</span>` : ""}` : ""}</span></div>`;
+}
+function vyAskHtml(R) {
+  if (!R.ask.length) return "";
+  const used = new Set(R.rows.filter((x) => x.vname).map((x) => x.sap)), pool = D.stock.filter((s) => !used.has(s.sap)).sort((a, b) => a.name.localeCompare(b.name));
+  return `<div class="card card-pad"><div class="card-title">Which product is this?</div><div class="row-sub" style="margin-top:4px;white-space:normal">These Vyapar items have stock, but no product in the tool has their code or name. Choose once; it is remembered.</div>
+    <div class="group" style="margin-top:12px">${R.ask.map((a, i) => `<div class="row" style="flex-wrap:wrap;gap:10px"><span class="grow" style="min-width:200px"><div class="row-title" style="white-space:normal">${esc(a.name)}</div><div class="row-sub">${a.code ? `<span class="mono">${esc(a.code)}</span> · ` : ""}${vyBx(a.cl)} in Vyapar</div></span>
+      <span class="row-end hstack gap-8" style="flex-wrap:wrap"><select class="select sm" style="max-width:280px" id="vy-ask-${i}" aria-label="Product for ${esc(a.name)}" ${CAN_EDIT ? "" : "disabled"}><option value="">Choose the product…</option>${a.opts.length ? `<optgroup label="Closest names">${a.opts.map((s) => `<option value="${esc(s)}">${esc(shortName((stockBySap[s] || {}).name || s))}</option>`).join("")}</optgroup>` : ""}<optgroup label="All SahiReach products not matched yet">${pool.map((s) => `<option value="${esc(s.sap)}">${esc(shortName(s.name))}</option>`).join("")}</optgroup><optgroup label="Not a product"><option value="-">Leave it out of the check</option></optgroup></select>${CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="vyMapSave" data-i="${i}">Save</button>` : ""}</span></div>`).join("")}</div></div>`;
+}
+function vyBody() {
+  const R = vyLast();
+  const up = CAN_EDIT ? `<div>${dropZone({ input: "vy-file", dataIn: "vyFile", accept: ".xlsx,.xls,.csv", multi: true, title: R ? "Check a newer report" : "Vyapar's stock report", sub: "Stock Detail is best. Stock Summary works too, or both. Keep the file name: it has the date." })}<div id="vy-msg"></div></div>` : "";
+  if (!R) return up + `<div class="group"><div class="empty"><div class="big">Not checked yet</div>Upload Vyapar's Stock Detail report to compare it with our stock.</div></div>`;
+  const S2 = R.sum, off = R.rows.filter((x) => x.status === "open"), exp = R.rows.filter((x) => x.status === "explained"), ok = R.rows.filter((x) => x.status === "match"), mine = R.left.filter((x) => x.mine);
+  const tip = off.length && !R.split && R.start && R.rep.kind !== "summary" ? addDays(R.asOf.slice(0, 7) + "-01", 0) : null;
+  return `${up}<div class="banner info">${ic("info", "sm")}<span><b>Vyapar's stock on ${esc(fmtDate(R.asOf))}</b>${R.date ? "" : " (no date in the file name, so today was taken)"} (${esc(R.rep.file)}), checked ${esc(fmtDT(R.at))}${R.by ? " by " + esc(R.by) : ""}. ${R.asOf < String(R.at).slice(0, 10) ? `Our stock was worked back to the end of ${esc(fmtDate(R.asOf))}.` : "Compared with our current stock, reserved included."} SahiReach stock only.</span></div>
+    ${R.bad.length ? `<div class="banner warn">${ic("alert", "sm")}<span><b>The report itself has something odd:</b> ${R.bad.slice(0, 5).map(esc).join(" · ")}${R.bad.length > 5 ? ` · and ${R.bad.length - 5} more` : ""}.</span></div>` : ""}
+    <div class="tiles" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="tile"><div class="tile-label">Vyapar</div><div class="tile-value">${nf(S2.vy)}</div><div class="tile-sub">boxes</div></div><div class="tile"><div class="tile-label">Our current stock</div><div class="tile-value">${nf(S2.ours)}</div><div class="tile-sub">boxes</div></div><div class="tile"><div class="tile-label">To look at</div><div class="tile-value" style="color:var(--${S2.open ? "bad" : "good"})">${S2.open}</div><div class="tile-sub">${S2.match} of ${S2.n} match${S2.explained ? ` · ${S2.explained} with a reason` : ""}</div></div></div>
+    ${CAN_EDIT && (S2.open || S2.explained) ? `<div><button class="btn btn-sm btn-secondary" data-act="vyAgain">${ic("check", "sm")} Check again with the same file</button><span class="row-sub" style="margin-left:10px">After you put something right in the tool.</span></div>` : ""}
+    ${vyAskHtml(R)}
+    ${R.docs.length ? `<div><div class="group-label"><span>In one, not in the other</span><span>${R.docs.length}</span></div><div class="group">${R.docs.map((x) => { const t = vyDocTxt(x); return `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title" style="white-space:normal">${esc(t.t)}</div><div class="row-sub" style="white-space:normal">${x.sure ? "" : "Likely: "}${esc(t.s)} ${esc(t.todo)}</div></span><span class="row-end num">${nf(x.cr, 1)} cr</span></div>`; }).join("")}</div></div>` : ""}
+    <div><div class="group-label"><span>To look at</span><span>${off.length}</span></div>${off.length ? `<div class="group">${off.map(vyRowHtml).join("")}</div>${tip ? `<div class="row-sub" style="margin-top:8px;white-space:normal">To see which side a difference is on, download Vyapar's Stock Detail from ${esc(fmtDate(tip))} and check that too: this one starts before the tool did.</div>` : ""}` : `<div class="banner good">${ic("check", "sm")}<span>${R.ask.length ? "Nothing else to look at." : exp.length ? "Every difference has a reason above." : "Everything matches."}</span></div>`}</div>
+    ${exp.length ? `<div><div class="group-label"><span>Reason found</span><span>${exp.length}</span></div><div class="group">${exp.map(vyRowHtml).join("")}</div></div>` : ""}
+    ${ok.length ? `<div><button class="btn btn-sm btn-secondary" data-act="vyShowAll">${S.vyAll ? "Hide" : "Show"} ${ok.length} matching product${ok.length > 1 ? "s" : ""}</button>${S.vyAll ? `<div class="group" style="margin-top:10px">${ok.map(vyRowHtml).join("")}</div>` : ""}</div>` : ""}
+    ${R.left.length ? `<div class="row-sub" style="white-space:normal">Left out, not stock: ${R.left.map((x) => `${esc(x.name)}${x.cl ? ` (${nf(x.cl)})` : ""}`).join(", ")}.${mine.length && CAN_EDIT ? ` <button class="btn btn-sm btn-secondary" data-act="vyMapClear">Ask me again about ${mine.length === 1 ? "the one" : `the ${mine.length}`} I left out</button>` : ""}</div>` : ""}`;
+}
+ACT.vySheet = () => { openSheet("Check with Vyapar", `<div id="vy-body" class="stack gap-16">${vyBody()}</div>`, `${vyLast() ? `<button class="btn btn-secondary" data-act="vyExcel">${ic("doc", "sm")} Download Excel</button>` : ""}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true); };
+const vyRedraw = () => { const sc = $("#sheet .sheet-body") || $("#sheet"), y = sc ? sc.scrollTop : 0; part("vy-body", vyBody()); if (sc) sc.scrollTop = y; };
+ACT.vyShowAll = () => { S.vyAll = !S.vyAll; vyRedraw(); };
+function vySave(R, again) {
+  const V = vyStore(); V.last = R; const h = { at: R.at, by: R.by, date: R.date, file: R.rep.file, sum: R.sum };
+  V.history = [h].concat(again ? (V.history || []).slice(1) : V.history || []).slice(0, 24);
+}
+IN.vyFile = async (el) => {
+  const F = [...(el.files || [])].slice(0, 2); if (!F.length || !CAN_EDIT) return;
+  const sig = F.map((f) => [f.name, f.size, f.lastModified].join("|")).join("+"); if (S.vySig === sig) return; S.vySig = sig;
+  const say = (t) => { S.vySig = null; part("vy-msg", `<div class="banner bad" style="margin-top:10px">${ic("alert", "sm")}<span>${esc(t)}</span></div>`); };
+  part("vy-msg", `<div class="row-sub" style="margin-top:10px">Reading ${esc(F.map((f) => f.name).join(" and "))}…</div>`);
+  try {
+    await loadScriptOnce(XLSX_SRC, () => !!window.XLSX);
+    const got = []; for (const f of F) { const r = vyParse(xlsxSheets(await f.arrayBuffer(), 1)[0] || [], f.name); if (r.error) { say(r.error); return; } got.push(r); }
+    if (got.length === 2 && got[0].kind !== got[1].kind && got[0].date !== got[1].date) { say(`The two reports are for different days (${got.map((g) => (g.date ? fmtDate(g.date) : "no date")).join(" and ")}). Download both for the same day.`); return; }
+    if (got.length === 2 && got[0].kind === got[1].kind) { say("Those are two reports of the same kind. Choose one Stock Detail, and one Stock Summary if you like."); return; }
+    const R = vyRun(got.length === 2 ? vyJoin(got[0], got[1]) : got[0]); vySave(R);
+    logActivity("Checked with Vyapar", fmtDate(R.asOf), `${R.sum.match} of ${R.sum.n} match, ${R.sum.explained} with a reason, ${R.sum.open} to look at`);
+    S.vySig = null; ACT.vySheet(); render();
+  } catch (e) { say(`Could not read that file. ${e.message || ""}`); }
+};
+/* after something was put right in the tool: the same report again, against the stock as it is now */
+function vyRedo(msg) { const R = vyLast(); if (!R || !CAN_EDIT) return; vySave(vyRun(R.rep), true); vyRedraw(); render(); toast(msg, "check"); }
+ACT.vyAgain = () => { vyRedo("Checked again"); };
+ACT.vyMapSave = (el) => {
+  const R = vyLast(), a = R && R.ask[+el.dataset.i], sel = $("#vy-ask-" + el.dataset.i); if (!a || !sel) return;
+  if (!sel.value) { toast("Choose the product first", "alert"); return; }
+  const V = vyStore(); V.map = V.map || {}; V.map[key(a.name)] = sel.value;
+  logActivity("Vyapar item linked", a.name, sel.value === "-" ? "Left out of the check" : (stockBySap[sel.value] || {}).name || sel.value);
+  vyRedo(sel.value === "-" ? "Left out" : "Linked");
+};
+ACT.vyMapClear = () => { const V = vyStore(); Object.keys(V.map || {}).forEach((k) => { if (V.map[k] === "-") delete V.map[k]; }); vyRedo("Asking again"); };
+ACT.vyExcel = async (el) => {
+  const R = vyLast(); if (!R) return; const cost = (s) => (stockBySap[s] || {}).cost || 0;
+  const aoa = [[`STOCK CHECK WITH VYAPAR · ${dmyOf(R.asOf)} (${R.rep.file}) · checked ${stampOf(toDate(R.at))}`], [`${R.sum.match} of ${R.sum.n} products match, ${R.sum.explained} with a reason, ${R.sum.open} to look at. SahiReach stock only, in boxes. Our stock is current stock (reserved included).`], [], ["Product in the tool", "SAP code", "Name in Vyapar", "Vyapar item code", "Boxes per crate", "Vyapar opening", "Vyapar in", "Vyapar out", "Vyapar stock (boxes)", "Our current stock (boxes)", "Difference (ours − Vyapar)", "Difference in crates", "Difference at cost (₹)", "Status", "Reason / what to check"]];
+  const v = (x) => (x == null ? "" : x);
+  R.rows.forEach((x) => aoa.push([x.name, x.sap, x.vname, x.code, x.u, v(x.beg), v(x.inn), v(x.out), x.vy, x.ours, x.diff, rcR2(x.diff / x.u), rcR2(x.diff * cost(x.sap)), VY_ST[x.status][1], x.why.join(" ")]));
+  R.ask.forEach((x) => aoa.push(["", "", x.name, x.code, "", "", "", "", x.cl, 0, -x.cl, "", "", "Not linked", "No product in the tool has this code or name."]));
+  aoa.push(["TOTAL", "", "", "", "", "", "", "", R.sum.vy, R.sum.ours, vyR(R.sum.ours - R.sum.vy), "", rcR2(R.rows.reduce((a, x) => a + x.diff * cost(x.sap), 0)), "", ""]);
+  const sheets = [{ name: "Vyapar check", aoa, cols: [44, 12, 44, 12, 9, 10, 10, 10, 12, 12, 12, 10, 12, 14, 90] }];
+  if (R.docs.length) sheets.push({ name: "In one, not the other", aoa: [["Entry", "Products", "Boxes", "Crates", "What we found", "What to do"]].concat(R.docs.map((x) => { const t = vyDocTxt(x); return [t.t, x.n, x.ea, x.cr, (x.sure ? "" : "Likely: ") + t.s, t.todo]; })), cols: [50, 10, 10, 10, 60, 60] });
+  if (await downloadBook(el, sheets, `SahiReach stock check with Vyapar ${dmyOf(R.asOf)}.xlsx`)) toast("Stock check downloaded", "doc");
 };
 
 /* ===== ITEM LEDGER: every movement of one product, as a styled Excel =====
@@ -6386,7 +6624,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
@@ -11618,10 +11856,12 @@ const SHARE_KINDS = [
   { k: "qc", l: "Swiggy or Zepto PO", sub: "Add it as a quick commerce PO", ic: "bolt", ok: (f) => f && /\.pdf$/i.test(f.name), zone: "qn-pdf", open: () => { S.qcTab = "add"; go("quick"); } },
   { k: "inb", l: "Hangyo invoice or challan", sub: "Stock on the way", ic: "truck", ok: (f) => f && /\.(pdf|xlsx?|csv)$/i.test(f.name), zone: "inb-file", open: () => { S.stockTab = "inbound"; go("stock"); ACT.inbAdd0(); } },
   { k: "trop", l: "Tropicana statement", sub: "Check stock with Tropicana", ic: "check", ok: (f) => f && /\.(xlsx?|csv)$/i.test(f.name), zone: "tc-file", open: () => { go("stock"); ACT.reconSheet(); } },
+  { k: "vyapar", l: "Vyapar stock report", sub: "Check stock with Vyapar", ic: "check", ok: (f) => f && /\.(xlsx?|csv)$/i.test(f.name), zone: "vy-file", open: () => { go("stock"); ACT.vySheet(); } },
 ];
 /* a first guess from the file name */
 function shareGuess(f) {
   const n = String((f && f.name) || "");
+  if (/stock\s*_?(detail|summary)/i.test(n) && /\.(xlsx?|csv)$/i.test(n)) return "vyapar";
   if (/swiggy|zepto|kcopo|^p\d{6,}|instamart/i.test(n)) return "qc";
   if (/^si\d{6,}|hangyo|invoice|challan|\bdc\b/i.test(n)) return "inb";
   if (/sahireach_ls|ledger|statement/i.test(n) && /\.(xlsx?|csv)$/i.test(n)) return "trop";
