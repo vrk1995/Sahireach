@@ -793,3 +793,7 @@ table.t.mom th.fy, table.t.mom td.fy { background: var(--surface-2); font-weight
 .run-bar i { display: block; height: 100%; background: var(--good); border-radius: 4px; transition: width 0.4s var(--ease); }
 .run-no { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--tint-soft); color: var(--tint); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
 .run-no.ok { background: var(--good); color: #fff; }
+/* product types on stock on the way: one line to swipe on a phone, all in view on a computer */
+.inb-types { flex-wrap: wrap; }
+.inb-types .chip { height: 32px; }
+@media (max-width: 700px) { .inb-types { flex-wrap: nowrap; } .inb-types .chip { height: 36px; flex: none; } }
