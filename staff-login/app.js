@@ -367,28 +367,17 @@ function stockValue() {
 /* ===== live truck plan: the Excel "Plan the Truck" engine, worked out again every time it is looked at,
    from today's date, the orders, missed sales, Vyapar sales before the tool, stock and open Hangyo POs.
    Your rules per product (order rule, min, max, adjust, your crates) and the Rules page are kept as inputs. ===== */
-function normInv(p) { // Acklam's inverse normal, accurate to about 1e-9
-  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239], b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572], c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783], d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
-  const pl = 0.02425; let q, r;
-  if (p < pl) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
-  if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
-  q = p - 0.5; r = q * q; return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
-}
 const xr = (v, n = 0) => { const f = Math.pow(10, n); return Math.sign(v) * Math.round(Math.abs(v) * f + 1e-9) / f; }; // Excel ROUND
 const roundUp = (v) => (v > 0 ? Math.ceil(v - 1e-12) : Math.floor(v + 1e-12));
-const roundDown = (v) => (v > 0 ? Math.floor(v + 1e-12) : Math.ceil(v - 1e-12));
 function replSetting(re, dflt) { const s = (D.repl.settings || []).find((x) => re.test(x.name)); return s && s.value !== "" && s.value != null ? s.value : dflt; }
 function replCfg() {
   const num = (re, d) => { const v = replSetting(re, d); return typeof v === "number" ? v : isNaN(+v) ? d : +v; }, yes = (re, d) => String(replSetting(re, d)).trim().toUpperCase() === "YES";
   const dateOf = (re, d) => { const v = replSetting(re, d); return v ? String(v).slice(0, 10) : d; };
-  const svc = (v) => normInv(Math.min(0.999, Math.max(0.5, v)));
   return {
-    truck: num(/^Truck size/, 630), lead: num(/^Lead time/, 3), season: num(/^Season factor/, 1),
+    truck: num(/^Truck size/, 630), lead: num(/^Lead time/, 2), season: num(/^Season factor/, 1),
     w14: num(/last 14 days/, 0.5), w28: num(/days 15 to 28/, 0.3), w56: num(/days 29 to 56/, 0.2),
     heroShare: num(/^Hero: SKUs making/, 0.6), coreShare: num(/^Core: SKUs up to/, 0.9), heroMinOrders: num(/^Hero: in at least/, 0.2),
-    zHero: svc(num(/Service level: Hero/, 0.95)), zCore: svc(num(/Service level: Core/, 0.9)), zTail: svc(num(/Service level: Tail/, 0.7)),
-    ssMax: num(/^Most safety stock/, 7), heroExtra: num(/Hero can be topped/, 10), coreExtra: num(/Core SKU can be topped/, 5),
-    lossPct: Math.min(0.5, Math.max(0, num(/may lose at most/, 0.03))), pushDays: num(/keep about/, 7), pushTrigger: num(/reorder only below/, 3), qcSafety: num(/^QC: extra days/, 3),
+    riskCr: Math.max(0.5, num(/^Order when one more day/, 6)), pushDays: num(/keep about/, 7), pushTrigger: num(/reorder only below/, 3), qcSafety: num(/^QC: extra days/, 3),
     countMissed: yes(/Count missed sales/, "Yes"), toolFrom: dateOf(/Order tool sales counted from/, "2026-10-08"), seedTo: dateOf(/counted up to/, "2026-10-09"), scale: yes(/^Scale sales/, "Yes"),
   };
 }
@@ -408,6 +397,30 @@ function replCfg() {
   }
   D.repl.engine2 = true;
 })();
+/* engine 3 (2 Jan 2027): no more aiming for days of stock. A truck is always 630 crates, so how long stock lasts is set by
+   the truck. The engine works with the chance of running out instead: it orders when one more day of waiting risks more
+   sales than a day's storage is worth, and loads what is most likely to run out before the truck after this one. */
+(function engine3Settings() {
+  if (D.repl.engine3) return;
+  const st = D.repl.settings || (D.repl.settings = []), lead = st.find((x) => /^Lead time/.test(x.name));
+  if (lead && +lead.value === 3) lead.value = 2;
+  const old = /^Service level:|^Most safety stock|^Extra days a (Hero|Core)|may lose at most/, at = st.findIndex((x) => old.test(x.name));
+  for (let i = st.length - 1; i >= 0; i--) if (old.test(st[i].name)) st.splice(i, 1);
+  if (!st.some((x) => /^Order when one more day/.test(x.name))) st.splice(at >= 0 ? Math.min(at, st.length) : st.length, 0, { name: "Order when one more day of waiting risks ... crates of sales", value: 6, help: "Waiting a day keeps a whole truck out of the cold store for a day. That saves about as much as 6 missed crates cost you, counting each missed crate about three times its margin because the distributor may buy another brand. Lower = order earlier, fewer missed sales, more stock. Higher = order later, less stock, more missed sales." });
+  D.repl.engine3 = true;
+})();
+/* ---- how likely is a product to run out? ----
+   Distributors never order at an even pace, so sales over a few days are a spread around the average, wider for products
+   whose weeks swing more. mean = crates expected in those days, v = how widely they swing (negative binomial). */
+function saleSpread(mean, v) {
+  v = Math.max(v, mean * 1.05); const p = mean / v, n = (mean * p) / (1 - p), lq = Math.log(1 - p), over = [], sum = [0];
+  let lp = n * Math.log(p), cdf = 0, x = 0;
+  const grow = (i) => { while (over.length <= i) { cdf += Math.exp(lp); const t = Math.max(0, 1 - cdf); over.push(t); sum.push(sum[sum.length - 1] + t); lp += Math.log((x + n) / (x + 1)) + lq; x++; } };
+  return {
+    over: (s) => { const i = Math.max(0, Math.floor(s + 1e-9)); grow(i); return over[i]; }, /* chance of selling more than s crates */
+    short: (s) => { s = Math.max(0, s); const i = Math.floor(s + 1e-9); grow(i); return Math.max(0, mean - sum[i] - Math.max(0, s - i) * over[i]); }, /* crates of sales missed on average with s crates */
+  };
+}
 /* products counted as another one (an old pack and its new code): sales, missed sales, stock and on-order go to
    the one you order, and they are not ordered themselves. Set on the Excel Replenishment sheet, column AN. */
 (function sameSkuDefaults() {
@@ -484,25 +497,24 @@ function recomputeRepl() {
     const xu = (x) => x.upc || (stockBySap[x.sap] || {}).upc || upc; /* an old pack's boxes → its crates → crates of this one */
     r.stock = upc ? ownEA(r) / upc + linked.reduce((a, x) => a + (ownEA(x) / xu(x)) * x._f, 0) : 0;
     r.onOrder = upc ? ordEA(r) / upc + linked.reduce((a, x) => a + (ordEA(x) / xu(x)) * x._f, 0) : 0;
-    const have = r.stock + r.onOrder, P = r.perDay, S2 = r.cls, noSS = S2 === "Push" || S2 === "Don't order" || S2 === "Same SKU" || P <= 0;
-    const z = S2 === "Hero" ? C.zHero : S2 === "Core" ? C.zCore : S2 === "Tail" || S2 === "No sales" ? C.zTail : 0;
-    r.days = P > 0 ? xr(have / P, 1) : null;
-    r.safety = noSS ? 0 : xr(Math.min(z * r.swing * Math.sqrt((C.lead + cycle) / 7), P * C.ssMax), 2);
-    r.rop = xr(P * C.lead + (noSS ? 0 : Math.min(z * r.swing * Math.sqrt(C.lead / 7), P * C.ssMax)), 2);
-    const base = S2 === "Push" ? P * C.pushDays : P * (C.lead + cycle) + r.safety, mn = +r.min || 0, mx = r.max != null && r.max !== "" ? +r.max : null; r._mx = mx;
-    r.target = S2 === "Don't order" || S2 === "Same SKU" ? 0 : xr(Math.max(mn, mx != null ? Math.min(mx, base) : base), 2);
-    r._nr = (h) => {
-      let need = 0;
-      if (S2 !== "Don't order" && S2 !== "Same SKU") {
-        need = S2 === "Push" ? (h < Math.max(P * C.pushTrigger, mn) ? xr(r.target - h, 0) : 0) : S2 === "Hero" || S2 === "Core" ? roundUp(xr(Math.max(0, r.target - h) - 0.1, 4)) : xr(Math.max(0, r.target - h), 0);
-        need = Math.max(0, Math.max(0, need) + (+r.adj || 0));
-      }
-      const lim = r.target + P * (S2 === "Hero" ? C.heroExtra : C.coreExtra);
-      return { need, room: S2 !== "Hero" && S2 !== "Core" ? 0 : Math.max(0, roundDown(xr((mx != null ? Math.min(mx, lim) : lim) - h - need, 4))) };
-    };
-    const nr = r._nr(have); r.need = nr.need; r.room = nr.room;
-    r.belowRop = (S2 === "Hero" || S2 === "Core") && P > 0 && have < r.rop ? 1 : 0;
-    r._untilRop = (S2 === "Hero" || S2 === "Core") && P > 0 ? Math.max(0, xr((have - r.rop) / P, 1)) : null;
+    const have = r.stock + r.onOrder, P = r.perDay, S2 = r.cls, off = S2 === "Don't order" || S2 === "Same SKU";
+    r.days = P > 0 ? xr(have / P, 1) : null; /* for information only: nothing is decided from days of stock */
+    const mn = +r.min || 0, mx = r.max != null && r.max !== "" ? +r.max : null; r._mx = mx;
+    /* the spread of its sales: until a truck ordered today arrives, one day more, and until the truck after this one */
+    const v = P > 0 ? Math.max((r.swing * r.swing * C.season * C.season) / 7, P * 1.05) : 0, sp = (d) => (P > 0 ? saleSpread(P * d, v * d) : null);
+    const A = sp(C.lead), B = sp(C.lead + 1), N = sp(C.lead + cycle);
+    r._over = (h) => (N ? N.over(h) : 0); /* chance it runs out before the truck after this one, with h crates */
+    r._miss0 = (h) => (A ? A.short(h) : 0); r._miss1 = (h) => (B ? B.short(h) : 0);
+    r._missBy = (d) => { const Q = sp(d); return Q ? Q.short(have) : 0; }; /* crates of sales missed from today over the next d days, with no truck */
+    r._live = (S2 === "Hero" || S2 === "Core" || S2 === "Tail") && P > 0 && 1 / P <= 30; /* slower than a crate a month: only ordered by hand, by Min, or as a Push product */
+    r.risk = P > 0 ? xr(r._over(have), 3) : null;
+    r.rop = 0; if (B) { while (B.over(r.rop) >= 0.1) r.rop++; } /* with fewer crates than this, 1 chance in 10 or more of running out before a truck could come */
+    r.belowRop = (S2 === "Hero" || S2 === "Core") && P > 0 && B.over(have) >= 0.1 ? 1 : 0;
+    /* crates it gets whatever else is on the truck: your Min, and Push products that are low */
+    const push = mx != null ? Math.min(mx, P * C.pushDays) : P * C.pushDays;
+    r.need = off ? 0 : S2 === "Push" ? (have < Math.max(P * C.pushTrigger, mn) ? Math.max(0, xr(Math.max(mn, push) - have, 0)) : 0) : Math.max(0, roundUp(xr(mn - have - 0.1, 4)));
+    r._adj = off ? 0 : Math.round(+r.adj || 0);
+    delete r.safety; delete r.target; delete r.room; delete r._nr; delete r._untilRop;
     r._fixed = r.yours != null && r.yours !== "";
   });
   /* fill the truck to its size, or trim it */
@@ -510,26 +522,27 @@ function recomputeRepl() {
   const cap = D.repl.ownOverride > 0 ? +D.repl.ownOverride : Math.max(0, C.truck - qcOnTruck);
   /* one fill-or-trim pass; T is the field it writes ("top" for the real plan, "_atop" for the plan without your crates) */
   const fill = (capX, useFixed, T) => {
-    const fx = (r) => useFixed && r._fixed;
-    rows.forEach((r) => { r[T] = 0; });
-    let gap = capX - rows.reduce((a, r) => a + (fx(r) ? +r.yours : r.need), 0), topup = 0, trimmed = 0, shortC = 0, overC = 0;
-    const cov = (r) => (r.stock + r.onOrder + r.need + r[T]) / r.perDay;
-    if (gap > 0) {
-      /* the rest of the truck: each crate goes to the product with the fewest days of stock (above its safety stock),
-         so products run low together and the next truck is needed as late as possible.
-         Slow products where one crate is more than a month of sales are left out. */
-      /* fastest sellers get a little more (x1.2), slow ones less (x0.6), mid sellers in between */
-      const wt = (r) => (r.cls === "Hero" ? 1.2 : r.cls === "Tail" ? 0.6 : 1);
-      const spare = (r) => (r.stock + r.onOrder + r.need + r[T] - r.safety) / r.perDay / wt(r);
-      const ok = rows.filter((r) => !fx(r) && (r.cls === "Hero" || r.cls === "Core" || r.cls === "Tail") && r.perDay > 0 && 1 / r.perDay <= 30);
+    const fx = (r) => useFixed && r._fixed, lvl = (r) => r.stock + r.onOrder + r.need + r[T];
+    rows.forEach((r) => { r[T] = fx(r) ? 0 : Math.max(0, r._adj); });
+    let gap = capX - rows.reduce((a, r) => a + (fx(r) ? +r.yours : r.need + r[T]), 0), topup = 0, trimmed = 0, shortC = 0, overC = 0;
+    /* each crate goes to the product most likely to run out before the truck after this one. Once nothing is likely to run
+       out, the rest goes to the products that would run low first. Your own + / − is kept on top, not filled back in. */
+    const load = (list) => {
+      const own = (r) => lvl(r) - Math.max(0, r._adj), score = (r) => { const q = r._over(own(r)); return q > 1e-6 ? q : -own(r) / r.perDay; };
+      const L = list.map((r) => ({ r, v: score(r) }));
       while (gap > 0) {
-        let best = null, bs = 0;
-        ok.forEach((r) => { if (r._mx != null && r.stock + r.onOrder + r.need + r[T] + 1 > r._mx) return; const v = spare(r); if (!best || v < bs || (v === bs && r.perDay > best.perDay)) { best = r; bs = v; } });
-        if (!best) break; best[T]++; gap--; topup++;
+        let b = null; L.forEach((x) => { if (x.r._mx != null && lvl(x.r) + 1 > x.r._mx) return; if (!b || x.v > b.v || (x.v === b.v && x.r.perDay > b.r.perDay)) b = x; });
+        if (!b) break; b.r[T]++; gap--; topup++; b.v = score(b.r);
       }
+    };
+    const ok = rows.filter((r) => !fx(r) && r._live);
+    if (gap > 0) {
+      load(ok);
+      rows.forEach((r) => { if (fx(r) || !(r._adj < 0)) return; const c = Math.min(-r._adj, r.need + r[T]); r[T] -= c; gap += c; });
+      if (gap > 0) load(ok.filter((r) => !(r._adj < 0)));
       shortC = gap;
     } else if (gap < 0) {
-      let excess = -gap;
+      let excess = -gap; const cov = (r) => lvl(r) / r.perDay;
       for (const cls of ["Push", "Tail", "No sales", "Core", "Hero"]) {
         while (excess > 0) {
           let best = null;
@@ -545,43 +558,31 @@ function recomputeRepl() {
   const capAuto = D.repl.ownOverride > 0 ? +D.repl.ownOverride : Math.max(0, C.truck - qcRows.reduce((a, q) => a + q.suggested, 0));
   fill(capAuto, false, "_atop");
   const F = fill(cap, true, "top"), topup = F.topup, trimmed = F.trimmed, shortC = F.shortC, overC = F.overC;
-  let G8 = 0, L8 = 0, G7 = 0, ownFinal = 0, minUntil = null;
+  let G8 = 0, G7 = 0, ownFinal = 0;
   rows.forEach((r) => {
     r.suggested = Math.max(0, r.need + r.top); r.final = r._fixed ? +r.yours : r.suggested; r.boxes = r.final * (r.upc || 0);
     r.autoFinal = Math.max(0, r.need + r._atop); r.delta = r.final - r.autoFinal;
     r.daysAfter = r.perDay > 0 ? xr((r.stock + r.onOrder + r.final) / r.perDay, 1) : null; r.value = r.boxes * (ssRate(r.sap) || 0);
+    r.riskAfter = r.perDay > 0 ? xr(r._over(r.stock + r.onOrder + r.final), 3) : null;
     const notes = [];
     if (r._to) notes.push(`Counted in ${shortName(r._to.name)} (same product), not ordered itself.`);
     if (r._main) notes.push(`Also counts ${rows.filter((x) => x._to === r).map((x) => shortName(x.name)).join(", ")} (same product).`);
     if (r.cls === "Don't order") notes.push("Not ordered" + (r.reason ? ": " + r.reason : "") + ".");
     if (r.missed > 0 && r.cls !== "Don't order") notes.push(`Missed ${nf(r.missed, 1)} crate(s) in the last 28 days.`);
     if (r.perDay <= 0 && r.stock > 0) notes.push(`No sales in 8 weeks, ${nf(r.stock, 1)} crate(s) in stock.`);
-    if (r.perDay > 0 && r.days > C.lead + cycle + C.heroExtra) notes.push(`Overstocked: ${nf(r.days, 1)} days of stock.`);
+    if (r.perDay > 0 && r.days > C.lead + cycle + 10) notes.push(`Overstocked: lasts about ${nf(r.days, 0)} days.`);
     r.note = notes.join(" ");
-    G8 += r.need; L8 += r.room; G7 += r.belowRop; ownFinal += r.final; if (r._untilRop != null && (minUntil == null || r._untilRop < minUntil)) minUntil = r._untilRop;
+    G8 += r.need; G7 += r.belowRop; ownFinal += r.final;
   });
-  /* when should the truck go? As late as possible (the least stock), but not later than any of these:
-     1. the lean day: the first day the crates products really need (below their target) fill a truck;
-     2. the day before a Hero (fastest seller) would run out before the truck arrives;
-     3. the last day waiting loses no more than the set share of sales (default 3%).
-     One Core or Tail product running short does not bring a whole truck forward: it is shown as a warning. */
-  const qcTyped = D.repl.qcCrates != null && D.repl.qcCrates !== "";
-  const capOn = (k) => {
-    const qcK = qcTyped ? +D.repl.qcCrates : qcRows.reduce((a, q) => a + (q.yours != null && q.yours !== "" ? +q.yours : qcSug(q, Math.max(0, (q.crates || 0) - (typeof gtFromQC === "function" ? gtFromQC(q.sap) : 0) - q.perDay * k))), 0);
-    return D.repl.ownOverride > 0 ? +D.repl.ownOverride : Math.max(0, C.truck - qcK);
-  };
-  const needOn = (k) => rows.reduce((s, r) => s + (r._fixed ? +r.yours : r._nr(Math.max(0, r.stock + r.onOrder - r.perDay * k)).need), 0);
-  let leanIn = null; for (let k = 0; k <= 60; k++) if (needOn(k) >= capOn(k)) { leanIn = k; break; }
-  const sold = rows.filter((r) => (r.cls === "Hero" || r.cls === "Core" || r.cls === "Tail") && r.perDay > 0);
-  const outBy = (k, list) => (list || sold).filter((r) => r.stock + r.onOrder < r.perDay * (k + C.lead)); /* run out before a truck ordered in k days arrives */
-  const heroes = sold.filter((r) => r.cls === "Hero"), hero0 = outBy(0, heroes).length;
-  let heroIn = null; for (let k = 1; k <= 60; k++) if (outBy(k, heroes).length > hero0) { heroIn = k - 1; break; }
-  const lostAt = (k) => sold.reduce((a, r) => a + Math.max(0, r.perDay * (k + C.lead) - r.stock - r.onOrder), 0), lost0 = lostAt(0);
-  const lossOk = (k) => lostAt(k) - lost0 <= C.lossPct * G10 * (k + C.lead);
-  let lossIn = null; for (let k = 1; k <= 60; k++) if (!lossOk(k)) { lossIn = k - 1; break; }
-  const cands = [["lean", leanIn], ["hero", heroIn], ["loss", lossIn]].filter((x) => x[1] != null).sort((a, b) => a[1] - b[1]);
-  const fullIn = cands.length ? cands[0][1] : null, by = cands.length ? cands[0][0] : null;
-  const early = fullIn != null && (leanIn == null || fullIn < leanIn); /* brought forward to stop sales being lost */
+  /* when should the truck go? A truck is always the same size, so ordering a day later means a day less of stock in the cold
+     store, all the time. Against that stands the extra sales missed by waiting that day: for each product, what is missed
+     on average if a truck ordered tomorrow comes, less what is missed if it is ordered today. Order on the first day that
+     is more than the set number of crates (Rules). Stock is taken to go down at the average pace until then. */
+  const qcTyped = D.repl.qcCrates != null && D.repl.qcCrates !== "", sold = rows.filter((r) => r._live), leftOn = (r, k) => Math.max(0, r.stock + r.onOrder - r.perDay * k);
+  const waitOf = (r, k) => { const h = leftOn(r, k); return Math.max(0, r._miss1(h) - r._miss0(h)); }, waitOn = (k) => sold.reduce((a, r) => a + waitOf(r, k), 0);
+  const curve = []; let fullIn = null; for (let k = 0; k <= 60; k++) { const w = waitOn(k); curve.push(xr(w, 1)); if (fullIn == null && w >= C.riskCr) fullIn = k; if (fullIn != null && k >= fullIn + 3) break; }
+  const outBy = (k) => sold.filter((r) => r.stock + r.onOrder < r.perDay * (k + C.lead)); /* run out before a truck ordered in k days arrives, at the average pace */
+  const drive = fullIn == null ? [] : sold.map((r) => ({ sap: r.sap, name: r.name, c: xr(waitOf(r, fullIn), 2), left: xr(leftOn(r, fullIn), 1) })).filter((x) => x.c >= 0.05).sort((a, b) => b.c - a.c);
   const decision = fullIn === 0 ? "ORDER NOW" : fullIn != null && fullIn <= 7 ? "ORDER SOON" : "HOLD";
   const orderBy = fullIn != null ? addDays(today, fullIn) : null;
   /* products that will run out before a truck ordered on that date arrives */
@@ -589,28 +590,26 @@ function recomputeRepl() {
   const runOut = outList.filter((r) => r.cls === "Hero" || r.cls === "Core");
   rows.forEach((r) => { r.runsOut = outList.includes(r) ? addDays(today, Math.floor((r.stock + r.onOrder) / r.perDay)) : null; });
   const qcFreeOf = (r) => (typeof orderQCFree === "function" ? Math.floor(orderQCFree(r.sap) || 0) : 0);
-  const shortList = outList.map((r) => ({ sap: r.sap, name: r.name, cls: r.cls, on: r.runsOut, lost: xr(Math.max(0, r.perDay * (kAt + C.lead) - r.stock - r.onOrder), 1), qc: qcFreeOf(r) })).filter((x) => x.lost >= 0.5); /* less than half a crate missed is not worth a warning */
+  const shortList = sold.map((r) => ({ sap: r.sap, name: r.name, cls: r.cls, on: r.runsOut, lost: xr(r._missBy(kAt + C.lead), 1), qc: qcFreeOf(r) })).filter((x) => x.lost >= (x.on ? 0.5 : 1)).sort((a, b) => (a.on || "9") < (b.on || "9") ? -1 : (a.on || "9") > (b.on || "9") ? 1 : b.lost - a.lost); /* out at its usual pace, or a whole crate at risk: smaller chances are not worth a warning */
   const dayTxt = (d) => (d === today ? "today" : d === addDays(today, 1) ? "tomorrow" : fmtDate(d));
   const nm = (r) => shortName(r.name).split("(")[0].trim();
-  const names = (list) => list.slice(0, 3).map(nm).join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
-  const needNow = Math.round(needOn(0)), capNow = Math.round(capOn(0)), leanTxt = leanIn == null ? "not in the next 60 days" : dayTxt(addDays(today, leanIn));
-  const arrive = orderBy ? addDays(orderBy, C.lead) : null;
+  const names = (list) => { const L = list.slice(0, 3).map(nm); return list.length > 3 ? L.join(", ") + ` and ${list.length - 3} more` : L.length > 1 ? L.slice(0, -1).join(", ") + " and " + L[L.length - 1] : L.join(""); };
+  const arrive = orderBy ? addDays(orderBy, C.lead) : null, top3 = drive.slice(0, 3).map((x) => replBySap[x.sap] || x), cr1 = (x) => `${nf(x, 1)} crate${x === 1 ? "" : "s"}`;
   let why;
   if (fullIn == null) why = `No truck needed in the next 60 days at today's sales.`;
-  else if (by === "lean") why = fullIn === 0 ? `Products need ${nf(needNow)} crates to reach their targets, enough to fill the ${nf(capNow)}-crate truck today.` : `Today products need only ${nf(needNow)} of ${nf(capNow)} crates. ${fullIn === 1 ? "Tomorrow" : "Around " + dayTxt(orderBy)} they need a full truck, so waiting until then keeps stock lower.`;
-  else if (by === "hero") { const nh = outBy(fullIn + 1, heroes).filter((r) => !outBy(0, heroes).includes(r)); why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}. But ordering after ${dayTxt(orderBy)} lets ${names(nh)} (${nh.length === 1 ? "a fastest seller" : "fastest sellers"}) run out before the truck arrives, as Hangyo takes ${nf(C.lead)} day${C.lead === 1 ? "" : "s"}.`; }
-  else { const extra = Math.round(lostAt(fullIn + 1) - lost0); why = `Only ${nf(needNow)} of ${nf(capNow)} crates are really needed today; on stock alone the truck could wait until ${leanTxt}. Waiting past ${dayTxt(orderBy)} would miss about ${nf(extra)} crates of sales, more than ${pct(C.lossPct, 0)} of sales, as several products run short together.`; }
-  if (fullIn != null && fullIn > 0 && by !== "lean") why += ` Ordering earlier would only keep ${nf(C.truck)} crates in the cold store longer: the truck after this one is due at about the same time either way.`;
+  else if (fullIn === 0) why = `Waiting until tomorrow would risk about ${cr1(curve[0])} of sales${top3.length ? `, mostly ${names(top3)}` : ""}. That is more than a day's storage is worth (${cr1(C.riskCr)}), so order today.`;
+  else why = `Waiting is still cheap: one more day risks about ${cr1(curve[0])} of sales today. ${fullIn === 1 ? "Tomorrow" : "Around " + dayTxt(orderBy)} that reaches ${cr1(curve[fullIn])}${top3.length ? `, mostly ${names(top3)}` : ""}, more than a day's storage is worth (${cr1(C.riskCr)}). Ordering earlier would only keep ${nf(C.truck)} crates in the cold store longer.`;
   if (shortList.length) {
     const qcOk = shortList.filter((x) => x.qc > 0);
-    const sl = outList.filter((r) => shortList.some((x) => x.sap === r.sap)); why += ` ${sl.length === 1 ? names(sl) + " runs" : names(sl) + " run"} short before ${arrive ? "the truck arrives on " + fmtDate(arrive) : "the next truck"} (about ${nf(shortList.reduce((a, x) => a + x.lost, 0), 0)} crates of sales)${qcOk.length ? `; quick commerce has spare stock of ${qcOk.slice(0, 3).map((x) => nm(x)).join(", ")}` : ""}.`;
+    const sl = shortList.map((x) => replBySap[x.sap] || x); why += ` ${names(sl)} may run short before ${arrive ? "the truck arrives on " + fmtDate(arrive) : "the next truck"} (about ${nf(shortList.reduce((a, x) => a + x.lost, 0), 0)} crates of sales)${qcOk.length ? `; quick commerce has spare stock of ${qcOk.slice(0, 3).map((x) => nm(x)).join(", ")}` : ""}.`;
   }
   /* what you changed, and what the plan moved to keep the truck at its size */
   const youSet = rows.filter((r) => r._fixed && r.delta !== 0), moved = rows.filter((r) => !r._fixed && r.delta !== 0);
   qcRows.forEach((q) => { q.autoFinal = q.suggested; q.delta = q.final - q.suggested; });
   const qcYou = qcRows.filter((q) => q.delta !== 0);
   D.repl.changes = { youSet: youSet.map((r) => r.sap), moved: moved.map((r) => r.sap), qcYou: qcYou.map((q) => q.sap), qcTotal: qcTyped ? +D.repl.qcCrates - qcRows.reduce((a, q) => a + q.final, 0) : 0, capAuto, capNow: cap };
-  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, leanIn, heroIn, lossIn, by, early, runOut: runOut.length, shortList, lead: C.lead, belowRop: G7, baseNeed: G8, topUp: L8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
+  Object.assign(D.repl, { truck: C.truck, qcPlan, qcOnTruck, cap, ownPlan: cap, ownFinal, total: ownFinal + qcOnTruck, decision, why, fullIn, curve, drive: drive.slice(0, 12), riskCr: C.riskCr, runOut: runOut.length, shortList, lead: C.lead, belowRop: G7, baseNeed: G8, orderBy, perDay: xr(G10, 2), qcPerDay: xr(qcPerDay, 2), truckDays: cycle, short: shortC, over: overC, toppedUp: topup, trimmed });
+  ["leanIn", "heroIn", "lossIn", "by", "early", "topUp"].forEach((k) => { delete D.repl[k]; }); /* left from the older engine */
   REPL_AT = NOW();
   return D.repl;
 }
@@ -3632,7 +3631,7 @@ ACT.productSheet = (el) => {
   openSheet(esc(shortName(name)), `<div class="card card-pad"><div class="section-title" style="font-size:19px">${esc(s.name)}</div><div class="row-sub">${esc(s.cat || "")}</div><div class="hstack gap-8 wrap" style="margin-top:10px">${classPill(r.cls)}${s.tier ? `<span class="pill plain">${esc(s.tier)}</span>` : ""}<span class="pill plain mono">SAP ${esc(s.sap)}</span>${s.trop ? `<span class="pill plain mono">${esc(s.trop)}</span>` : ""}</div>
       <div class="divider" style="margin:16px 0"></div><div class="kv"><div><div class="k">Current stock</div><div class="v num">${nf(X.cr.cur, 2)} crates</div><div class="row-sub">${nf(X.cur)} boxes at Tropicana</div></div><div><div class="k">Reserved</div><div class="v num" ${X.res > 1e-9 ? 'style="color:var(--warn)"' : ""}>${nf(X.cr.res, 2)} crates</div><div class="row-sub">${X.res > 1e-9 ? [X.resOrd > 1e-9 ? `${nf(X.resOrd)} boxes for orders not dispatched` : "", X.held > 1e-9 ? `${nf(X.held)} for a Swiggy / Zepto pick list` : ""].filter(Boolean).join(" · ") : "Nothing blocked"}</div></div><div><div class="k">Available for sale</div><div class="v num" ${cr <= 1e-9 ? 'style="color:var(--bad)"' : 'style="color:var(--good)"'}>${nf(cr, 2)} crates</div><div class="row-sub">${nf(X.avail)} boxes · ${nf(X.avail * (s.ppe || 1))} pieces</div></div><div><div class="k">Pack</div><div class="v">${s.upc} boxes / crate · ${s.ppe} pcs / box</div></div></div></div>
     <div><div class="group-label"><span>Price per box</span></div><div class="card card-pad"><div class="kv"><div><div class="k">MRP</div><div class="v num">${rs2(s.mrp)}</div></div>${SEE_MONEY ? `<div><div class="k">Your cost (SS rate)</div><div class="v num">${rs2(s.cost)}</div></div>` : ""}<div><div class="k">Selling price</div><div class="v num">${rs2(s.price)}</div></div>${D.special.prices[s.sap] != null ? `<div><div class="k">Special price</div><div class="v num" style="color:var(--tint)">${rs2(D.special.prices[s.sap])}</div></div>` : ""}${SEE_MONEY ? `<div><div class="k">Margin</div><div class="v num">${rs2(s.margin)}${s.price ? ` <span class="muted" style="font-weight:500">(${pct(s.margin / s.price, 1)})</span>` : ""}</div></div>` : ""}</div></div></div>
-    ${r.sap ? `<div><div class="group-label"><span>Replenishment</span></div><div class="card card-pad"><div class="kv"><div><div class="k">Sells per day</div><div class="v num">${nf(r.perDay, 2)} crates</div></div><div><div class="k">Days of stock</div><div class="v num">${r.perDay > 0 ? (Math.max(0, cr) / r.perDay).toFixed(1) : "–"}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)} crates</div></div><div><div class="k">Target stock</div><div class="v num">${nf(r.target, 1)} crates</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)} crates</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)} crates</div></div></div></div></div>` : ""}
+    ${r.sap ? `<div><div class="group-label"><span>Replenishment</span></div><div class="card card-pad"><div class="kv"><div><div class="k">Sells per day</div><div class="v num">${nf(r.perDay, 2)} crates</div></div><div><div class="k">Days of stock</div><div class="v num">${r.perDay > 0 ? (Math.max(0, cr) / r.perDay).toFixed(1) : "–"}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)} crates</div></div><div><div class="k">Chance to run out before the truck after the next order</div><div class="v num">${pct(r.risk)}</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)} crates</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)} crates</div></div></div></div></div>` : ""}
     ${(() => { const w = slowRows().find((x) => x.sap === sap); return w ? `<button class="banner warn" style="text-align:left;width:100%" data-act="slowSheet" data-sap="${esc(sap)}">${ic("info", "sm")}<span><b>Slow moving.</b> ${w.still ? "No sales in the last 4 weeks." : "Stock lasts " + coverTxt(w) + " at the current pace."} Push about ${nf(w.push, 1)} crates. Tap to see who bought it before.</span></button>` : ""; })()}
     ${skuProductBanner(sap)}
     ${ageProductHtml(sap)}
@@ -3752,10 +3751,10 @@ function replCount(f) { const ret = skuRetiredSet(); return D.repl.rows.filter((
 function replGrid() {
   const rows = replRows();
   if (!rows.length) return `<div class="group"><div class="empty">${S.replQ || (S.replT && S.replT !== "All") ? "Nothing matches this search or product type." : "No products in this group."}</div></div>`;
-  return `<div class="dg" style="--cols:minmax(0,2fr) 84px 76px 70px minmax(100px,130px) 80px 96px 120px;--cols-sm:minmax(0,1fr) 84px"><div class="dg-row dg-head"><span>Product</span><span class="c-hide">Class</span><span class="r c-hide">Sells / day</span><span class="r c-hide" title="Available for sale: current stock less what is reserved">Available</span><span class="c-hide">Days of stock</span><span class="r c-hide">Suggested</span><span class="r">Your crates</span><span class="r c-hide">Final</span></div>
-  ${rows.map((r) => { const open = S.replOpen === r.sap, low = r.belowRop; return `<div class="dg-row" style="cursor:pointer" data-act="replToggle" data-sap="${esc(r.sap)}"><span><div class="strong clip">${esc(shortName(r.name))}</div><div class="row-sub clip">${r.runsOut ? `<span style="color:var(--bad);font-weight:600">Runs out ${r.runsOut <= ymd(NOW()) ? "now" : "~" + fmtDate(r.runsOut)}</span>${low ? " · below reorder point" : ""} · ` : ""}${low && !r.runsOut ? `<span style="color:var(--bad);font-weight:600">Below reorder point</span>${r.note && !/^below reorder/i.test(r.note) ? " · " + esc(r.note) : ""}` : r.note ? esc(r.note) : esc(r.cat || "")}</div></span><span class="c-hide">${classPill(r.cls)}</span><span class="r c-hide">${nf(r.perDay, 2)}</span><span class="r c-hide">${nf(r.stock, 1)}</span><span class="bar-cell c-hide">${r.days != null ? `<div class="meter ${low ? "bad" : r.days < 8 ? "warn" : ""}"><i style="width:${Math.min(100, (r.days / 30) * 100)}%"></i></div><span class="num" style="font-size:13px;min-width:30px;text-align:right">${nf(r.days, 0)}d</span>` : `<span class="dim">–</span>`}</span><span class="r c-hide">${nf(r.suggested)}</span><span class="r">${r.same && replBySap[r.same] ? `<span class="pill plain info" title="Counts as ${esc(replBySap[r.same].name)}">Linked</span>` : `<input class="input sm num-in" style="width:76px" type="number" min="0" placeholder="${nf(r.suggested)}" value="${r.yours != null ? r.yours : ""}" id="rp-${esc(r.sap)}" data-in="replYours" data-sap="${esc(r.sap)}" aria-label="Your crates">`}</span><span class="r strong c-hide" id="rf-${esc(r.sap)}">${nf(r.final)}${deltaTag(r)}</span></div>
-    ${open ? `<div class="dg-row" style="--cols:1fr;background:var(--surface-2);display:block"><div class="kv"><div><div class="k">Sold, last 14 days</div><div class="v num">${nf(r.s14, 1)} crates</div></div><div><div class="k">Days 15 to 28</div><div class="v num">${nf(r.s28, 1)}</div></div><div><div class="k">Days 29 to 56</div><div class="v num">${nf(r.s56, 1)}</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)}</div></div><div><div class="k">Target stock</div><div class="v num">${nf(r.target, 1)}</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)}</div></div><div><div class="k">After this truck</div><div class="v num">${r.daysAfter != null ? nf(r.daysAfter, 0) + " days" : "–"}</div></div></div>
-      <div class="form-grid" style="margin-top:14px;grid-template-columns:repeat(4,minmax(0,1fr))"><div class="field"><label class="label" for="rr-${esc(r.sap)}">Order rule</label><select class="select sm" id="rr-${esc(r.sap)}" data-in="replRule" data-sap="${esc(r.sap)}">${["Auto", "Hero", "Core", "Tail", "Push", "Don't order"].map((x) => `<option ${(r.rule || "Auto") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div><div class="field"><label class="label">Min crates</label><input class="input sm num-in" type="number" min="0" value="${r.min != null ? r.min : ""}" placeholder="–" data-in="replNum" data-repl="1" data-f="min" data-sap="${esc(r.sap)}"></div><div class="field"><label class="label">Max crates</label><input class="input sm num-in" type="number" min="0" value="${r.max != null ? r.max : ""}" placeholder="–" data-in="replNum" data-repl="1" data-f="max" data-sap="${esc(r.sap)}"></div><div class="field"><label class="label">Adjust + / −</label><input class="input sm num-in" type="number" value="${r.adj != null ? r.adj : ""}" placeholder="0" data-in="replNum" data-repl="1" data-f="adj" data-sap="${esc(r.sap)}"></div></div><div class="field" style="margin-top:12px"><label class="label" for="rn-${esc(r.sap)}">Reason / note</label><input class="input sm" id="rn-${esc(r.sap)}" value="${esc(r.reason || "")}" placeholder="Why this rule (optional)" data-in="replNote" data-sap="${esc(r.sap)}"></div>${sameField(r)}${r.note ? `<div class="row-sub" style="margin-top:10px">${esc(r.note)}</div>` : ""}</div>` : ""}`; }).join("")}</div>`;
+  return `<div class="dg" style="--cols:minmax(0,2fr) 84px 76px 70px minmax(100px,130px) 80px 96px 120px;--cols-sm:minmax(0,1fr) 84px"><div class="dg-row dg-head"><span>Product</span><span class="c-hide">Class</span><span class="r c-hide">Sells / day</span><span class="r c-hide" title="Available for sale: current stock less what is reserved">Available</span><span class="c-hide" title="If it is not on this truck: the chance it runs out before the truck after this one. Under it, how long the stock lasts at the average pace (for information only).">Chance to run out</span><span class="r c-hide">Suggested</span><span class="r">Your crates</span><span class="r c-hide">Final</span></div>
+  ${rows.map((r) => { const open = S.replOpen === r.sap, low = r.belowRop; return `<div class="dg-row" style="cursor:pointer" data-act="replToggle" data-sap="${esc(r.sap)}"><span><div class="strong clip">${esc(shortName(r.name))}</div><div class="row-sub clip">${r.runsOut ? `<span style="color:var(--bad);font-weight:600">Runs out ${r.runsOut <= ymd(NOW()) ? "now" : "~" + fmtDate(r.runsOut)}</span>${low ? " · below reorder point" : ""} · ` : ""}${low && !r.runsOut ? `<span style="color:var(--bad);font-weight:600">Below reorder point</span>${r.note && !/^below reorder/i.test(r.note) ? " · " + esc(r.note) : ""}` : r.note ? esc(r.note) : esc(r.cat || "")}</div></span><span class="c-hide">${classPill(r.cls)}</span><span class="r c-hide">${nf(r.perDay, 2)}</span><span class="r c-hide">${nf(r.stock, 1)}</span><span class="bar-cell c-hide">${r.risk != null ? `<div class="meter ${low ? "bad" : r.risk >= 0.5 ? "warn" : ""}"><i style="width:${Math.min(100, r.risk * 100)}%"></i></div><span class="num" style="font-size:13px;min-width:44px;text-align:right;line-height:1.25">${pct(r.risk)}<span class="dim" style="display:block;font-size:11.5px">${nf(r.days, 0)} day${Math.round(r.days) === 1 ? "" : "s"}</span></span>` : `<span class="dim">–</span>`}</span><span class="r c-hide">${nf(r.suggested)}</span><span class="r">${r.same && replBySap[r.same] ? `<span class="pill plain info" title="Counts as ${esc(replBySap[r.same].name)}">Linked</span>` : `<input class="input sm num-in" style="width:76px" type="number" min="0" placeholder="${nf(r.suggested)}" value="${r.yours != null ? r.yours : ""}" id="rp-${esc(r.sap)}" data-in="replYours" data-sap="${esc(r.sap)}" aria-label="Your crates">`}</span><span class="r strong c-hide" id="rf-${esc(r.sap)}">${nf(r.final)}${deltaTag(r)}</span></div>
+    ${open ? `<div class="dg-row" style="--cols:1fr;background:var(--surface-2);display:block"><div class="kv"><div><div class="k">Sold, last 14 days</div><div class="v num">${nf(r.s14, 1)} crates</div></div><div><div class="k">Days 15 to 28</div><div class="v num">${nf(r.s28, 1)}</div></div><div><div class="k">Days 29 to 56</div><div class="v num">${nf(r.s56, 1)}</div></div><div><div class="k">Missed, 28 days</div><div class="v num">${nf(r.missed, 1)}</div></div><div><div class="k">Reorder point</div><div class="v num">${nf(r.rop, 1)}</div></div><div><div class="k">On order</div><div class="v num">${nf(r.onOrder, 1)}</div></div><div><div class="k">Chance to run out, not on this truck</div><div class="v num">${r.risk != null ? pct(r.risk) : "–"}</div></div><div><div class="k">Chance after this truck</div><div class="v num">${r.riskAfter != null ? pct(r.riskAfter) : "–"}</div></div><div><div class="k">Stock lasts after this truck</div><div class="v num">${r.daysAfter != null ? nf(r.daysAfter, 0) + " days" : "–"}</div></div></div>
+      <div class="form-grid" style="margin-top:14px;grid-template-columns:repeat(4,minmax(0,1fr))"><div class="field"><label class="label" for="rr-${esc(r.sap)}">Order rule</label><select class="select sm" id="rr-${esc(r.sap)}" data-in="replRule" data-sap="${esc(r.sap)}">${["Auto"].concat(["Hero", "Core", "Tail"].includes(r.rule) ? [r.rule] : [], ["Push", "Don't order"]).map((x) => `<option ${(r.rule || "Auto") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div><div class="field"><label class="label">Min crates</label><input class="input sm num-in" type="number" min="0" value="${r.min != null ? r.min : ""}" placeholder="–" data-in="replNum" data-repl="1" data-f="min" data-sap="${esc(r.sap)}"></div><div class="field"><label class="label">Max crates</label><input class="input sm num-in" type="number" min="0" value="${r.max != null ? r.max : ""}" placeholder="–" data-in="replNum" data-repl="1" data-f="max" data-sap="${esc(r.sap)}"></div><div class="field"><label class="label">Adjust + / −</label><input class="input sm num-in" type="number" value="${r.adj != null ? r.adj : ""}" placeholder="0" data-in="replNum" data-repl="1" data-f="adj" data-sap="${esc(r.sap)}"></div></div><div class="field" style="margin-top:12px"><label class="label" for="rn-${esc(r.sap)}">Reason / note</label><input class="input sm" id="rn-${esc(r.sap)}" value="${esc(r.reason || "")}" placeholder="Why this rule (optional)" data-in="replNote" data-sap="${esc(r.sap)}"></div>${sameField(r)}${r.note ? `<div class="row-sub" style="margin-top:10px">${esc(r.note)}</div>` : ""}</div>` : ""}`; }).join("")}</div>`;
 }
 function poLogHtml() {
   const byPO = {}; D.hpoLog.forEach((l) => { const g = (byPO[l.po] = byPO[l.po] || { po: l.po, placed: l.placed, pool: l.pool, lines: [], crates: 0, value: 0, toCome: 0 }); g.lines.push(l); g.crates += l.crates || 0; g.value += l.value || 0; g.toCome += l.toCome || 0; });
@@ -3816,30 +3815,42 @@ ACT.replAddDo = (el) => {
   toast("Added. It has no sales yet, so type the crates under “Your crates”", "plus");
 };
 function rulesHtml() {
-  return `${linksHtml()}<div class="sec-head" style="margin-top:8px"><div><div class="section-title">Plan settings</div></div></div><div class="banner info">${ic("info", "sm")}<span>These are the rules the truck plan follows. Change a value and the plan is worked out again straight away.</span></div><div class="group">${D.repl.settings.map((s, i) => { const isP = typeof s.value === "number" && s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service|lose at most/.test(s.name); const val = typeof s.value === "string" && /^\d{4}-/.test(s.value) ? fmtDate(s.value) + " " + s.value.slice(0, 4) : isP ? Math.round(s.value * 100) + "%" : s.value; return `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title">${esc(s.name.replace(/\.\.\./g, "…"))}</div><div class="row-sub" style="max-width:62ch">${esc(s.help)}</div></span><span class="row-end"><input class="input sm num-in" style="width:104px" id="rs-${i}" value="${esc(val)}" aria-label="${esc(s.name)}" data-in="replSetting" data-repl="1" data-i="${i}"></span></div>`; }).join("")}</div>`;
+  return `${linksHtml()}<div class="sec-head" style="margin-top:8px"><div><div class="section-title">Plan settings</div></div></div><div class="banner info">${ic("info", "sm")}<span><b>When to order:</b> Hangyo sends a truck from ${nf(D.repl.truck || 630)} crates, so the engine waits as long as it is safe and orders on the day when waiting once more would risk more sales than the storage saved. <b>What to load:</b> each crate goes to the product most likely to run out before the truck after this one. Nothing is kept for a fixed number of days. Change a value below and the plan is worked out again straight away.</span></div><div class="group">${D.repl.settings.map((s, i) => { const isP = typeof s.value === "number" && s.value > 0 && s.value <= 1 && /Weight|Hero:|Core:|Service|lose at most/.test(s.name); const val = typeof s.value === "string" && /^\d{4}-/.test(s.value) ? fmtDate(s.value) + " " + s.value.slice(0, 4) : isP ? Math.round(s.value * 100) + "%" : s.value; return `<div class="row" style="align-items:flex-start"><span class="grow"><div class="row-title">${esc(s.name.replace(/\.\.\./g, "…"))}</div><div class="row-sub" style="max-width:62ch">${esc(s.help)}</div></span><span class="row-end"><input class="input sm num-in" style="width:104px" id="rs-${i}" value="${esc(val)}" aria-label="${esc(s.name)}" data-in="replSetting" data-repl="1" data-i="${i}"></span></div>`; }).join("")}</div>`;
 }
 VIEWS.replenish = () => {
   recomputeRepl();
   const R = D.repl, dec = R.decision, cls = dec.includes("NOW") ? "bad" : dec.includes("SOON") ? "warn" : "good", word = dec.includes("NOW") ? "Order now" : dec.includes("SOON") ? "Order soon" : "Hold";
   const count = replCount;
   const ovc = overrideCounts(), ovn = ovc.yours + ovc.adj + ovc.qcYours + ovc.qcTotal + ovc.minmax;
-  const plan = `${ovn ? `<div class="banner warn" style="align-items:center">${ic("pencil", "sm")}<span class="grow"><b>${ovn} value${ovn > 1 ? "s" : ""} typed over the engine's numbers.</b> ${[ovc.yours ? ovc.yours + " Your crates" : "", ovc.qcYours ? ovc.qcYours + " Swiggy/Zepto crates" : "", ovc.qcTotal ? "QC total" : "", ovc.adj ? ovc.adj + " Adjust" : "", ovc.minmax ? ovc.minmax + " Min/Max" : ""].filter(Boolean).join(" · ")}</span><button class="btn btn-sm btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear</button></div>` : ""}<div class="grid-2"><div class="decision ${cls}"><div class="tile-label" style="color:inherit;opacity:.75">The engine says</div><div class="decision-word">${word}</div><div style="font-size:14.5px;max-width:60ch">${esc(R.why)}</div><div class="kv" style="margin-top:10px"><div><div class="k">${dec === "HOLD" ? "Next truck around" : "Order on"}</div><div class="v">${!R.orderBy ? "Not in 60 days" : R.orderBy <= ymd(NOW()) ? "Today" : R.orderBy === addDays(ymd(NOW()), 1) ? "Tomorrow" : fmtDate(R.orderBy)}</div></div><div><div class="k">Run short before the truck</div><div class="v" ${(R.shortList || []).length ? 'style="color:var(--bad)"' : ""}>${(R.shortList || []).length} product${(R.shortList || []).length === 1 ? "" : "s"}</div></div><div><div class="k">Own sales</div><div class="v num">${nf(R.perDay, 1)} crates / day</div></div><div><div class="k">One truck lasts</div><div class="v num">${R.truckDays} days</div></div></div></div>
+  const plan = `${ovn ? `<div class="banner warn" style="align-items:center">${ic("pencil", "sm")}<span class="grow"><b>${ovn} value${ovn > 1 ? "s" : ""} typed over the engine's numbers.</b> ${[ovc.yours ? ovc.yours + " Your crates" : "", ovc.qcYours ? ovc.qcYours + " Swiggy/Zepto crates" : "", ovc.qcTotal ? "QC total" : "", ovc.adj ? ovc.adj + " Adjust" : "", ovc.minmax ? ovc.minmax + " Min/Max" : ""].filter(Boolean).join(" · ")}</span><button class="btn btn-sm btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear</button></div>` : ""}<div class="grid-2"><div class="decision ${cls}"><div class="tile-label" style="color:inherit;opacity:.75">The engine says</div><div class="decision-word">${word}</div><div style="font-size:14.5px;max-width:60ch">${esc(R.why)}</div><div class="kv" style="margin-top:10px"><div><div class="k">${dec === "HOLD" ? "Next truck around" : "Order on"}</div><div class="v">${!R.orderBy ? "Not in 60 days" : R.orderBy <= ymd(NOW()) ? "Today" : R.orderBy === addDays(ymd(NOW()), 1) ? "Tomorrow" : fmtDate(R.orderBy)}</div></div><div><div class="k">Run short before the truck</div><div class="v" ${(R.shortList || []).length ? 'style="color:var(--bad)"' : ""}>${(R.shortList || []).length} product${(R.shortList || []).length === 1 ? "" : "s"}</div></div><div><div class="k">Waiting one more day risks</div><div class="v num">${nf((R.curve || [0])[0], 1)} crates</div></div><div><div class="k">Own sales</div><div class="v num">${nf(R.perDay, 1)} crates / day</div></div><div><div class="k">One truck lasts</div><div class="v num">${R.truckDays} days</div></div></div>${replWaitHtml()}</div>
       <div class="card card-pad"><div id="truck">${truckHtml()}</div>${dec !== "ORDER NOW" ? `<div class="row-sub" style="margin-top:8px">This is what would go if you ordered today. Hangyo needs ${nf(R.truck)} crates to send a truck.</div>` : ""}<div class="divider" style="margin:16px 0"></div><div class="hstack between gap-12"><div><div class="row-title">Quick commerce crates on this truck</div><div class="row-sub">Hangyo decides this. Leave it empty to use the QC plan of ${nf(R.qcPlan)} crates (<button class="btn-plain" style="height:auto;padding:0;font-size:inherit;font-weight:600;color:var(--tint)" data-act="seg" data-name="replTab" data-value="qc">see Swiggy &amp; Zepto</button>).</div></div><input class="input num-in" style="width:96px" type="number" min="0" id="rp-qc" value="${R.qcCrates != null ? R.qcCrates : ""}" placeholder="${nf(R.qcPlan)}" data-in="replQC" data-repl="1" aria-label="QC crates"></div><div class="row-sub" style="margin-top:12px">Worked out live from today's stock, orders, missed sales and open Hangyo POs · ${fmtTime(REPL_AT)}</div></div></div>
-    ${replShortHtml()}<div id="repl-changes">${changesHtml()}</div>
+    ${replDriveHtml()}${replShortHtml()}<div id="repl-changes">${changesHtml()}</div>
     <div class="sec-head"><div><div class="section-title">What goes on the truck</div><div class="section-sub">Type your own crates to override a suggestion. Tap a row to see why and set rules.</div></div></div>
     ${findBar({ id: "repl-q", inQ: "replQ", inT: "replT", q: S.replQ, t: S.replT || "All", types: prodTypes(D.repl.rows) })}
     <div class="chips">${["All", "On this truck", "Changed", "Below reorder", "Hero", "Core", "Tail", "Push", "Don't order"].map((f) => `<button class="chip" data-act="replFilter" data-f="${esc(f)}" aria-pressed="${S.replFilter === f}">${esc(f)}${f !== "All" ? ` <span style="opacity:.6" data-rc="${esc(f)}">${count(f)}</span>` : ""}</button>`).join("")}</div>
     <div id="repl-grid">${replGrid()}</div>`;
   return `<div class="page">
-    <div class="page-head"><div><h1 class="title">Replenishment</h1><div class="subtitle">What to order from Hangyo and when, worked out from your sales, missed sales and stock.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="replAdd">${ic("plus", "sm")} Add product to plan</button><button class="btn btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear my changes</button><button class="btn btn-secondary" data-act="planTruck">${ic("cycle", "sm")} Plan the truck</button><button class="btn btn-secondary" data-act="replExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-primary" data-act="makePO">${ic("doc", "sm")} Make Hangyo PO</button></div></div>
+    <div class="page-head"><div><h1 class="title">Replenishment</h1><div class="subtitle">Order as late as is safe, and load what is most likely to run out.</div></div><div class="head-actions"><button class="btn btn-secondary" data-act="replAdd">${ic("plus", "sm")} Add product to plan</button><button class="btn btn-secondary" data-act="clearAsk">${ic("undo", "sm")} Clear my changes</button><button class="btn btn-secondary" data-act="planTruck">${ic("cycle", "sm")} Plan the truck</button><button class="btn btn-secondary" data-act="replExcel">${ic("doc", "sm")} Download Excel</button><button class="btn btn-primary" data-act="makePO">${ic("doc", "sm")} Make Hangyo PO</button></div></div>
     ${seg("replTab", S.replTab, [["plan", "Truck plan"], ["qc", "Swiggy & Zepto"], ["orders", "Hangyo POs"], ["rules", "Rules"]])}
     ${S.replTab === "plan" ? plan : S.replTab === "qc" ? qcReplHtml() : S.replTab === "orders" ? poLogHtml() : rulesHtml()}</div>`;
 };
+/* the day the truck becomes due: what each more day of waiting would risk, against what a day's storage is worth */
+function replWaitHtml() {
+  const R = D.repl, C = R.curve || [], lim = R.riskCr || 6; if (R.fullIn == null || !C.length) return "";
+  const from = Math.max(0, C.length - 14), L = C.slice(from), at = (R.fullIn - from + 0.5) / L.length, top = Math.max(lim * 1.3, ...L), W = typeof whCfg === "function" ? whCfg() : null, save = W ? (R.truck / W.cpp) * (W.rate / 7) : 0;
+  return `<div class="waitbars" role="img" aria-label="Crates of sales at risk by waiting one more day, from ${fmtDate(addDays(ymd(NOW()), from))}. The limit of ${nf(lim, 1)} crates is reached on ${fmtDate(R.orderBy)}."><div class="wb-plot"><span class="wb-lim" style="bottom:${(lim / top) * 100}%"><b>${nf(lim, 1)}</b></span>${L.map((v, i) => { const k = from + i, d = addDays(ymd(NOW()), k); return `<i class="${k === R.fullIn ? "on" : k > R.fullIn ? "late" : ""}" style="height:${Math.max(2, (v / top) * 100)}%" title="${fmtDate(d)}: waiting one more day risks ${nf(v, 1)} crates"></i>`; }).join("")}</div><div class="wb-ax">${at > 0.28 ? `<span>${from ? fmtDate(addDays(ymd(NOW()), from)) : "Today"}</span>` : ""}<b style="left:${at * 100}%;transform:translateX(-${at < 0.12 ? 0 : at > 0.88 ? 100 : 50}%)">${R.fullIn > 0 ? "Order " + fmtDate(R.orderBy) : "Order today"}</b></div></div>
+    <div class="row-sub" style="color:inherit;opacity:.8">Crates of sales at risk if the order waits one more day. The line is where waiting stops being worth it${SEE_MONEY && save > 0 ? `: a day's storage on ${nf(R.truck)} crates is about ${rs(Math.round(save / 10) * 10)}` : ""}.</div>`;
+}
+/* the products that make the truck due on that day */
+function replDriveHtml() {
+  const R = D.repl, L = (R.drive || []).filter((x) => x.c >= 0.1).slice(0, 6); if (R.fullIn == null || !L.length) return "";
+  return `<div><div class="group-label"><span>What makes the truck due ${R.fullIn === 0 ? "today" : "on " + fmtDate(R.orderBy)}</span><span>sales at risk by waiting one more day</span></div><div class="group">${L.map((x) => { const r = replBySap[x.sap] || {}; return `<button class="row" data-act="replJump" data-sap="${esc(x.sap)}"><span class="grow"><div class="row-title clip">${esc(shortName(x.name))}</div><div class="row-sub">${x.left > 0 ? `about ${nf(x.left, 0)} crate${Math.round(x.left) === 1 ? "" : "s"} left that day` : "out of stock by that day"} · sells ${nf(r.perDay, 1)} a day</div></span><span class="row-end"><span class="row-value num">${nf(x.c, 1)} crates</span></span></button>`; }).join("")}</div></div>`;
+}
 /* products that run short before the truck arrives: a warning, never a reason on its own to order a whole truck */
 function replShortHtml() {
   const R = D.repl, L = R.shortList || []; if (!L.length) return "";
-  const arrive = R.orderBy ? addDays(R.orderBy, R.lead || 3) : null;
-  return `<div><div class="group-label"><span>Runs short before the truck${arrive ? " arrives on " + fmtDate(arrive) : ""} · ${L.length}</span><span>use QC stock or tell distributors</span></div><div class="group">${L.slice(0, 12).map((x) => `<button class="row" data-act="replJump" data-sap="${esc(x.sap)}"><span class="grow"><div class="row-title clip">${esc(shortName(x.name))}</div><div class="row-sub">${esc(x.cls)} · out around ${x.on ? fmtDate(x.on) : "now"} · about ${nf(x.lost, 1)} crate${x.lost === 1 ? "" : "s"} of sales missed</div></span><span class="row-end">${x.qc > 0 ? `<span class="pill good">${nf(x.qc)} cr spare in QC</span>` : `<span class="pill plain">None spare in QC</span>`}</span></button>`).join("")}${L.length > 12 ? `<div class="row"><span class="row-sub">and ${L.length - 12} more</span></div>` : ""}</div></div>`;
+  const arrive = R.orderBy ? addDays(R.orderBy, R.lead || 2) : null;
+  return `<div><div class="group-label"><span>May run short before the truck${arrive ? " arrives on " + fmtDate(arrive) : ""} · ${L.length}</span><span>use QC stock or tell distributors</span></div><div class="group">${L.slice(0, 12).map((x) => `<button class="row" data-act="replJump" data-sap="${esc(x.sap)}"><span class="grow"><div class="row-title clip">${esc(shortName(x.name))}</div><div class="row-sub">${esc(x.cls)} · ${x.on ? "out around " + fmtDate(x.on) : "could run out"} · about ${nf(x.lost, 1)} crate${x.lost === 1 ? "" : "s"} of sales missed</div></span><span class="row-end">${x.qc > 0 ? `<span class="pill good">${nf(x.qc)} cr spare in QC</span>` : `<span class="pill plain">None spare in QC</span>`}</span></button>`).join("")}${L.length > 12 ? `<div class="row"><span class="row-sub">and ${L.length - 12} more</span></div>` : ""}</div></div>`;
 }
 ACT.replJump = (el) => { S.replFilter = "All"; S.replQ = ""; S.replOpen = el.dataset.sap; render(); setTimeout(() => { const r = document.querySelector(`[data-act="replToggle"][data-sap="${CSS.escape(el.dataset.sap)}"]`); if (r) r.scrollIntoView({ block: "center" }); }, 50); };
 IN.replQ = (el) => { S.replQ = el.value; part("repl-grid", replGrid()); };
@@ -3881,7 +3892,7 @@ function clearOverrides(w) {
 const OV_ITEMS = [["yours", "Your crates", "crates you typed for own stock"], ["qcYours", "Your Swiggy / Zepto crates", "crates you typed on the Swiggy & Zepto tab"], ["qcTotal", "Quick commerce total on the truck", "the total you typed for Hangyo's QC crates"], ["adj", "Adjust + / −", "one-off additions or cuts on a product"], ["minmax", "Min and max crates", "standing limits per product (off unless you tick it)"]];
 ACT.clearAsk = () => {
   const c = overrideCounts(), any = OV_ITEMS.some(([k]) => c[k]);
-  openSheet("Clear my changes", `<div class="banner info">${ic("info", "sm")}<span>Puts the plan back on the engine's own numbers. Order rules (Hero, Core, Tail, Push, Don't order) and their notes are kept. Placing a Hangyo PO clears the first four by itself.</span></div>
+  openSheet("Clear my changes", `<div class="banner info">${ic("info", "sm")}<span>Puts the plan back on the engine's own numbers. Order rules (Push, Don't order) and their notes are kept. Placing a Hangyo PO clears the first four by itself.</span></div>
     <div class="group">${OV_ITEMS.map(([k, label, sub]) => `<label class="row" style="cursor:${c[k] ? "pointer" : "default"};opacity:${c[k] ? 1 : 0.5}"><input type="checkbox" id="ov-${k}" ${c[k] && k !== "minmax" ? "checked" : ""} ${c[k] ? "" : "disabled"} style="width:20px;height:20px;accent-color:var(--tint)"><span class="grow"><div class="row-title">${esc(label)}</div><div class="row-sub">${esc(sub)}</div></span><span class="row-end"><span class="pill plain ${c[k] ? "warn" : ""}">${c[k]} set</span></span></label>`).join("")}</div>`,
     `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn btn-primary" data-act="clearDo" ${any ? "" : "disabled"}>${ic("undo", "sm")} Clear selected</button>`);
 };
@@ -4058,10 +4069,10 @@ function replBookSheets() {
   const changeTxt = (r) => (!r.delta ? null : ch.youSet.includes(r.sap) || (r.yours != null && r.yours !== "") ? `You set ${r.delta > 0 ? "+" : ""}${r.delta}` : r.delta < 0 ? `${r.delta} to make room` : `+${r.delta} to fill`);
   const plan = [["REPLENISHMENT: TRUCK PLAN  (SahiReach LLP)"], [`Worked out ${dateTxt} ${timeTxt} from stock, orders, missed sales and open Hangyo POs`], [],
     ["The engine says", word], ["Why", R.why || ""], ["Order on", orderOn], ["Truck size (crates)", R.truck], ["Own stock on this truck", T.own], ["Quick commerce on this truck", qcCr], ["Total on this truck", T.own + qcCr],
-    ["Value at SS rate", Math.round(T.value + qcVal)], ["Own sales (crates / day)", r2(R.perDay)], ["One truck lasts (days)", R.truckDays], ["Hero / Core below reorder point", R.belowRop], ["Hero / Core that run out before the truck", R.runOut || 0], [],
-    ["SAP code", "Tropicana code", "Product", "Category", "Class", "Order rule", "Sold, last 14 days", "Sold, days 15–28", "Sold, days 29–56", "Missed, 28 days", "Sells / day", "Available for sale (crates)", "On order", "Days of stock", "Safety stock", "Reorder point", "Target stock", "Below reorder point", "Suggested", "Your crates", "Final crates", "Boxes", "Change vs plan", "Value at SS rate", "Days of stock after truck", "Note"]];
+    ["Value at SS rate", Math.round(T.value + qcVal)], ["Own sales (crates / day)", r2(R.perDay)], ["One truck lasts (days)", R.truckDays], ["Waiting one more day risks (crates of sales)", (R.curve || [0])[0]], ["Order when that reaches (crates)", R.riskCr], ["Hero / Core below reorder point", R.belowRop], ["Hero / Core that run out before the truck", R.runOut || 0], [],
+    ["SAP code", "Tropicana code", "Product", "Category", "Class", "Order rule", "Sold, last 14 days", "Sold, days 15–28", "Sold, days 29–56", "Missed, 28 days", "Sells / day", "Available for sale (crates)", "On order", "Days of stock", "Chance to run out if not on this truck (%)", "Reorder point", "Chance to run out after this truck (%)", "Below reorder point", "Suggested", "Your crates", "Final crates", "Boxes", "Change vs plan", "Value at SS rate", "Days of stock after truck", "Note"]];
   const head = plan.length;
-  rows.forEach((r) => plan.push([r.sap, tropCode(r.sap) || "", r.name, r.cat || "", r.cls || "", r.rule || "Auto", r2(r.s14), r2(r.s28), r2(r.s56), r2(r.missed), r2(r.perDay), r2(r.stock), r2(r.onOrder), r.perDay > 0 ? r2(r.days) : null, r2(r.safety), r2(r.rop), r2(r.target), r.belowRop ? "Yes" : "", r2(r.suggested), r.yours != null && r.yours !== "" ? +r.yours : null, r.final || 0, (r.final || 0) * (r.upc || 0), changeTxt(r), Math.round(r.value || 0), r.daysAfter != null ? r2(r.daysAfter) : null, r.note || ""]));
+  rows.forEach((r) => plan.push([r.sap, tropCode(r.sap) || "", r.name, r.cat || "", r.cls || "", r.rule || "Auto", r2(r.s14), r2(r.s28), r2(r.s56), r2(r.missed), r2(r.perDay), r2(r.stock), r2(r.onOrder), r.perDay > 0 ? r2(r.days) : null, r.risk != null ? Math.round(r.risk * 100) : null, r2(r.rop), r.riskAfter != null ? Math.round(r.riskAfter * 100) : null, r.belowRop ? "Yes" : "", r2(r.suggested), r.yours != null && r.yours !== "" ? +r.yours : null, r.final || 0, (r.final || 0) * (r.upc || 0), changeTxt(r), Math.round(r.value || 0), r.daysAfter != null ? r2(r.daysAfter) : null, r.note || ""]));
   plan.push(["", "", "TOTAL", "", "", "", r2(rows.reduce((a, r) => a + (r.s14 || 0), 0)), r2(rows.reduce((a, r) => a + (r.s28 || 0), 0)), r2(rows.reduce((a, r) => a + (r.s56 || 0), 0)), r2(rows.reduce((a, r) => a + (r.missed || 0), 0)), r2(rows.reduce((a, r) => a + (r.perDay || 0), 0)), r2(rows.reduce((a, r) => a + (r.stock || 0), 0)), r2(rows.reduce((a, r) => a + (r.onOrder || 0), 0)), "", "", "", "", "", rows.reduce((a, r) => a + (r.suggested || 0), 0), "", T.own, rows.reduce((a, r) => a + (r.final || 0) * (r.upc || 0), 0), "", Math.round(T.value), "", ""]);
   /* 3 · Swiggy & Zepto */
   const qrows = D.qcStock.slice().sort((a, b) => (b.final || 0) - (a.final || 0) || (b.perDay || 0) - (a.perDay || 0));
@@ -6573,7 +6584,7 @@ ACT.poReviseSheet = (el) => {
 };
 /* the revision worked out: what each line now gets, what is cut, and what is added */
 function porPlan() {
-  const R = S.por, L = poOpenLines(R.po), C = replCfg(), ret = typeof skuRetiredSet === "function" ? skuRetiredSet() : new Set();
+  const R = S.por, L = poOpenLines(R.po), ret = typeof skuRetiredSet === "function" ? skuRetiredSet() : new Set();
   const orig = L.reduce((a, l) => a + (l.toCome != null ? l.toCome : l.crates || 0), 0);
   const lines = L.map((l) => { const was = Math.round(l.toCome != null ? l.toCome : l.crates || 0), s = R.sends[l.sap + "|" + l.pool]; return { l, was, sends: s == null ? was : Math.max(0, Math.min(was, Math.round(s))), cut: 0 }; });
   const total = R.total != null && R.total >= 0 ? Math.round(R.total) : orig;
@@ -6588,11 +6599,11 @@ function porPlan() {
   if (gap > 0) {
     /* replacements: products Hangyo has not said are short, worth ordering, with room under the plan's ceiling */
     const cands = D.repl.rows.filter((r) => !ret.has(r.sap) && !short.has(r.sap) && r.perDay > 0 && r.upc > 0 && !["Don't order", "Same SKU"].includes(r.cls));
-    const room = (r) => { const lim = r.target + r.perDay * (r.cls === "Hero" ? C.heroExtra : r.cls === "Core" ? C.coreExtra : 0); return lim - have(r); };
+    const risk = (r) => (r._over ? r._over(Math.max(0, have(r))) : 0), fits = (r) => risk(r) >= 0.02 && (r._mx == null || have(r) + 1 <= r._mx); /* some chance of running out before the truck after this one */
     while (gap > 0) {
-      const ok = cands.filter((r) => room(r) >= 1); if (!ok.length) break;
+      const ok = cands.filter(fits); if (!ok.length) break;
       const same = ok.filter((r) => cats.has(r.cat)), pool = same.length ? same : ok;
-      pool.sort((a, b) => have(a) / a.perDay - have(b) / b.perDay || b.perDay - a.perDay);
+      pool.sort((a, b) => risk(b) - risk(a) || b.perDay - a.perDay);
       const r = pool[0]; adds[r.sap] = (adds[r.sap] || 0) + 1; gap--;
     }
   } else if (gap < 0) {
@@ -6603,7 +6614,7 @@ function porPlan() {
     lines.filter((x) => !order.includes(clsOf(x))).forEach((x) => { while (ex > 0 && x.sends - x.cut > 0) { x.cut++; ex--; } });
     gap = -ex;
   }
-  const add = Object.keys(adds).map((sap) => { const r = replBySap[sap], same = cats.has(r.cat); return { sap, r, crates: adds[sap], why: same ? `same kind as what Hangyo can't send (${r.cat})` : `runs lowest of the rest: ${nf(Math.max(0, r.stock + r.onOrder) / r.perDay, 1)} days of stock with what is coming` }; }).sort((a, b) => b.crates - a.crates);
+  const add = Object.keys(adds).map((sap) => { const r = replBySap[sap], same = cats.has(r.cat); return { sap, r, crates: adds[sap], why: same ? `same kind as what Hangyo can't send (${r.cat})` : `most likely of the rest to run out: ${nf(Math.max(0, r.stock + r.onOrder) / r.perDay, 1)} days of stock with what is coming` }; }).sort((a, b) => b.crates - a.crates);
   const final = lines.reduce((a, x) => a + x.sends - x.cut, 0) + add.reduce((a, x) => a + x.crates, 0);
   return { lines, add, orig, total, final, left: Math.max(0, total + qcFree - final), qcWas, qcNow, qcFree, qcLinesCr, space: total + qcFree };
 }
