@@ -498,6 +498,11 @@ table.t th.sticky-col { background: var(--surface-2); z-index: 2; }
 .qc-ins label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
 .qc-ins small { font-weight: 400; color: var(--ink-3); font-size: 12px; }
 .qc-ins input.pick-in { width: 64px; height: 36px; text-align: right; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); padding: 0 8px; font-variant-numeric: tabular-nums; }
+/* crates and loose boxes side by side */
+.duo { display: inline-flex; gap: 8px; align-items: flex-start; }
+.duo label { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.duo small { color: var(--ink-3); font-size: 12px; line-height: 1.2; }
+.duo input.input.num-in { width: 64px; padding-left: 6px; padding-right: 8px; }
 .qc-ins input.pick-in.changed { border-color: var(--warn); background: var(--warn-soft); }
 
 /* email preview */

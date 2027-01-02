@@ -3643,8 +3643,21 @@ ACT.productSheet = (el) => {
 ACT.purchaseSheet = (el) => {
   const lines = D.purchases.filter((p) => p.id === el.dataset.id), g = lines[0], qcp = /QC/i.test(g.pool || ""), money = SEE_MONEY && !qcp; /* quick commerce stock is Hangyo's own: no price, not a purchase */
   openSheet(qcp ? "Quick commerce stock received" + (g.inv ? " · " + esc(g.inv) : "") : g.inv ? "Invoice " + esc(g.inv) : esc(g.supplier), `<div class="card card-pad"><div class="kv"><div><div class="k">Supplier</div><div class="v">${esc(g.supplier)}</div></div><div><div class="k">Invoice date</div><div class="v">${fmtDate(g.invDate)}</div></div><div><div class="k">Added to</div><div class="v">${esc(g.pool)}</div></div>${money ? `<div><div class="k">Value excl. GST</div><div class="v num">${rs2(lines.reduce((a, l) => a + (l.value || 0), 0))}</div></div>` : ""}</div><div class="row-sub mono" style="margin-top:12px">${esc(g.id)} · saved ${fmtDT(g.time)}</div></div>
-    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${nf(l.crates, 2)} crates · ${nf(l.ea)} boxes${money ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${money ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div>${qcp ? `<div class="row-sub" style="margin-top:8px">This stock belongs to Hangyo and is only kept with you, so it is not a purchase and is not in your books.</div>` : ""}</div>`, peFoot(g.id));
+    <div><div class="group-label"><span>${lines.length} lines</span><span>${nf(lines.reduce((a, l) => a + (l.crates || 0), 0), 1)} crates</span></div><div class="group">${lines.map((l) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.product))}</div><div class="row-sub">${inbUpc(l.sap) ? duoTxt(l.ea, inbUpc(l.sap)) + (l.crates >= 1 ? ` · ${nf(l.ea, 2)} boxes in all` : "") : `${nf(l.crates, 2)} crates · ${nf(l.ea, 2)} boxes`}${money ? ` × ${rs2(l.rate)}` : ""}${l.batch ? " · batch " + esc(l.batch) : ""}${l.isNew === "Yes" ? " · new SKU" : ""}</div></span>${money ? `<span class="row-end"><span class="row-value">${rs(l.value)}</span></span>` : ""}</div>`).join("")}</div>${qcp ? `<div class="row-sub" style="margin-top:8px">This stock belongs to Hangyo and is only kept with you, so it is not a purchase and is not in your books.</div>` : ""}</div>`, peFoot(g.id));
 };
+/* ---- how much came: whole crates and loose boxes, typed side by side (1 crate and 3 boxes) ----
+   Both boxes of a pair carry the same data-in; duoRead gives the total in boxes. */
+const duoR = (n) => Math.round(n * 1000) / 1000;
+function duoSplit(boxes, upc) { const t = duoR(+boxes || 0); if (!(upc > 0)) return { c: 0, b: t }; const c = Math.floor(t / upc + 1e-9); return { c, b: duoR(t - c * upc) }; }
+function duoHtml(act, attrs, boxes, upc, name, o = {}) {
+  const v = o.raw || duoSplit(boxes, upc), one = (u, n, label) => `<label><input class="input sm num-in" type="number" min="0" step="any" inputmode="decimal" value="${n || ""}" placeholder="0" data-in="${act}" data-u="${u}" ${attrs} aria-label="${label} of ${esc(name)}"${o.off ? " disabled" : ""}><small>${label.toLowerCase()}</small></label>`;
+  return `<span class="duo">${upc > 0 || o.both ? one("c", v.c, "Crates") : ""}${one("b", v.b, "Boxes")}</span>`;
+}
+const duoRaw = (el) => { const w = el.closest(".duo"), g = (u) => { const i = w && w.querySelector(`[data-u="${u}"]`); return i ? Math.max(0, +i.value || 0) : 0; }; return { c: g("c"), b: g("b") }; };
+const duoRead = (el, upc) => { const v = duoRaw(el); return duoR(v.c * (upc || 0) + v.b); };
+function duoSet(box, boxes, upc) { if (!box) return; const v = duoSplit(boxes, upc); ["c", "b"].forEach((u) => { const i = box.querySelector(`[data-u="${u}"]`); if (i) i.value = v[u] || ""; }); }
+/* "1 crate + 3 boxes" */
+function duoTxt(boxes, upc) { const v = duoSplit(boxes, upc), t = []; if (v.c) t.push(`${nf(v.c)} crate${v.c === 1 ? "" : "s"}`); if (v.b || !v.c) t.push(`${nf(v.b, 2)} box${v.b === 1 ? "" : "es"}`); return t.join(" + "); }
 /* the price per box used for a received line: the invoice's own rate when the file had one, else your SS rate */
 /* the rate a receipt is saved at: the invoice's, else the SS rate, else the stock sheet cost, else Hangyo's last bill (never ₹0 when one is known) */
 const recvRate = (l) => { if (l.fileRate != null) return l.fileRate; if (ssRate(l.sap) != null) return ssRate(l.sap); const c = (stockBySap[l.sap] || {}).cost; if (c != null) return c; const b = typeof lastBuy === "function" ? lastBuy(l.sap) : null; return b ? b.rate : null; };
@@ -3666,9 +3679,9 @@ function recvResHtml(q) {
 }
 const recvQC = () => !!S.recv && /QC/i.test(S.recv.pool || ""); /* quick commerce stock is Hangyo's: no price, not a purchase */
 function recvLineSub(l) {
-  if (recvQC()) return `${l.upc} boxes per crate · ${nf(recvBoxes(l))} boxes`;
+  if (recvQC()) return `${l.upc} boxes per crate · ${nf(recvBoxes(l), 2)} boxes in all`;
   const r = recvRate(l), ss = ssRate(l.sap), diff = SEE_MONEY && l.fileRate != null && ss != null && Math.abs(l.fileRate - ss) > Math.max(0.5, ss * 0.01);
-  return `${l.upc} boxes per crate · ${nf(recvBoxes(l))} boxes${SEE_MONEY ? ` · ${r != null ? `${rs2(r)} per box${l.fileRate != null ? " (invoice)" : ""} = <b>${rs2(recvBoxes(l) * r)}</b>` : `<span style="color:var(--warn)">no price yet</span>`}${diff ? ` <span class="pill warn" style="height:20px;font-size:11.5px">your SS rate is ${rs2(ss)}</span>` : ""}` : ""}`;
+  return `${l.upc} boxes per crate · ${nf(recvBoxes(l), 2)} boxes in all${SEE_MONEY ? ` · ${r != null ? `${rs2(r)} per box${l.fileRate != null ? " (invoice)" : ""} = <b>${rs2(recvBoxes(l) * r)}</b>` : `<span style="color:var(--warn)">no price yet</span>`}${diff ? ` <span class="pill warn" style="height:20px;font-size:11.5px">your SS rate is ${rs2(ss)}</span>` : ""}` : ""}`;
 }
 function receiveBody() {
   const R = S.recv;
@@ -3676,7 +3689,7 @@ function receiveBody() {
     ${dropZone({ input: "rc-file", dataIn: "recvFile", accept: ".xlsx,.xls,.csv", title: "Have Hangyo's invoice as Excel?", sub: "Every line is added for you to check. Products are matched by SAP code first, then by name." })}
     <div id="rc-up-msg">${recvUpMsg()}</div>
     <div class="stack gap-10"><div class="search">${ic("search", "sm")}<input class="input" id="rc-q" type="search" placeholder="Add a product from the invoice" value="${esc(R.q)}" data-in="recvQ" autocomplete="off"></div><div id="rc-results">${recvResHtml(R.q)}</div>
-    <div class="group">${R.lines.length ? R.lines.map((l, i) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub">${l.raw ? `<span class="${l.conf === "check" ? "pill warn" : "dim"}" style="${l.conf === "check" ? "height:20px;font-size:11.5px" : ""}">${l.conf === "check" ? "Check: " : "From the file: "}${esc(l.raw)}</span> · ` : ""}<span id="rc-l-${i}">${recvLineSub(l)}</span></div></span><span class="row-end"><input class="input sm num-in" style="width:80px" type="number" min="0" step="any" value="${l.crates}" id="rc-c-${i}" data-in="recvCrates" data-i="${i}" aria-label="Crates"><span class="muted" style="font-size:13px">crates</span><button class="icon-btn" data-act="recvRm" data-i="${i}" aria-label="Remove">${ic("trash", "sm")}</button></span></div>`).join("") : `<div class="empty">Add the products on the invoice. Stock goes up when you save.</div>`}</div><div id="rc-sum">${recvSumHtml()}</div></div>`;
+    <div class="group">${R.lines.length ? R.lines.map((l, i) => `<div class="row"><span class="grow"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub">${l.raw ? `<span class="${l.conf === "check" ? "pill warn" : "dim"}" style="${l.conf === "check" ? "height:20px;font-size:11.5px" : ""}">${l.conf === "check" ? "Check: " : "From the file: "}${esc(l.raw)}</span> · ` : ""}<span id="rc-l-${i}">${recvLineSub(l)}</span></div></span><span class="row-end duo-end">${duoHtml("recvQty", `data-i="${i}"`, recvBoxes(l), l.upc, shortName(l.name))}<button class="icon-btn" data-act="recvRm" data-i="${i}" aria-label="Remove">${ic("trash", "sm")}</button></span></div>`).join("") : `<div class="empty">Add the products on the invoice. Stock goes up when you save.</div>`}</div><div id="rc-sum">${recvSumHtml()}</div></div>`;
 }
 const recvFoot = () => `<button class="btn btn-primary" data-act="recvSave">${ic("check", "sm")} Check and save</button>`;
 function openRecv() { S.recv.confirm = false; openSheet("Receive stock", receiveBody(), recvFoot()); }
@@ -3684,7 +3697,7 @@ function recvRefresh() { S.recv.confirm = false; part("sheet-body", receiveBody(
 ACT.receiveSheet = () => { S.recv = { inv: "", pool: "Own Stock", q: "", lines: [], unmatched: [], file: null }; openRecv(); };
 IN.recvField = (el) => { S.recv[el.dataset.f] = el.value; };
 IN.recvQ = (el) => { S.recv.q = el.value; part("rc-results", recvResHtml(el.value)); };
-IN.recvCrates = (el) => { const i = +el.dataset.i, l = S.recv.lines[i]; l.crates = Math.max(0, +el.value || 0); l.boxes = null; part("rc-l-" + i, recvLineSub(l)); part("rc-sum", recvSumHtml()); if (S.recv.confirm) { S.recv.confirm = false; part("sheet-foot", recvFoot()); } };
+IN.recvQty = (el) => { const i = +el.dataset.i, l = S.recv.lines[i], v = duoRaw(el); if (v.b > 0 || !(l.upc > 0)) { l.boxes = duoRead(el, l.upc); l.crates = l.boxes / (l.upc || 1); } else { l.crates = v.c; l.boxes = null; } part("rc-l-" + i, recvLineSub(l)); part("rc-sum", recvSumHtml()); if (S.recv.confirm) { S.recv.confirm = false; part("sheet-foot", recvFoot()); } };
 ACT.recvPool = (el) => { S.recv.pool = el.dataset.v; recvRefresh(); };
 ACT.recvAdd = (el) => { const s = stockBySap[el.dataset.sap]; if (!S.recv.lines.find((l) => l.sap === s.sap)) S.recv.lines.push({ sap: s.sap, name: s.name, upc: s.upc, crates: 1 }); S.recv.q = ""; recvRefresh(); };
 ACT.recvRm = (el) => { S.recv.lines.splice(+el.dataset.i, 1); recvRefresh(); };
@@ -5493,13 +5506,14 @@ const peFoot = (id) => { if (!peCan()) return ""; const g = D.purchases.find((p)
 ACT.peStart = (el) => {
   const id = el.dataset.id, idx = []; D.purchases.forEach((p, i) => { if (p.id === id) idx.push(i); }); if (!idx.length) return;
   const g = D.purchases[idx[0]];
-  S.pe = { id, inv: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), del: false, lines: idx.map((i) => { const p = D.purchases[i], s = stockBySap[p.sap] || qcBySap[p.sap] || {}, upc = s.upc || (p.crates ? p.ea / p.crates : 1) || 1; return { i, sap: p.sap, name: p.product, upc, crates0: +p.crates || 0, crates: +p.crates || 0, rate: p.rate, remove: false }; }), add: [] };
+  S.pe = { id, inv: g.inv && g.inv !== "Pending" ? g.inv : "", date: String(g.invDate || g.time).slice(0, 10), del: false, lines: idx.map((i) => { const p = D.purchases[i], s = stockBySap[p.sap] || qcBySap[p.sap] || {}, upc = s.upc || (p.crates ? p.ea / p.crates : 1) || 1, bx = +p.ea > 0 ? +p.ea : duoR((+p.crates || 0) * upc); return { i, sap: p.sap, name: p.product, upc, crates0: +p.crates || 0, crates: +p.crates || 0, boxes0: bx, boxes: bx, rate: p.rate, remove: false }; }), add: [] };
   peOpen();
 };
 function peOpen() { const P = S.pe; openSheet("Correct inward entry", `<div id="pe-body" class="stack gap-16">${peBody()}</div>`, `<div id="pe-foot" class="hstack gap-8" style="width:100%;justify-content:flex-end;flex-wrap:wrap">${peFootHtml()}</div>`); }
+const peBx = (l) => (l.remove ? 0 : l.boxes); /* boxes of a line as it will be saved */
 function peDiff() {
   const P = S.pe; let n = 0, boxes = 0, val = 0;
-  P.lines.forEach((l) => { const cr = l.remove ? 0 : l.crates; if (Math.abs(cr - l.crates0) > 1e-9) { n++; boxes += (cr - l.crates0) * l.upc; val += (cr - l.crates0) * l.upc * (+l.rate || 0); } });
+  P.lines.forEach((l) => { const d = peBx(l) - l.boxes0; if (Math.abs(d) > 1e-9) { n++; boxes += d; val += d * (+l.rate || 0); } });
   (P.add || []).forEach((a) => { const u = inbUpc(a.sap); if (!a.sap || !(a.crates > 0) || !u) return; n++; boxes += a.crates * u; val += peOwn(D.purchases[P.lines[0].i].pool) ? a.crates * u * (peAddRate(a.sap) || 0) : 0; });
   const p0 = D.purchases[P.lines[0].i], hdr = (P.inv || "") !== (p0.inv && p0.inv !== "Pending" ? p0.inv : "") || P.date !== String(p0.invDate || p0.time).slice(0, 10);
   return { n, boxes, val, hdr, any: n > 0 || hdr, all: P.lines.every((l) => l.remove || !(l.crates > 0)) && !(P.add || []).some((a) => a.sap && a.crates > 0) };
@@ -5507,7 +5521,7 @@ function peDiff() {
 function peBody() {
   const P = S.pe, g = D.purchases[P.lines[0].i], D0 = peDiff();
   return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="pe-inv">Hangyo invoice number</label><input class="input" id="pe-inv" value="${esc(P.inv)}" placeholder="Not entered" data-in="peField" data-f="inv"></div><div class="field"><label class="label" for="pe-date">Invoice date</label><input class="input" id="pe-date" type="date" value="${esc(P.date)}" data-in="peField" data-f="date"></div></div><div class="row-sub" style="margin-top:10px">${esc(g.pool)} · ${esc(P.id)}</div></div>
-    <div><div class="group-label"><span>Crates received</span><span>stock moves by the difference</span></div><div class="group">${P.lines.map((l, k) => `<div class="row"${l.remove ? ' style="opacity:.55"' : ""}><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub" id="pe-l-${k}">${peLineSub(l)}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" inputmode="decimal" value="${l.remove ? 0 : l.crates}" data-in="peCrates" data-k="${k}" aria-label="Crates of ${esc(shortName(l.name))}"${l.remove ? " disabled" : ""}><span class="muted" style="font-size:13px">crates</span><button class="icon-btn" data-act="peRm" data-k="${k}" aria-label="${l.remove ? "Put back" : "Remove this line"}" title="${l.remove ? "Put back" : "Remove this line"}">${ic(l.remove ? "undo" : "trash", "sm")}</button></span></div>`).join("")}</div></div>
+    <div><div class="group-label"><span>What came</span><span>stock moves by the difference</span></div><div class="group">${P.lines.map((l, k) => `<div class="row"${l.remove ? ' style="opacity:.55"' : ""}><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name))}</div><div class="row-sub" id="pe-l-${k}">${peLineSub(l)}</div></span><span class="row-end">${duoHtml("peQty", `data-k="${k}"`, peBx(l), l.upc, shortName(l.name), { off: l.remove })}<button class="icon-btn" data-act="peRm" data-k="${k}" aria-label="${l.remove ? "Put back" : "Remove this line"}" title="${l.remove ? "Put back" : "Remove this line"}">${ic(l.remove ? "undo" : "trash", "sm")}</button></span></div>`).join("")}</div></div>
     <div id="pe-add" class="stack gap-10">${peAddHtml()}</div>
     <div id="pe-sum">${peSum()}</div>`;
 }
@@ -5518,33 +5532,34 @@ function peAddHtml() {
   const opt = (L, v) => L.map(([sap, name]) => `<option value="${esc(sap)}"${sap === v ? " selected" : ""}>${esc(shortName(name))}</option>`).join("");
   return `${P.add.length ? `<div><div class="group-label"><span>Came but not on this entry</span><span>added to stock on save</span></div><div class="group">${P.add.map((a, j) => `<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-start"><span class="grow" style="min-width:200px"><select class="select" data-in="peXSap" data-j="${j}" aria-label="Product that came"><option value="">Choose the product that came</option><optgroup label="In your stock list">${opt(mine, a.sap)}</optgroup>${other.length ? `<optgroup label="Other Hangyo products">${opt(other, a.sap)}</optgroup>` : ""}</select>
       <select class="select sm" style="margin-top:6px" data-in="peXFor" data-j="${j}" aria-label="In place of"><option value="">Extra, not in place of anything</option>${P.lines.map((l, k) => `<option value="${k}"${String(a.instead) === String(k) ? " selected" : ""}>In place of ${esc(shortName(l.name))}</option>`).join("")}</select>
-      <div class="row-sub" style="margin-top:4px" id="pe-x-l-${j}">${peAddSub(a)}</div></span><span class="row-end" style="align-items:flex-start"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" inputmode="decimal" value="${a.crates || ""}" placeholder="0" data-in="peXCr" data-j="${j}" aria-label="Crates received"><span class="muted" style="font-size:13px;margin-top:8px">crates</span><button class="icon-btn" data-act="peXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
+      <div class="row-sub" style="margin-top:4px" id="pe-x-l-${j}">${peAddSub(a)}</div></span><span class="row-end" style="align-items:flex-start">${duoHtml("peXQty", `data-j="${j}"`, 0, 0, "the product that came", { both: true, raw: a.v || { c: a.crates, b: 0 } })}<button class="icon-btn" data-act="peXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
     <button class="btn btn-secondary btn-block" data-act="peXAdd">${ic("plus", "sm")} A product came that is not on this entry</button>`;
 }
 function peAddSub(a) {
   const P = S.pe, u = inbUpc(a.sap), L = a.instead !== "" && a.instead != null ? P.lines[+a.instead] : null, own = peOwn(D.purchases[P.lines[0].i].pool), r = a.sap ? peAddRate(a.sap) : null;
-  return `${a.sap ? (u ? `${nf((a.crates || 0) * u)} boxes${own && SEE_MONEY && r != null ? ` · ${rs2((a.crates || 0) * u * r)} at the usual buying rate` : ""}` : `<span style="color:var(--warn)">set the boxes in a crate for this product first (Setup → Products)</span>`) : "Choose the product"}${L ? ` · in place of ${esc(shortName(L.name))}. If that line came short and is not corrected yet, change its crates above.` : ""}`;
+  return `${a.sap ? (u ? `${nf((a.crates || 0) * u, 2)} boxes in all${own && SEE_MONEY && r != null ? ` · ${rs2((a.crates || 0) * u * r)} at the usual buying rate` : ""}` : `<span style="color:var(--warn)">set the boxes in a crate for this product first (Setup → Products)</span>`) : "Choose the product"}${L ? ` · in place of ${esc(shortName(L.name))}. If that line came short and is not corrected yet, change it above.` : ""}`;
 }
 ACT.peXAdd = () => { S.pe.add.push({ sap: "", crates: 0, instead: "" }); part("pe-add", peAddHtml()); peRefresh(); };
 ACT.peXDel = (el) => { S.pe.add.splice(+el.dataset.j, 1); part("pe-add", peAddHtml()); peRefresh(); };
-IN.peXSap = (el) => { const a = S.pe.add[+el.dataset.j]; a.sap = el.value; part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
-IN.peXCr = (el) => { const a = S.pe.add[+el.dataset.j]; a.crates = Math.max(0, +el.value || 0); part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
+IN.peXSap = (el) => { const a = S.pe.add[+el.dataset.j]; a.sap = el.value; peXSum(a); part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
+function peXSum(a) { const v = a.v || { c: 0, b: 0 }, u = inbUpc(a.sap) || 1; a.crates = (v.c * u + v.b) / u; }
+IN.peXQty = (el) => { const a = S.pe.add[+el.dataset.j]; a.v = duoRaw(el); peXSum(a); part("pe-x-l-" + el.dataset.j, peAddSub(a)); peRefresh(); };
 IN.peXFor = (el) => { const a = S.pe.add[+el.dataset.j]; a.instead = el.value; part("pe-x-l-" + el.dataset.j, peAddSub(a)); };
 function peLineSub(l) {
   const qcp = /QC/i.test((D.purchases[l.i] || {}).pool || "");
-  const cr = l.remove ? 0 : l.crates, was = l.crates0, ch = Math.abs(cr - was) > 1e-9;
-  return `${nf(cr * l.upc)} boxes${ch ? ` · <span style="color:var(--warn);font-weight:600">was ${nf(was, 2)} crates (${nf(was * l.upc)} boxes)</span>` : ""}${l.rate != null && !qcp ? ` · ${rs2(cr * l.upc * l.rate)}` : ""}`;
+  const bx = peBx(l), ch = Math.abs(bx - l.boxes0) > 1e-9;
+  return `${nf(bx, 2)} boxes in all${ch ? ` · <span style="color:var(--warn);font-weight:600">was ${duoTxt(l.boxes0, l.upc)}</span>` : ""}${l.rate != null && !qcp ? ` · ${rs2(bx * l.rate)}` : ""}`;
 }
 function peSum() {
   const d = peDiff(), P = S.pe; if (!d.any) return `<div class="row-sub">Change a quantity, remove a line, or fix the invoice details. Nothing changes until you save.</div>`;
-  const low = P.lines.filter((l) => { const cr = l.remove ? 0 : l.crates; if (cr >= l.crates0 - 1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + (cr - l.crates0) * l.upc < -1e-9; });
-  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0) + (P.add || []).reduce((a, x) => a + (x.sap && x.crates > 0 ? +x.crates : 0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes))} boxes</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
+  const low = P.lines.filter((l) => { const dB = peBx(l) - l.boxes0; if (dB >= -1e-9 || !peOwn(D.purchases[l.i].pool)) return false; const s = stockBySap[l.sap]; return s && stockSplit(s).avail + dB < -1e-9; });
+  return `<div class="banner ${d.all ? "warn" : "info"}">${ic(d.all ? "alert" : "info", "sm")}<span>${d.all ? "<b>Every line is removed, so this whole entry will be deleted.</b> " : ""}${d.n ? (P.lines.every((l) => /QC/i.test(D.purchases[l.i].pool || "")) ? `Quick commerce stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(P.lines.reduce((a, l) => a + ((l.remove ? 0 : l.crates) - l.crates0), 0) + (P.add || []).reduce((a, x) => a + (x.sap && x.crates > 0 ? +x.crates : 0), 0)), 2)} crates</b> in all.` : `Stock ${d.boxes < 0 ? "goes down" : "goes up"} by <b>${nf(Math.abs(d.boxes), 2)} box${Math.abs(d.boxes) === 1 ? "" : "es"}</b> in all, and the entry's value ${d.val < 0 ? "falls" : "rises"} by <b>${rs2(Math.abs(d.val))}</b> (excl. GST).`) : "Only the invoice details change."}${low.length ? ` <span style="color:var(--bad);font-weight:600">${low.map((l) => esc(shortName(l.name))).join(", ")}: less than the orders waiting for it would now be left. Check those orders.</span>` : ""}</span></div>`;
 }
 function peFootHtml() { const d = S.pe ? peDiff() : {}; return `<button class="btn btn-secondary" data-act="closeSheet">Cancel</button><button class="btn ${d.all ? "btn-danger" : "btn-primary"}" data-act="peSave"${d.any && !(d.all && !CAN_DELETE) ? "" : " disabled"}>${ic("check", "sm")} ${d.all ? (CAN_DELETE ? "Delete this entry" : "Only an owner can delete this entry") : "Save the correction"}</button>`; }
 const peRefresh = () => { part("pe-sum", peSum()); part("pe-foot", peFootHtml()); };
 IN.peField = (el) => { S.pe[el.dataset.f] = el.value; peRefresh(); };
-IN.peCrates = (el) => { const l = S.pe.lines[+el.dataset.k]; l.crates = Math.max(0, +el.value || 0); part("pe-l-" + el.dataset.k, peLineSub(l)); peRefresh(); };
-ACT.peRm = (el) => { const l = S.pe.lines[+el.dataset.k]; l.remove = !l.remove; if (!l.remove && !(l.crates > 0)) l.crates = l.crates0; part("pe-body", peBody()); peRefresh(); };
+IN.peQty = (el) => { const l = S.pe.lines[+el.dataset.k]; l.boxes = duoRead(el, l.upc); l.crates = Math.abs(l.boxes - l.boxes0) < 1e-9 ? l.crates0 : l.boxes / l.upc; part("pe-l-" + el.dataset.k, peLineSub(l)); peRefresh(); };
+ACT.peRm = (el) => { const l = S.pe.lines[+el.dataset.k]; l.remove = !l.remove; if (!l.remove && !(l.boxes > 0)) { l.crates = l.crates0; l.boxes = l.boxes0; } part("pe-body", peBody()); peRefresh(); };
 /* hand boxes to the open Hangyo PO lines, oldest first (as receiving does), or take them back, newest first */
 function peHpo(sap, pool, id, boxes, now) {
   const own = peOwn(pool), match = (h) => h.sap === sap && (own ? /own/i.test(h.pool) : /QC/i.test(h.pool));
@@ -5569,16 +5584,16 @@ ACT.peSave = () => {
   const adds = (P.add || []).filter((a) => a.crates > 0);
   if (adds.some((a) => !a.sap)) { toast("Choose the product for each line that came", "info"); return; }
   if (adds.some((a) => !inbUpc(a.sap))) { toast("Set the boxes in a crate for that product first (Setup → Products)", "alert"); return; }
-  const drop = [], first = D.purchases[P.lines[0].i], addNotes = [];
+  const drop = [], first = D.purchases[P.lines[0].i], addNotes = [], moved = [];
   P.lines.forEach((l) => {
-    const p = D.purchases[l.i], cr = l.remove || !(l.crates > 0) ? 0 : l.crates; if (Math.abs(cr - l.crates0) < 1e-9) return;
-    const own = peOwn(p.pool), ea = Math.round(cr * l.upc * 1000) / 1000, dEa = ea - (+p.ea || 0), dCr = cr - (+p.crates || 0), id = P.id;
+    const p = D.purchases[l.i], ea = duoR(peBx(l)), cr = ea > 0 ? ea / l.upc : 0; if (Math.abs(ea - l.boxes0) < 1e-9) return;
+    const own = peOwn(p.pool), dEa = ea - (+p.ea || 0), dCr = cr - (+p.crates || 0), id = P.id;
     if (own) { const s = stockBySap[l.sap]; if (s) { s.ea += dEa; s.crates = s.ea / (s.upc || 1); s.pcs = s.ea * (s.ppe || 1); s.move = `${id}: ${cr ? `+${nf(ea)} boxes (corrected from ${nf(+p.ea || 0)})` : "removed"}`; } }
     else { const q = qcBySap[l.sap]; if (q) { q.crates = (q.crates || 0) + dCr; q.ea = q.crates * (q.upc || 1); } }
     peHpo(l.sap, p.pool, id, dEa, now);
-    notes.push(`${shortName(l.name)}: ${nf(l.crates0, 2)} → ${nf(cr, 2)} crates`);
+    notes.push(`${shortName(l.name)}: ${duoTxt(l.boxes0, l.upc)} → ${cr ? duoTxt(ea, l.upc) : "removed"}`); moved.push({ sap: l.sap, batch: p.batch || "", ea });
     if (!cr) { drop.push(l.i); return; }
-    p.ea = ea; p.crates = cr; p.qty = p.unit === "Crate" ? cr : ea; p.value = ea * (+p.rate || 0);
+    p.ea = ea; p.crates = cr; if (p.unit === "Crate" && Math.abs(cr - Math.round(cr)) > 1e-9) p.unit = "EA (Box)"; p.qty = p.unit === "Crate" ? cr : ea; p.value = ea * (+p.rate || 0);
   });
   /* products that came but were not entered: added to stock and to this entry, at the usual buying rate */
   adds.forEach((a) => {
@@ -5591,11 +5606,15 @@ ACT.peSave = () => {
     D.purchases.push({ time: iso(now), id: P.id, inv: first.inv, invDate: first.invDate, supplier: first.supplier || "Hangyo", pool: first.pool, product: name, sap: a.sap, unit: "EA (Box)", qty: ea, ea, crates: a.crates, batch: "", rate, value: ea * rate, isNew: "No", notes: `Not on the invoice${L ? ", in place of " + shortName(L.name) : ""}` });
     peHpo(a.sap, first.pool, P.id, ea, now);
     addNotes.push({ sap: a.sap, name, got: ea, instead: L ? L.name : null });
-    notes.push(`+ ${shortName(name)}: ${nf(a.crates, 2)} crates (not on the invoice${L ? ", in place of " + shortName(L.name) : ""})`);
+    notes.push(`+ ${shortName(name)}: ${duoTxt(ea, u)} (not on the invoice${L ? ", in place of " + shortName(L.name) : ""})`);
   });
   /* the invoice on Stock → On the way keeps the difference to raise with Hangyo */
-  const doc = addNotes.length ? (D.inbound || []).find((x) => x.purId === P.id) : null;
-  if (doc) { doc.extra = (doc.extra || []).concat(addNotes); doc.diff = (doc.diff || []).concat(addNotes.map((x) => ({ sap: x.sap, name: x.name, ea: 0, got: x.got, extra: true, instead: x.instead }))); }
+  const doc = addNotes.length || moved.length ? (D.inbound || []).find((x) => x.purId === P.id) : null;
+  if (doc && moved.length) {
+    moved.forEach((m) => { const same = (doc.lines || []).filter((l) => l.sap === m.sap), L = same.find((l) => (l.batch || "") === m.batch) || (same.length === 1 ? same[0] : null), x = L ? null : (doc.extra || []).find((e) => e.sap === m.sap); if (L) L.got = m.ea; else if (x) { x.got = m.ea; (doc.diff || []).filter((e) => e.extra && e.sap === m.sap).forEach((e) => { e.got = m.ea; }); } });
+    doc.diff = (doc.lines || []).filter((l) => l.got != null && Math.abs(l.got - l.ea) > 1e-9).map((l) => ({ sap: l.sap, name: l.name || l.raw, ea: l.ea, got: l.got })).concat((doc.diff || []).filter((x) => x.extra && x.got > 0));
+  }
+  if (doc && addNotes.length) { doc.extra = (doc.extra || []).concat(addNotes); doc.diff = (doc.diff || []).concat(addNotes.map((x) => ({ sap: x.sap, name: x.name, ea: 0, got: x.got, extra: true, instead: x.instead }))); }
   drop.sort((a, b) => b - a).forEach((i) => D.purchases.splice(i, 1));
   const live = D.purchases.filter((p) => p.id === P.id), inv = (P.inv || "").trim(), date = P.date ? P.date + "T00:00" : null;
   live.forEach((p) => { p.inv = inv; if (date && String(p.invDate || "").slice(0, 10) !== P.date) p.invDate = date; });
@@ -5967,10 +5986,10 @@ function inbAddRes() {
 IN.inbAddQ = (el) => { S.inb.addQ = el.value; part("inb-add-res", inbAddRes()); };
 ACT.inbAdd = (el) => {
   const sap = el.dataset.sap, c = catBySap[sap] || stockBySap[sap] || qcBySap[sap]; if (!c) return;
-  openSheet("How many boxes?", `<div class="card card-pad"><div class="row-title">${esc(c.name)}</div><div class="form-grid" style="margin-top:12px">${fld("inb-ea", "Boxes (qty on the challan)", "", { type: "number", step: "1" })}${fld("inb-batch", "Batch (if shown)", "", {})}</div></div>`, `<button class="btn btn-secondary" data-act="inbNPBack">Back</button><button class="btn btn-primary" data-act="inbAddDo" data-sap="${esc(sap)}">${ic("plus", "sm")} Add</button>`);
-  setTimeout(() => { const i = $("#inb-ea"); if (i) i.focus(); }, 60);
+  const u = inbUpc(sap); openSheet("How many came?", `<div class="card card-pad"><div class="row-title">${esc(c.name)}</div><div class="form-grid" style="margin-top:12px">${u ? fld("inb-cr", "Crates", "", { type: "number", step: "1" }) : ""}${fld("inb-ea", u ? `Loose boxes (${nf(u)} in a crate)` : "Boxes (qty on the challan)", "", { type: "number", step: "1" })}${fld("inb-batch", "Batch (if shown)", "", {})}</div></div>`, `<button class="btn btn-secondary" data-act="inbNPBack">Back</button><button class="btn btn-primary" data-act="inbAddDo" data-sap="${esc(sap)}">${ic("plus", "sm")} Add</button>`);
+  setTimeout(() => { const i = $("#inb-cr") || $("#inb-ea"); if (i) i.focus(); }, 60);
 };
-ACT.inbAddDo = (el) => { const ea = +val("inb-ea"); if (!(ea > 0)) { toast("Enter the boxes", "info"); return; } const sap = el.dataset.sap; S.inb.lines.push({ raw: inbName(sap), sap, conf: "chosen", ea, pcs: null, batch: val("inb-batch"), mrp: null, rate: null, value: null }); S.inb.addQ = ""; S.inb.showAll = true; ACT.inbNPBack(); };
+ACT.inbAddDo = (el) => { const sap = el.dataset.sap, ea = duoR(($("#inb-cr") ? Math.max(0, +val("inb-cr") || 0) * inbUpc(sap) : 0) + Math.max(0, +val("inb-ea") || 0)); if (!(ea > 0)) { toast("Enter the crates or boxes", "info"); return; } S.inb.lines.push({ raw: inbName(sap), sap, conf: "chosen", ea, pcs: null, batch: val("inb-batch"), mrp: null, rate: null, value: null }); S.inb.addQ = ""; S.inb.showAll = true; ACT.inbNPBack(); };
 ACT.inbRm = (el) => { S.inb.lines.splice(+el.dataset.i, 1); inbRefresh(); };
 ACT.inbManual = () => { S.inb = { id: null, kind: "challan", pool: "QC Stock", no: "", date: ymd(NOW()), po: "", file: "", lines: [], q: {}, showAll: true, manual: true }; openSheet(inbTitle(), inbReviewHtml(), inbFoot()); };
 /* reading a file: Hangyo's PDF invoice, another PDF, or an Excel challan */
@@ -6188,40 +6207,43 @@ function inbGrnProducts(d) {
 }
 function inbGrnXSub(d, e) {
   const u = inbUpc(e.sap), L = e.instead !== "" && e.instead != null ? d.lines[+e.instead] : null;
-  return `${e.sap ? `${u ? `${nf(e.got / u, 2)} crates · ` : `<span style="color:var(--warn)">no boxes-per-crate set for this product</span> · `}` : ""}<b style="color:var(--warn)">not on the ${d.kind === "challan" ? "challan" : "invoice"}</b>${L ? ` · in place of ${esc(shortName(L.name || L.raw))}` : ""}`;
+  return `${e.sap ? `${u ? `${nf(e.got, 2)} boxes in all · ` : `<span style="color:var(--warn)">no boxes-per-crate set for this product</span> · `}` : ""}<b style="color:var(--warn)">not on the ${d.kind === "challan" ? "challan" : "invoice"}</b>${L ? ` · in place of ${esc(shortName(L.name || L.raw))}` : ""}`;
 }
 function inbGrnExtraHtml(d) {
   const G = S.grnI, [mine, other] = inbGrnProducts(d), doc = d.kind === "challan" ? "challan" : "invoice";
   const opt = (L, v) => L.map(([sap, name]) => `<option value="${esc(sap)}"${sap === v ? " selected" : ""}>${esc(shortName(name))}</option>`).join("");
   return `${G.extra.length ? `<div><div class="group-label"><span>Came but not on the ${doc}</span><span id="grn-x-tot">${nf(G.extra.reduce((a, e) => a + (e.got || 0), 0))} boxes</span></div><div class="group">${G.extra.map((e, j) => `<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-start"><span class="grow" style="min-width:200px"><select class="select" data-in="grnXSap" data-j="${j}" aria-label="Product that came"><option value="">Choose the product that came</option><optgroup label="In your stock list">${opt(mine, e.sap)}</optgroup>${other.length ? `<optgroup label="Other Hangyo products">${opt(other, e.sap)}</optgroup>` : ""}</select>
       <select class="select sm" style="margin-top:6px" data-in="grnXFor" data-j="${j}" aria-label="In place of"><option value="">Extra, not in place of anything</option>${d.lines.map((l, i) => `<option value="${i}"${String(e.instead) === String(i) ? " selected" : ""}>In place of ${esc(shortName(l.name || l.raw))}</option>`).join("")}</select>
-      <div class="row-sub" style="margin-top:4px" id="grn-x-l-${j}">${inbGrnXSub(d, e)}</div></span><span class="row-end" style="align-items:flex-start"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${e.got || ""}" placeholder="0" data-in="grnXGot" data-j="${j}" aria-label="Boxes received"><span class="muted" style="font-size:13px;margin-top:8px">boxes</span><button class="icon-btn" data-act="grnXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
+      <div class="row-sub" style="margin-top:4px" id="grn-x-l-${j}">${inbGrnXSub(d, e)}</div></span><span class="row-end" style="align-items:flex-start">${duoHtml("grnXGot", `data-j="${j}"`, e.got, inbUpc(e.sap), "the product that came", { both: true, raw: e.v || duoSplit(e.got, inbUpc(e.sap)) })}<button class="icon-btn" data-act="grnXDel" data-j="${j}" aria-label="Remove">${ic("x", "sm")}</button></span></div>`).join("")}</div></div>` : ""}
     <button class="btn btn-secondary btn-block" data-act="grnXAdd">${ic("plus", "sm")} A product came that is not on the ${doc}</button>`;
 }
 function inbGrnBody(d) {
   const G = S.grnI;
-  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="grn-i-date">Received on</label><input class="input" id="grn-i-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(G.date)}" data-in="grnIDate"></div></div><div class="row-sub" style="margin-top:8px">Filled in from the ${d.kind === "challan" ? "challan" : "invoice"}. Change any line that came short or extra.</div></div>
+  return `<div class="card card-pad"><div class="form-grid"><div class="field"><label class="label" for="grn-i-date">Received on</label><input class="input" id="grn-i-date" type="date" max="${esc(ymd(NOW()))}" value="${esc(G.date)}" data-in="grnIDate"></div></div><div class="row-sub" style="margin-top:8px">Filled in from the ${d.kind === "challan" ? "challan" : "invoice"}. Change any line that came short or extra: whole crates in the first box, loose boxes in the second.</div></div>
     <div id="grn-i-sum">${inbGrnSum(d)}</div>
-    <div class="group">${d.lines.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub" id="grn-i-l-${i}">${inbGrnSub(l, G.got[i])}</div></span><span class="row-end"><input class="input sm num-in" style="width:84px" type="number" min="0" step="any" value="${G.got[i]}" data-in="grnIGot" data-i="${i}" id="grn-i-got-${i}" aria-label="Boxes received"><span class="muted" style="font-size:13px">boxes</span></span></div>`).join("")}</div>
+    <div class="group">${d.lines.map((l, i) => `<div class="row"><span class="grow" style="min-width:0"><div class="row-title clip">${esc(shortName(l.name || l.raw))}</div><div class="row-sub" id="grn-i-l-${i}">${inbGrnSub(l, G.got[i])}</div></span><span class="row-end"><span id="grn-i-got-${i}">${duoHtml("grnIGot", `data-i="${i}"`, G.got[i], inbUpc(l.sap), shortName(l.name || l.raw))}</span></span></div>`).join("")}</div>
     <div id="grn-i-extra" class="stack gap-10">${inbGrnExtraHtml(d)}</div>`;
 }
-function inbGrnSub(l, got) { const u = inbUpc(l.sap), d = got - l.ea; return `${nf(l.ea)} billed${u ? ` · ${nf(got / u, 2)} crates` : ""}${l.batch ? " · " + esc(l.batch) : ""}${Math.abs(d) > 1e-9 ? ` · <b style="color:${d < 0 ? "var(--bad)" : "var(--warn)"}">${d < 0 ? nf(-d) + " short" : nf(d) + " extra"}</b>` : ""}`; }
+function inbGrnSub(l, got) { const u = inbUpc(l.sap), d = got - l.ea; return `Billed ${u ? duoTxt(l.ea, u) + ` (${nf(l.ea)} boxes)` : nf(l.ea) + " boxes"}${Math.abs(d) > 1e-9 ? ` · came ${nf(got, 2)} boxes` : ""}${l.batch ? " · " + esc(l.batch) : ""}${Math.abs(d) > 1e-9 ? ` · <b style="color:${d < 0 ? "var(--bad)" : "var(--warn)"}">${d < 0 ? nf(-d, 2) + " short" : nf(d, 2) + " extra"}</b>` : ""}`; }
 IN.grnIDate = (el) => { S.grnI.date = el.value; };
-IN.grnIGot = (el) => { const i = +el.dataset.i, d = inbById(S.grnI.id); S.grnI.got[i] = Math.max(0, +el.value || 0); S.grnI.manual[i] = true; part("grn-i-l-" + i, inbGrnSub(d.lines[i], S.grnI.got[i])); part("grn-i-sum", inbGrnSum(d)); };
+IN.grnIGot = (el) => { const i = +el.dataset.i, d = inbById(S.grnI.id); S.grnI.got[i] = duoRead(el, inbUpc(d.lines[i].sap)); S.grnI.manual[i] = true; part("grn-i-l-" + i, inbGrnSub(d.lines[i], S.grnI.got[i])); part("grn-i-sum", inbGrnSum(d)); };
 /* "in place of" an invoice line: that line comes short by the same boxes (unless its boxes were typed by hand) */
 function grnXApply(d) {
   const G = S.grnI;
   d.lines.forEach((l, i) => {
     if (G.manual[i]) return; const took = G.extra.filter((e) => String(e.instead) === String(i)).reduce((a, e) => a + (+e.got || 0), 0);
     const v = Math.max(0, l.ea - took); if (Math.abs(v - G.got[i]) < 1e-9) return;
-    G.got[i] = v; const inp = document.getElementById("grn-i-got-" + i); if (inp) inp.value = v; part("grn-i-l-" + i, inbGrnSub(l, v));
+    G.got[i] = v; duoSet(document.getElementById("grn-i-got-" + i), v, inbUpc(l.sap)); part("grn-i-l-" + i, inbGrnSub(l, v));
   });
   part("grn-i-sum", inbGrnSum(d));
 }
 ACT.grnXAdd = () => { const d = inbById(S.grnI.id); S.grnI.extra.push({ sap: "", got: 0, instead: "" }); part("grn-i-extra", inbGrnExtraHtml(d)); part("grn-i-sum", inbGrnSum(d)); };
 ACT.grnXDel = (el) => { const d = inbById(S.grnI.id); S.grnI.extra.splice(+el.dataset.j, 1); part("grn-i-extra", inbGrnExtraHtml(d)); grnXApply(d); };
-IN.grnXSap = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.sap = el.value; part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); };
-IN.grnXGot = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.got = Math.max(0, +el.value || 0); part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); part("grn-x-tot", nf(S.grnI.extra.reduce((a, x) => a + (x.got || 0), 0)) + " boxes"); grnXApply(d); };
+IN.grnXSap = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.sap = el.value; grnXQty(e); part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); grnXTot(); grnXApply(d); };
+/* crates count once the product (so its boxes in a crate) is known */
+function grnXQty(e) { const v = e.v || { c: 0, b: +e.got || 0 }; e.got = duoR(v.c * (inbUpc(e.sap) || 1) + v.b); }
+const grnXTot = () => part("grn-x-tot", nf(S.grnI.extra.reduce((a, x) => a + (x.got || 0), 0), 2) + " boxes");
+IN.grnXGot = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.v = duoRaw(el); grnXQty(e); part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); grnXTot(); grnXApply(d); };
 IN.grnXFor = (el) => { const d = inbById(S.grnI.id), e = S.grnI.extra[+el.dataset.j]; e.instead = el.value; part("grn-x-l-" + el.dataset.j, inbGrnXSub(d, e)); grnXApply(d); };
 ACT.inbGrnSave = (el) => {
   const d = inbById(el.dataset.id), G = S.grnI; if (!d || !CAN_EDIT || !G) return; const qc = inbIsQC(d);
