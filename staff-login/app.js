@@ -2861,7 +2861,7 @@ function showQCPick(editing) {
     ? `<button class="btn btn-secondary" data-act="qcPickReset">Use the suggested crates</button><button class="btn btn-secondary" data-act="qcPick">Cancel</button><button class="btn btn-primary" data-act="qcPickSave">${ic("check", "sm")} Save changes</button>`
     : L ? `<button class="btn btn-secondary" data-act="qcLockEdit">${ic("pencil", "sm")} Edit</button><button class="btn btn-secondary" data-act="qcPickExcel">${ic("doc", "sm")} Excel</button><button class="btn btn-secondary" data-act="emailQCPick">${ic("arrowR", "sm")} Email again</button><button class="btn btn-secondary" data-act="qcPickCopy">${ic("copy", "sm")} WhatsApp</button><button class="btn btn-primary" data-act="qcDeliver">${ic("truck", "sm")} Mark delivered</button>`
     : `<button class="btn btn-secondary" data-act="qcPickEdit">${ic("pencil", "sm")} Edit</button><button class="btn btn-secondary" data-act="qcPickExcel">${ic("doc", "sm")} Excel</button><button class="btn btn-secondary" data-act="emailQCPick">${ic("arrowR", "sm")} Email</button><button class="btn btn-secondary" data-act="qcPickCopy">${ic("copy", "sm")} WhatsApp</button><button class="btn btn-secondary" data-act="qcPickSent">${ic("check", "sm")} Mark as sent</button><button class="btn btn-primary" data-act="qcDeliver" ${Dl.crates ? "" : "disabled"}>${ic("truck", "sm")} Mark delivered</button>`;
-  openSheet(editing ? `Edit ${esc(S.qcPlatform)} pick list` : `${esc(S.qcPlatform)} pick list for Tropicana${L ? " · sent" : ""}`, `<div id="xfer-confirm"></div>` + lockNote + head + note + qcPickTable(Dl, editing), foot, true);
+  openSheet(editing ? `Edit ${esc(S.qcPlatform)} pick list` : `${esc(S.qcPlatform)} pick list for Tropicana${L ? " · sent" : ""}`, `<div id="xfer-confirm"></div>` + lockNote + (L && qcRunRow(L) ? `<div class="group">${qcRunRow(L)}</div>` : "") + head + note + qcPickTable(Dl, editing), foot, true);
 }
 ACT.qcPick = () => { S.qcLockView = null; showQCPick(false); };
 ACT.qcPickEdit = () => { if (S.qcLockView && qcLocks().some((l) => l.id === S.qcLockView)) { ACT.qcLockEdit(); return; } S.qcLockView = null; showQCPick(true); };
@@ -3236,7 +3236,7 @@ function qcLocksClean() {
 }
 function qcLocksHtml() {
   const list = qcLocks().filter((l) => l.platform === S.qcPlatform); if (!list.length) return "";
-  return `<div><div class="group-label"><span>Pick lists sent · stock held</span><span>${list.length}</span></div><div class="group">${list.map((l) => { const hq = l.rows.reduce((a, r) => a + (r.fromQC || 0), 0), ho = l.rows.reduce((a, r) => a + (r.fromOwn || 0), 0); return `<button class="row" data-act="qcLockOpen" data-id="${esc(l.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title mono clip" style="font-size:14.5px">${esc(l.pos.join(", "))}</div><div class="row-sub">Sent ${esc(fmtDT(l.at))}${l.via === "email" ? " by email" : ""} · ${nf(l.crates)} crates held: ${nf(hq)} QC stock${ho ? ` + ${nf(ho)} SahiReach stock` : ""}${l.dispatchOn ? " · dispatch " + esc(fmtDate(l.dispatchOn)) : ""}</div></span><span class="row-end"><span class="pill plain tint">Locked</span>${ic("chevR", "sm chev")}</span></button>`; }).join("")}</div></div>`;
+  return `<div><div class="group-label"><span>Pick lists sent · stock held</span><span>${list.length}</span></div><div class="group">${list.map((l) => { const hq = l.rows.reduce((a, r) => a + (r.fromQC || 0), 0), ho = l.rows.reduce((a, r) => a + (r.fromOwn || 0), 0); return `<button class="row" data-act="qcLockOpen" data-id="${esc(l.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title mono clip" style="font-size:14.5px">${esc(l.pos.join(", "))}</div><div class="row-sub">Sent ${esc(fmtDT(l.at))}${l.via === "email" ? " by email" : ""} · ${nf(l.crates)} crates held: ${nf(hq)} QC stock${ho ? ` + ${nf(ho)} SahiReach stock` : ""}${l.dispatchOn ? " · dispatch " + esc(fmtDate(l.dispatchOn)) : ""}</div></span><span class="row-end"><span class="pill plain tint">Locked</span>${ic("chevR", "sm chev")}</span></button>${qcRunRow(l)}`; }).join("")}</div></div>`;
 }
 ACT.qcLockOpen = (el) => { const L = qcLocks().find((l) => l.id === el.dataset.id); if (!L) return; S.qcLockView = L.id; S.qcPlatform = L.platform; showQCPick(false); };
 ACT.qcPickSent = () => {
@@ -8262,6 +8262,7 @@ ACT.tripForm = (el) => {
     const run2 = el && el.dataset && el.dataset.run2; /* distributor orders and Swiggy / Zepto POs that went on the same truck */
     if (run2) { const r = unloggedRuns().find((x) => x.key === run2); if (r) { r.orders.forEach((i) => { if (!T.orders.includes(i)) T.orders.push(i); }); r.qc.forEach((po) => { if (!T.qc.includes(po)) T.qc.push(po); }); if (T.orders.length) T.type = "GT"; } }
     if (ids) { T.orders = ids.split(",").filter(Boolean); const o = orderById(T.orders[0]); if (o && o.dispatched) T.date = o.dispatched.slice(0, 10); }
+    if (el && el.dataset && el.dataset.pos) { T.qc = el.dataset.pos.split(",").filter((po) => D.qcPOs.some((p) => p.po === po)); T.date = el.dataset.date || T.date; } /* from a sent Swiggy / Zepto pick list */
     if (T.orders.length === 0 && T.qc.length) T.type = "QC";
     const plan = tripPlanOf(T);
     if (plan) { const p = Object.assign(planTrip(plan), { orders: T.orders, qc: T.qc }); T.runOrder = runStops(p).map((s) => s.id); T.stopOrder = runStopKeys(p); }
@@ -11875,6 +11876,15 @@ function tripRunHtml(T) {
 function orderRunHtml(o) {
   if (o.status !== "Dispatched" && o.status !== "Pending") return ""; const t = tripAny(orderTripId(o)), r = t && runOf(t.id); if (!t || t.selfPickup || (t.planned && (!r || r.stopped_at)) || (!r && (!runCan() || daysBetween(t.date, ymd(NOW())) > 3))) return "";
   return `<div class="group"><button class="row" data-act="runSheet" data-trip="${esc(t.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title">${r ? "This order's truck" : "Send this trip to the driver"}</div><div class="row-sub">${r ? `${esc(r.info.driver || "Driver")}` : "A link with the stops, maps and phone numbers"}</div></span><span class="row-end">${r ? runPill(r) : ""}${ic("chevR", "sm chev")}</span></button></div>`;
+}
+/* a sent Swiggy / Zepto pick list: send it to a driver, or open the link already made */
+function qcRunRow(l) {
+  const t = logi().trips.find((x) => (x.qc || []).some((po) => l.pos.includes(po))), held = t ? "" : l.pos.map((po) => runHeld(D.qcPOs.find((p) => p.po === po))).find(Boolean) || "", id = t ? t.id : held, r = runOf(id);
+  const row = (attrs, title, sub, end) => `<button class="row" ${attrs}><span class="attn-ic ${r && runState(r).all ? "good" : "tint"}">${ic("phone")}</span><span class="grow" style="min-width:0"><div class="row-title" style="color:var(--tint)">${title}</div><div class="row-sub" style="white-space:normal">${sub}</div></span><span class="row-end">${end || ""}${ic("chevR", "sm chev")}</span></button>`;
+  if (t && t.selfPickup) return CAN_EDIT ? row(`data-act="tripForm" data-id="${esc(t.id)}"`, "Self pickup, no driver link", "Your own driver is taking it? Tap to change the trip") : "";
+  if (r) return row(`data-act="runSheet" data-trip="${esc(id)}"`, "Driver's link and delivery", `${esc(r.info.driver || "Driver")}${r.stopped_at ? " · link stopped" : r.finished_at ? ` · finished ${fmtTime(r.finished_at)}` : r.km_start != null ? ` · started at ${nf(r.km_start, 0)} km` : r.opened_at ? " · link opened" : " · link not opened yet"}`, runPill(r));
+  if (!runCan()) return "";
+  return id ? row(`data-act="runSheet" data-trip="${esc(id)}"`, "Send to the driver", "The trip is logged. Make the link with the map and phone number") : row(`data-act="tripForm" data-send="1" data-pos="${esc(l.pos.join(","))}" data-date="${esc(l.dispatchOn || String(l.at || "").slice(0, 10))}"`, "Send to the driver", "A link with the map, the phone number and what to unload");
 }
 /* quick commerce: the driver has delivered, but the POs are still open here (that step moves the stock) */
 function runQcHtml(pl) {
