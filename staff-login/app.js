@@ -982,7 +982,7 @@ VIEWS.home = () => {
     ${dataUpdateBanner()}
     ${priceNudgeHome()}
     <div><div class="group-label"><span>Needs attention today</span></div><div class="attn">${attention(facts).map((a) => `<button class="attn-card" data-act="${a.act || "nav"}" data-to="${a.go || ""}"><span class="attn-ic ${a.cls}">${ic(a.ic)}</span><span class="grow"><div class="attn-title">${esc(a.title)}</div><div class="attn-sub">${esc(a.sub)}</div></span>${ic("chevR", "sm dim")}</button>`).join("")}</div></div>
-    <div class="sec-head"><div><div class="section-title">Sales</div><div class="section-sub">Excluding GST · distributor orders count on their dispatch date (orders not yet dispatched are left out), Swiggy and Zepto on their delivery date</div></div></div>
+    <div class="sec-head"><div><div class="section-title">Sales</div><div class="section-sub">Excluding GST · distributor orders count on their dispatch date (orders not yet dispatched are left out), Swiggy and Zepto on their delivery date</div></div>${dxBtn("all")}</div>
     ${filterBar(R)}
     <div class="card hero"><div class="hero-left"><div class="tile-label">Net sales · ${esc(R.label)}${filterNote ? " · " + esc(filterNote) : ""}</div><div class="hero-figure">₹${lakh(cur.net)}<small>lakh</small></div>${deltaChip(chgTxt(cur.net, prev.net, cmp))}<div class="tile-sub" style="margin-top:6px">${R.pFrom ? `${esc(cmp.replace(/^the /, "The "))}: ₹${lakh(prev.net)} L` : `Since ${fmtDate(R.from)} ${R.from.slice(0, 4)}`}${pace}${fullM ? ` · ${esc(prevMonth)} ended at ₹${lakh(prevFull.net)} L${prevFull.net > 0 ? `, you are at ${pct(cur.net / prevFull.net, 0)} of it` : ""}` : ""}</div></div>
       <div class="hero-right">${n > 1 ? `<div class="legend" style="margin:4px 0 6px 34px"><span><i class="kl" style="background:var(--s-gt)"></i>${esc(R.label)}</span>${R.pFrom ? `<span><i class="kl" style="background:var(--s-prev)"></i>${esc(fullM ? prevCol : cmp.replace(/^the /, ""))}</span>` : ""}<span class="dim">Cumulative ₹ lakh</span></div>${S.chartMode.line === "table" ? `<div style="overflow:auto;max-height:240px">${lineTable}</div>` : lineChart(lineData)}` : `<div class="legend" style="margin:8px 0 10px">Today so far, by channel</div>${bars(barRows)}`}</div></div>
@@ -1108,7 +1108,129 @@ ACT.drill = (el) => {
     const g = Object.values(groupBy(cur.facts.filter((f) => f.product && f.kind !== "note"), (f) => f.sap || f.product)).sort((a, b) => b.value - a.value);
     body = tbl(["Product", "Crates", "Sales", "Stock (crates)"], g.map((x) => { const st = stockBySap[x.key]; return [esc(shortName((catBySap[x.key] || stockBySap[x.key] || qcBySap[x.key] || { name: x.key }).name)), nf(x.crates, 1), rs(x.value), st && st.upc ? nf(st.ea / st.upc, 1) : "–"]; }));
   }
-  openSheet(esc(title), `<div class="card card-pad"><div class="tile-label">${esc(R.label)}${S.dash.ch !== "all" ? " · " + esc(DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1]) : ""}${S.dash.district !== "all" ? " · " + esc(S.dash.district) : ""}</div><div class="hero-figure" style="font-size:40px">${big}</div><div class="tile-sub">${esc(sub)}</div></div><div class="group-label" style="padding-bottom:0"><span>What is behind this number</span></div>${body}`, "", true);
+  openSheet(esc(title), `<div class="card card-pad"><div class="tile-label">${esc(R.label)}${S.dash.ch !== "all" ? " · " + esc(DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1]) : ""}${S.dash.district !== "all" ? " · " + esc(S.dash.district) : ""}</div><div class="hero-figure" style="font-size:40px">${big}</div><div class="tile-sub">${esc(sub)}</div></div><div class="group-label" style="padding-bottom:0"><span>What is behind this number</span></div>${body}`, `${dxBtn(k)}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
+};
+/* ===== EXCEL FOR EVERY NUMBER ON THE DASHBOARD =====
+   Each pop-up downloads the records behind it, down to invoice and product, for the period and filters chosen; "Download
+   Excel" beside Sales gives all of them in one file. Profit, TOD and cost are only in the owner's and viewer's files. */
+const DX_NUM = "#,##0", DX_DEC = "#,##0.0#", DX_RS = '"₹"#,##0.00', DX_PCT = "0.0%", DX_DATE = "dd-mmm-yyyy";
+const dxDay = (d) => (d ? { v: ilSerial(String(d).slice(0, 10)), t: "n" } : "");
+const dxWho = (f) => (f.ch === "gt" ? f.dist : CH_LABEL[f.ch]), dxPcs = (f) => (f.sap ? f.crates * (pcsPerCrate(f.sap) || 0) : 0), dxDistrict = (f) => (f.ch === "gt" ? districtOf(f.dist) : "Quick commerce");
+/* cols: [heading, width, number format, add up?, "money" (owner and viewer only)] */
+function dxSheet(name, title, cols, rows, o = {}) {
+  const keep = cols.map((c, i) => (c[4] && !MIS_FULL ? -1 : i)).filter((i) => i >= 0), C = keep.map((i) => cols[i]), val = (c) => (c && typeof c === "object" ? c.v : c);
+  const foot = rows.length && C.some((c) => c[3]) ? keep.map((i, j) => (cols[i][3] ? rows.reduce((a, x) => a + (+val(x[i]) || 0), 0) : j ? "" : "Total")) : null;
+  return { name, title, sub: o.sub, sum: (o.sum || []).filter((x) => !x[4] || MIS_FULL), head: C.map((c) => ({ t: c[0], z: c[2], r: c[2] && c[2] !== DX_DATE ? 1 : 0 })), widths: C.map((c) => c[1]), rows: rows.map((x) => keep.map((i) => (x[i] == null ? "" : x[i]))), foot };
+}
+const dxReal = (F) => (MIS_FULL ? F : F.filter((f) => f.kind !== "todx"));
+function dxInvoices(F, est, name = "Invoices", title = "Orders and invoices") {
+  const g = {}; dxReal(F).forEach((f) => { const k = [f.ch, f.dist, f.kind, f.ref].join("|"), x = (g[k] = g[k] || { f, date: f.date, cr: 0, pcs: 0, v: 0, tod: 0, gp: 0, n: 0 }); x.cr += f.crates; x.pcs += dxPcs(f); x.v += f.value; x.tod += f.ch === "gt" ? f.tod : 0; x.gp += factGP(f, est); x.n++; if (f.date > x.date) x.date = f.date; });
+  const L = Object.values(g).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(a.f.ref) < String(b.f.ref) ? 1 : -1));
+  return dxSheet(name, title, [["Date", 13, DX_DATE], ["Type", 12], ["Number", 23], ["Distributor / platform", 34], ["District", 18], ["Lines", 8, DX_NUM, 1], ["Crates", 11, DX_DEC, 1], ["Pieces", 11, DX_NUM, 1], ["Sales excl. GST", 16, DX_RS, 1], ["TOD", 13, DX_RS, 1, "money"], ["Gross profit", 15, DX_RS, 1, "money"], ["Margin", 9, DX_PCT, 0, "money"]],
+    L.map((x) => [dxDay(x.date), refLabel(x.f), x.f.ref || "", dxWho(x.f), dxDistrict(x.f), x.n, x.cr, Math.round(x.pcs), x.v, x.tod || "", x.gp, x.v > 0 && x.v + x.tod > 0 ? x.gp / (x.v + x.tod) : ""]));
+}
+function dxLines(F, est) {
+  const L = dxReal(F).slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(a.ref) < String(b.ref) ? 1 : String(a.ref) > String(b.ref) ? -1 : 0));
+  return dxSheet("Product lines", "Every product on every order, invoice and PO", [["Date", 13, DX_DATE], ["Type", 12], ["Number", 23], ["Distributor / platform", 34], ["District", 18], ["Product", 44], ["SAP code", 11], ["Crates", 11, DX_DEC, 1], ["Pieces", 11, DX_NUM, 1], ["Sales excl. GST", 16, DX_RS, 1], ["TOD", 13, DX_RS, 1, "money"], ["Gross profit", 15, DX_RS, 1, "money"]],
+    L.map((f) => [dxDay(f.date), refLabel(f), f.ref || "", dxWho(f), dxDistrict(f), f.product || (f.sap ? prodName(f.sap) : ""), f.sap || "", f.crates, Math.round(dxPcs(f)), f.value, f.ch === "gt" && f.tod ? f.tod : "", factGP(f, est)]));
+}
+function dxPOs(F) {
+  const g = Object.values(groupBy(F.filter((f) => f.ch !== "gt"), (f) => f.ref)).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.key < b.key ? 1 : -1));
+  return dxSheet("POs", "Swiggy and Zepto POs delivered", [["PO", 16], ["Platform", 11], ["PO date", 13, DX_DATE], ["Delivered", 13, DX_DATE], ["GRN date", 13, DX_DATE], ["Crates accepted", 11, DX_DEC, 1], ["Pieces ordered", 11, DX_NUM, 1], ["Pieces delivered", 11, DX_NUM, 1], ["Pieces accepted", 11, DX_NUM, 1], ["Fill rate", 9, DX_PCT], ["PO value excl. GST", 16, DX_RS, 1], ["Value accepted excl. GST", 16, DX_RS, 1]],
+    g.map((x) => { const p = D.qcPOs.find((q) => q.po === x.key) || {}; return [x.key, p.platform || "", dxDay(p.date), dxDay(x.last), dxDay(p.grnOn), x.crates, p.pcs || 0, p.pcsDelivered || 0, p.pcsAccepted || 0, p.pcs ? (p.pcsAccepted || 0) / p.pcs : "", p.value || 0, x.value]; }));
+}
+function dxPOLines(F) {
+  const pos = new Set(F.filter((f) => f.ch !== "gt").map((f) => f.ref)), L = D.qcPOs.filter((p) => pos.has(p.po)).sort((a, b) => (a.deliveredOn < b.deliveredOn ? 1 : -1)).flatMap((p) => (qcLinesByPO[p.po] || []).map((l) => ({ p, l })));
+  return dxSheet("PO lines", "Every product on those POs", [["PO", 16], ["Platform", 11], ["Delivered", 13, DX_DATE], ["Product", 44], ["SAP code", 11], ["Rate per piece", 12, DX_RS], ["Pieces ordered", 11, DX_NUM, 1], ["Pieces delivered", 11, DX_NUM, 1], ["Pieces accepted", 11, DX_NUM, 1], ["Value accepted excl. GST", 16, DX_RS, 1]],
+    L.map(({ p, l }) => [p.po, p.platform, dxDay(p.deliveredOn), l.product || "", l.sap || "", l.price != null ? +l.price : "", l.pcs || 0, l.delivered || 0, l.accepted || 0, (l.accepted || 0) > 0 ? (l.valueAccepted != null ? l.valueAccepted : l.accepted * l.price) : 0]));
+}
+function dxDists() {
+  const A = seeAllData("dist"), le = distLastSale(A.H.facts);
+  return dxSheet("Distributors", "Distributors", [["Distributor", 36], ["District", 18], ["Orders", 9, DX_NUM, 1], ["Crates", 11, DX_DEC, 1], ["Pieces", 11, DX_NUM, 1], ["Sales excl. GST", 16, DX_RS, 1], [A.cmp ? "Sales, " + A.cmp : "Before", 16, DX_RS, 1], ["Change", 10, DX_PCT], ["Last bought", 13, DX_DATE], ["Status", 11]],
+    A.rows.map((x) => [x.key, districtOf(x.key), x.refs.size, x.crates, Math.round(x.pcs || 0), x.value, x.prevV || 0, x.prevV > 0 ? x.value / x.prevV - 1 : "", dxDay(le[x.key]), x.idle ? (x.prev > 0 ? "Stopped" : "No sales") : "Buying"]));
+}
+function dxProds(F, est, days) {
+  const gp = {}; F.forEach((f) => { const k = f.sap || f.product; gp[k] = (gp[k] || 0) + factGP(f, est); });
+  const g = Object.values(groupBy(F.filter((f) => f.product && f.kind !== "note"), (f) => f.sap || f.product)).sort((a, b) => b.value - a.value);
+  return dxSheet("Products", "Products sold (credit and debit notes are on the Invoices sheet)", [["Product", 44], ["SAP code", 11], ["Crates", 11, DX_DEC, 1], ["Pieces", 11, DX_NUM, 1], ["Sales excl. GST", 16, DX_RS, 1], ["In stock today, crates", 12, DX_DEC], ["Days of stock", 10, DX_NUM]],
+    g.map((x) => { const st = stockBySap[x.key], dl = daysOfStock(x.key, x.crates, days); return [prodName(x.key), x.key, x.crates, Math.round(x.pcs || 0), x.value, st && st.upc ? st.ea / st.upc : "", dl != null && dl >= 0 ? Math.round(dl) : ""]; }));
+}
+function dxAreas(F) {
+  return dxSheet("Districts", "Districts and platforms", [["District / platform", 28], ["Crates", 12, DX_DEC, 1], ["Pieces", 12, DX_NUM, 1], ["Sales excl. GST", 17, DX_RS, 1]], Object.values(groupBy(F.filter((f) => f.kind !== "todx"), (f) => (f.ch === "gt" ? districtOf(f.dist) : CH_LABEL[f.ch]))).sort((a, b) => b.value - a.value).map((x) => [x.key, x.crates, Math.round(x.pcs || 0), x.value]));
+}
+function dxGP(F, est, keyFn, nameFn, name, title, h) {
+  const g = {}; F.forEach((f) => { const k = keyFn(f); const x = (g[k] = g[k] || { k, v: 0, tod: 0, gp: 0 }); x.v += f.value; x.tod += f.ch === "gt" ? f.tod : 0; x.gp += factGP(f, est); });
+  return dxSheet(name, title, [[h, 44], ["Sales excl. GST", 17, DX_RS, 1], ["TOD", 15, DX_RS, 1, "money"], ["Gross profit", 16, DX_RS, 1, "money"], ["Margin", 10, DX_PCT, 0, "money"]], Object.values(g).sort((a, b) => b.gp - a.gp).map((x) => [nameFn(x.k), x.v, x.tod || "", x.gp, x.v + x.tod > 0 ? x.gp / (x.v + x.tod) : ""]));
+}
+/* crates asked for and not supplied, on orders dispatched in the period */
+function dxMissed(R) {
+  const ds = S.dash.district, L = D.oos.map((o) => { const ord = orderById(o.id); return { o, d: ord && ord.status === "Dispatched" && ord.dispatched ? ord.dispatched.slice(0, 10) : "" }; }).filter(({ o, d }) => typeof o.missed === "number" && d && d >= R.from && d <= R.to && (ds === "all" || districtOf(o.dist) === ds)).sort((a, b) => (a.d < b.d ? 1 : -1));
+  return dxSheet("Missed", "Crates asked for and not supplied", [["Dispatched", 13, DX_DATE], ["Order", 23], ["Distributor", 34], ["District", 18], ["Product", 44], ["Missed crates", 11, DX_DEC, 1], ["Value excl. GST", 16, DX_RS, 1], ["Reason", 30]], L.map(({ o, d }) => [dxDay(d), o.id, o.dist, districtOf(o.dist), o.product || "", o.missed, typeof o.value === "number" ? o.value : "", o.reason || ""]));
+}
+function dxO2D(R) {
+  const ds = S.dash.district, L = D.orders.filter((o) => o.status === "Dispatched" && o.dispatched && o.dispatched.slice(0, 10) >= R.from && o.dispatched.slice(0, 10) <= R.to && (ds === "all" || districtOf(o.dist) === ds)).sort((a, b) => (a.dispatched < b.dispatched ? 1 : -1));
+  return dxSheet("Order to dispatch", "From saving the order to the truck leaving", [["Order", 23], ["Distributor", 34], ["District", 18], ["Saved", 20], ["Dispatched", 20], ["Days", 9, DX_DEC], ["Crates", 11, DX_DEC, 1], ["Sales excl. GST", 16, DX_RS, 1]], L.map((o) => [o.id, o.dist, districtOf(o.dist), fmtDT(o.time), fmtDT(o.dispatched), Math.round(((toDate(o.dispatched) - toDate(o.time)) / 864e5) * 100) / 100, o.crates || 0, o.value || 0]));
+}
+function dxStock() {
+  const L = D.stock.map((x) => ({ n: x.name, sap: x.sap, cat: x.cat || "Other", pool: "SahiReach", ea: x.ea || 0, cr: x.upc ? (x.ea || 0) / x.upc : 0 })).concat(D.qcStock.map((q) => ({ n: q.name, sap: q.sap, cat: q.cat || "Other", pool: "Quick commerce", ea: (q.crates || 0) * (q.upc || 0), cr: q.crates || 0 }))).filter((x) => x.ea).map((x) => ({ ...x, uc: unitCost(x.sap) })).sort((a, b) => b.ea * (b.uc || 0) - a.ea * (a.uc || 0));
+  return dxSheet("Stock", "Stock on hand, at cost", [["Product", 44], ["SAP code", 11], ["Type", 22], ["Stock of", 16], ["Crates", 11, DX_DEC, 1], ["Boxes", 11, DX_NUM, 1], ["SS rate per box", 14, DX_RS, 0, "money"], ["Value at cost", 17, DX_RS, 1, "money"]], L.map((x) => [x.n, x.sap, x.cat, x.pool, x.cr, x.ea, x.uc != null ? x.uc : "No rate", x.ea * (x.uc || 0)]), { sub: `As on ${dmyOf(ymd(NOW()))} · at the SS rate · orders already saved are taken off` });
+}
+function dxPur(R) {
+  const P = purStats(R.from, R.to, "all"), $ = (c) => (SEE_MONEY ? c : []);
+  return [dxSheet("Purchases", "Purchases from Hangyo", [["Invoice date", 13, DX_DATE], ["Invoice", 20], ["Lines", 8, DX_NUM, 1], ["Crates", 11, DX_DEC, 1], ["Boxes", 11, DX_NUM, 1]].concat($([["Value excl. GST", 17, DX_RS, 1]])), P.inv.map((x) => [dxDay(x.date), x.inv || "", x.lines.length, x.crates, x.boxes].concat($([x.value])))),
+    dxSheet("Purchase lines", "Every product on those invoices", [["Invoice date", 13, DX_DATE], ["Invoice", 20], ["Product", 44], ["SAP code", 11], ["Crates", 11, DX_DEC, 1], ["Boxes", 11, DX_NUM, 1]].concat($([["Value excl. GST", 17, DX_RS, 1]])), P.inv.flatMap((x) => x.lines.map((l) => [dxDay(x.date), x.inv || "", l.product, l.sap || "", +l.crates || 0, +l.ea || 0].concat($([+l.value || 0])))))];
+}
+function dxSummary(H) {
+  const { R, cur, prev } = H, gt = S.dash.ch === "all" || S.dash.ch === "gt", qc = S.dash.ch !== "gt" && S.dash.district === "all", L = [], add = (n, a, b, z, m) => L.push([n, a == null ? "" : { v: a, z }, R.pFrom && b != null ? { v: b, z } : "", R.pFrom && b > 0 && a != null && z !== DX_PCT ? a / b - 1 : "", m]);
+  add("Net sales excl. GST", cur.net, prev.net, DX_RS);
+  if (gt) add("Distributor sales (GT)", cur.gt, prev.gt, DX_RS);
+  if (qc) { if (S.dash.ch !== "zepto") add("Swiggy", cur.swiggy, prev.swiggy, DX_RS); if (S.dash.ch !== "swiggy") add("Zepto", cur.zepto, prev.zepto, DX_RS); }
+  add("Crates moved", cur.crates, prev.crates, DX_DEC);
+  if (gt) { add("Orders and invoices, distributors", cur.orders.size, prev.orders.size, DX_NUM); add("Active distributors", cur.dists.size, prev.dists.size, DX_NUM); add("Fill rate, distributors (crates)", cur.fillGT, prev.fillGT, DX_PCT); add("Crates missed", cur.missed, prev.missed, DX_DEC); add("Order to dispatch, average days", cur.o2dAvg, prev.o2dAvg, DX_DEC); }
+  if (qc) { add("POs delivered", cur.qcDeliveries.size, prev.qcDeliveries.size, DX_NUM); add("Fill rate, quick commerce (pieces)", cur.fillQC, prev.fillQC, DX_PCT); }
+  if (MIS_FULL) { add("Gross profit, TOD included", cur.gp, prev.gp, DX_RS); add("Gross margin", cur.margin, prev.margin, DX_PCT); }
+  return dxSheet("Summary", "Dashboard", [["", 40], [R.label, 20, DX_DEC], [R.cmpLabel ? R.cmpLabel.replace(/^./, (c) => c.toUpperCase()) : "Before", 22, DX_DEC], ["Change", 12, DX_PCT]], L);
+}
+function dxMonths(H) {
+  const M = monthsSeries(H.facts);
+  return dxSheet("Months", "Sales by month, all months on record", [["Month", 20], ["Distributors", 17, DX_RS, 1], ["Swiggy", 17, DX_RS, 1], ["Zepto", 17, DX_RS, 1], ["Net excl. GST", 18, DX_RS, 1]], M.map((x) => [`${MONTH_LONG[+x.k.slice(5) - 1]} ${x.k.slice(0, 4)}${x.label.endsWith("*") ? " (so far)" : ""}`, x.gt, x.swiggy, x.zepto, x.net]), { sub: "All months, with the channel and district chosen on the dashboard" });
+}
+/* what a download holds: k is the tile tapped, "all" for the whole dashboard, or a distributor / product */
+function dashBook(k, key0) {
+  const H = homeData(), { R, cur } = H, est = gpEstRate(cur), F = cur.facts, gt = F.filter((f) => f.ch === "gt"), qc = F.filter((f) => f.ch !== "gt");
+  const prodK = (f) => f.sap || f.product || "Other (notes and TOD)", whoGP = () => dxGP(F, est, dxWho, (x) => x, "By distributor", "Gross profit by distributor and platform", "Distributor / platform"), prodGP = () => dxGP(F, est, prodK, (x) => prodName(x), "By product", "Gross profit by product", "Product");
+  let title, sheets;
+  if (k === "dist") { const isQC = key0 === "Swiggy" || key0 === "Zepto", G = F.filter((f) => (isQC ? CH_LABEL[f.ch] === key0 : f.ch === "gt" && f.dist === key0)); title = key0; sheets = (isQC ? [dxPOs(G), dxPOLines(G)] : [dxInvoices(G, est), dxLines(G, est)]).concat([dxProds(G, est, R.days)]); }
+  else if (k === "prod") { const G = F.filter((f) => (f.sap || f.product) === key0 && f.kind !== "note"); title = prodLabel(key0); sheets = [dxGP(G, est, dxWho, (x) => x, "Who bought it", "Who bought it", "Distributor / platform"), dxLines(G, est)]; }
+  else if (k === "gt" || k === "active") { title = k === "gt" ? "Distributor sales" : "Active distributors"; sheets = [dxDists(), dxInvoices(gt, est), dxLines(gt, est)]; }
+  else if (k === "qc") { title = "Quick commerce sales"; sheets = [dxPOs(F), dxPOLines(F), dxProds(qc, est, R.days)]; }
+  else if (k === "crates") { title = "Crates moved"; sheets = [dxAreas(F), dxInvoices(F, est), dxLines(F, est)]; }
+  else if (k === "gp") { title = "Gross profit"; sheets = [whoGP(), prodGP(), dxInvoices(F, est)]; }
+  else if (k === "fill") { title = "Fill rate"; sheets = (S.dash.ch === "all" || S.dash.ch === "gt" ? [dxMissed(R)] : []).concat(qc.length ? [dxPOs(F), dxPOLines(F)] : []); if (!sheets.length) sheets = [dxPOs(F)]; }
+  else if (k === "o2d") { title = "Order to dispatch"; sheets = [dxO2D(R)]; }
+  else if (k === "stock") { title = "Stock at cost"; sheets = [dxStock()]; }
+  else if (k === "purchases") { title = "Purchases"; sheets = dxPur(R); }
+  else if (k === "all") {
+    title = "Dashboard"; const g = S.dash.ch === "all" || S.dash.ch === "gt", q = S.dash.ch !== "gt" && S.dash.district === "all";
+    sheets = [dxSummary(H), dxMonths(H), dxAreas(F)].concat(g ? [dxDists()] : [], [dxProds(F, est, R.days), dxInvoices(F, est)], q ? [dxPOs(F), dxPOLines(F)] : [], [dxLines(F, est)], g ? [dxMissed(R)] : [], MIS_FULL ? [whoGP(), prodGP()] : []);
+    sheets.forEach((x) => { if (x.name.startsWith("By ")) x.name = "Profit " + x.name.toLowerCase(); });
+  } else { title = "Products"; sheets = [dxProds(F, est, R.days), dxLines(F, est)]; }
+  const note = [S.dash.ch !== "all" ? DASH_CHANNELS.find((c) => c[0] === S.dash.ch)[1] : "", S.dash.district !== "all" ? S.dash.district : ""].filter(Boolean).join(" · "), sub = `${R.label} (${dmyOf(R.from)} to ${dmyOf(R.to)})${note && k !== "purchases" ? " · " + note : ""} · excluding GST · ${CO.name || "SahiReach LLP"}`;
+  return { title, label: k === "stock" ? "" : R.label, sheets: sheets.map((x) => ({ ...x, sub: x.sub || sub })) };
+}
+const dxCan = (k) => MIS_FULL || (k !== "gp" && k !== "stock");
+const dxBtn = (k, v) => (dxCan(k) ? `<button class="btn btn-secondary" data-act="dashXl" data-k="${esc(k)}"${v != null ? ` data-v="${esc(v)}"` : ""}>${ic("doc", "sm")} Download Excel</button>` : "");
+ACT.dashXl = async (el) => {
+  const k = el.dataset.k; if (!dxCan(k)) return; el.disabled = true;
+  try { await loadScriptOnce(XLSXS_SRC, () => !!(window.XLSX && window.XLSX.style_version)); }
+  catch (e) { el.disabled = false; toast("Could not prepare the Excel file. Check your internet and try again.", "alert"); return; }
+  try {
+    const X = window.XLSX, B = dashBook(k, el.dataset.v), wb = X.utils.book_new(), clean = (t) => String(t).replace(/[^\w\s&().-]/g, " ").replace(/\s+/g, " ").trim();
+    B.sheets.forEach((x) => { const L = ilLedgerRows(x.title, x.sub, x.sum, x.head, x.rows.length ? x.rows : [["Nothing in this period"].concat(x.head.slice(1).map(() => ""))], x.foot), ws = ilSheet(X, L.rows, x.widths, L.merges); if (x.rows.length) ws["!autofilter"] = { ref: X.utils.encode_range({ s: { r: L.hr, c: 0 }, e: { r: L.hr + x.rows.length, c: x.head.length - 1 } }) }; X.utils.book_append_sheet(wb, ws, x.name); });
+    X.writeFile(wb, `${clean(`SahiReach ${B.title} ${B.label}`).slice(0, 90)} ${dmyOf(ymd(NOW()))}.xlsx`, { compression: true, cellStyles: true });
+    logActivity("Dashboard Excel downloaded", B.title, B.label || "Today"); toast("Excel downloaded", "doc");
+  } catch (e) { console.error(e); toast("Could not make the Excel: " + e.message, "alert"); }
+  el.disabled = false;
 };
 /* ---- gross profit per line of sale ---- */
 const gpEstRate = (s) => (s && s.noCost ? s.gpEst / s.noCost : 0);
@@ -1264,7 +1386,7 @@ ACT.whyDist = (el) => {
   openSheet(esc(k), `${!isQC && !F.length ? `<div class="banner warn">${ic("alert", "sm")}<div>No sales to this distributor in ${esc(R.label)}. ${lastB ? `Last bought on ${fmtDate(lastB)} (${daysBetween(lastB, ymd(NOW()))} days ago).` : "No sales on record yet."}${pSales > 0 ? ` Bought ${rs(pSales)} in ${esc(R.cmpLabel || "the period before")}.` : ""}</div></div>` : ""}<div class="tiles" style="grid-template-columns:repeat(${SEE_MONEY ? 3 : 2},minmax(0,1fr))"><div class="tile"><div class="tile-label">Sales · ${esc(R.label)}</div><div class="tile-value">${rs(sales)}</div><div>${pSales > 0 ? growthChip(sales / pSales - 1) : ""}</div><div class="tile-sub">${R.pFrom ? `${esc(R.cmpLabel)}: ${rs(pSales)}` : ""}</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Gross profit</div><div class="tile-value">${rs(gp)}</div><div class="tile-sub">Margin ${m != null ? pct(m, 1) : "–"}${tod ? ` · TOD ${rs(tod)}` : ""}${isQC ? ` · at ${pct(QC_GP_RATE, 0)}` : ""}</div></div>` : ""}<div class="tile"><div class="tile-label">Crates</div><div class="tile-value">${nf(sum(F, (f) => f.crates), 1)}</div><div class="tile-sub">${refs.length} ${isQC ? "PO" : "order"}${refs.length === 1 ? "" : "s"} or invoices</div></div></div>
     <div><div class="group-label"><span>${isQC ? "POs delivered" : "Orders and invoices"}</span><span>tap an order to open it</span></div>${whyTable(["Date · reference", "Crates", "Sales", "TOD", "Gross profit"], refs.map(refRow), ["Total", nf(sum(F, (f) => f.crates), 1), rs(sales), tod ? rs(tod) : "–", rs(gp)])}</div>
     <div><div class="group-label"><span>By product</span><span>tap a product</span></div>${whyTable(["Product", "Crates", "Sales", "Gross profit", "Margin"], prods.map(pRow))}</div>`,
-    `${whyBack()}${d ? `<button class="btn btn-secondary" data-act="distSheet" data-name="${esc(d.name)}">Distributor details</button>` : ""}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
+    `${whyBack()}${F.length ? dxBtn("dist", k) : ""}${d ? `<button class="btn btn-secondary" data-act="distSheet" data-name="${esc(d.name)}">Distributor details</button>` : ""}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
 };
 ACT.whyProd = (el) => {
   if (el.dataset.from === "home") S.seeKind = null;
@@ -1280,7 +1402,7 @@ ACT.whyProd = (el) => {
     <div class="tiles" style="grid-template-columns:repeat(${SEE_MONEY ? 3 : 2},minmax(0,1fr))"><div class="tile"><div class="tile-label">Sales · ${esc(R.label)}</div><div class="tile-value">${rs(sales)}</div><div>${pSales > 0 ? growthChip(sales / pSales - 1) : ""}</div><div class="tile-sub">${R.pFrom ? `${esc(R.cmpLabel)}: ${rs(pSales)}` : ""}</div></div>${SEE_MONEY ? `<div class="tile"><div class="tile-label">Gross profit</div><div class="tile-value">${rs(gp)}</div><div class="tile-sub">Margin ${m != null ? pct(m, 1) : "–"}${tod ? ` · TOD ${rs(tod)}` : ""}</div></div>` : ""}<div class="tile"><div class="tile-label">Crates sold</div><div class="tile-value">${nf(crates, 1)}</div><div class="tile-sub">${st && st.upc ? `${nf(st.ea / st.upc, 1)} in stock${dl != null ? " · " + nf(dl, 0) + " days" : ""}` : "Not stocked"}</div></div></div>
     <div><div class="group-label"><span>Who bought it</span><span>tap a distributor</span></div>${whyTable(["Distributor", "Crates", "Sales", "Gross profit", "Margin"], ds.map(dRow), ["Total", nf(crates, 1), rs(sales), rs(gp), m != null ? pct(m, 1) : "–"])}</div>
     <div><div class="group-label"><span>Every sale</span><span>${lines.length}</span></div>${whyTable(["Date · who · reference", "Crates", "Sales", "Gross profit"], lines.map(lRow))}</div>`,
-    `${whyBack()}${stockBySap[k] || catBySap[k] ? `<button class="btn btn-secondary" data-act="productSheet" data-sap="${esc(k)}">Product details</button>` : ""}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
+    `${whyBack()}${F.length ? dxBtn("prod", k) : ""}${stockBySap[k] || catBySap[k] ? `<button class="btn btn-secondary" data-act="productSheet" data-sap="${esc(k)}">Product details</button>` : ""}<button class="btn btn-primary" data-act="closeSheet">Done</button>`, true);
 };
 
 /* ===== SALES UPDATE FOR THE TEAM (WhatsApp) =====
@@ -6746,7 +6868,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel ordAll ordCopy ordExcel inbType inbVType qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("dashXl runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel ordAll ordCopy ordExcel inbType inbVType qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
