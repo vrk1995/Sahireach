@@ -11700,7 +11700,7 @@ function runBody() {
 }
 /* days the link works: counted from the delivery day when the trip goes later */
 const runDays = (t) => Math.min(14, (+S.run.days || 2) + (t.planned ? Math.max(0, daysBetween(ymd(NOW()), S.run.date || t.date)) : 0));
-const runUntil = (t) => `Works until <b>${fmtDT(iso(new Date(NOW().getTime() + runDays(t) * 864e5)))}</b>. It also ends as soon as the driver finishes the trip by entering the ending km.`;
+const runUntil = (t) => `Works until <b>${fmtDT(iso(new Date(NOW().getTime() + runDays(t) * 864e5)))}</b>. It also ends as soon as the driver is back at the warehouse and enters the ending km.`;
 function runFoot() {
   const U = S.run, t = runTrip(), r = runOf(U.trip), s = r ? runState(r) : null, can = runCan() && !!t;
   if (!can) return `<button class="btn btn-secondary" data-act="closeSheet">Close</button>`;
