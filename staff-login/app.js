@@ -882,6 +882,7 @@ function attention(facts) {
   if (bis.length) out.push({ ic: "box", cls: "good", act: "backInStock", title: `${bis.length} distributor${bis.length > 1 ? "s" : ""} waiting for stock that is back`, sub: [...new Set(bis.flatMap((g) => g.items.map((i) => shortName(i.name).split("(")[0].trim())))].slice(0, 2).join(", ") + " · tap to let them know" });
   { const pb = pendingBack(); if (pb.length) out.push({ ic: "box", cls: "good", act: "pendingBackSheet", title: `${pb.length} pending order${pb.length > 1 ? "s" : ""} can get products that were out of stock`, sub: pb.slice(0, 2).map((g) => shortOf(g.o.dist)).join(", ") + " · tap to refresh the order" }); }
   if (typeof xferAttention === "function") out.push(...xferAttention());
+  { const L = ["Swiggy", "Zepto"].flatMap(runQcMarks); if (L.length) out.push({ ic: "truck", cls: "warn", act: "qcRunGo", title: `${[...new Set(L.map((x) => x.pl))].join(" and ")} delivered by the driver, POs still open`, sub: "Mark it delivered so stock and sales are right" }); }
   { const L = runNudges(), n = L.reduce((a, x) => a + x.os.length, 0); if (n) out.push({ ic: "truck", cls: "warn", go: "dispatch", title: `${n} order${n > 1 ? "s" : ""} left with the driver, not marked dispatched`, sub: [...new Set(L.flatMap((x) => x.os.map((o) => shortOf(o.dist))))].slice(0, 3).join(", ") + " · mark dispatched so stock and bills are right" }); }
   if (!SEE_MONEY) return out;
   { const L = kmAsks(); if (L.length) out.push({ ic: "truck", cls: "warn", go: "logistics", title: `${L.length} trip${L.length > 1 ? "s" : ""} with a starting km that does not match`, sub: L.slice(0, 2).map(({ t }) => fmtDate(t.date) + ": " + (t.sellers || "")).join(" · ") + " · choose the right one" }); }
@@ -2985,7 +2986,7 @@ function showQCPick(editing) {
     : `<button class="btn btn-secondary" data-act="qcPickEdit">${ic("pencil", "sm")} Edit</button><button class="btn btn-secondary" data-act="qcPickExcel">${ic("doc", "sm")} Excel</button><button class="btn btn-secondary" data-act="emailQCPick">${ic("arrowR", "sm")} Email</button><button class="btn btn-secondary" data-act="qcPickCopy">${ic("copy", "sm")} WhatsApp</button><button class="btn btn-secondary" data-act="qcPickSent">${ic("check", "sm")} Mark as sent</button><button class="btn btn-primary" data-act="qcDeliver" ${Dl.crates ? "" : "disabled"}>${ic("truck", "sm")} Mark delivered</button>`;
   openSheet(editing ? `Edit ${esc(S.qcPlatform)} pick list` : `${esc(S.qcPlatform)} pick list for Tropicana${L ? " · sent" : ""}`, `<div id="xfer-confirm"></div>` + lockNote + (L && qcRunRow(L) ? `<div class="group">${qcRunRow(L)}</div>` : "") + head + note + qcPickTable(Dl, editing), foot, true);
 }
-ACT.qcPick = () => { S.qcLockView = null; showQCPick(false); };
+ACT.qcPick = () => { S.qcLockView = null; S.qcDd = null; showQCPick(false); };
 ACT.qcPickEdit = () => { if (S.qcLockView && qcLocks().some((l) => l.id === S.qcLockView)) { ACT.qcLockEdit(); return; } S.qcLockView = null; showQCPick(true); };
 ACT.qcPickSave = () => {
   const ov = (S.qcOverride[S.qcPlatform] = S.qcOverride[S.qcPlatform] || {}), Dl = qcDelivery(); let n = 0;
@@ -3042,7 +3043,7 @@ ACT.qcPOSheet = (el) => {
 };
 ACT.qcDeliver = () => {
   const Dl = qcDelivery(), now = iso(NOW()); if (!Dl.crates) return;
-  const dd = S.qcDd && S.qcDd <= ymd(NOW()) ? S.qcDd : ymd(NOW()), dOn = dd === ymd(NOW()) ? now : dd + now.slice(10); S.qcDd = null; /* delivered on the chosen day */
+  const drv = S.qcDd ? "" : runQcDay(Dl.pos.map((p) => p.po)), dd = [S.qcDd, drv].find((d) => d && d <= ymd(NOW())) || ymd(NOW()), dOn = dd === ymd(NOW()) ? now : dd + now.slice(10); S.qcDd = null; /* delivered on the chosen day */
   S.qcDispatchOn = null;
   Dl.rows.forEach((r) => { const qc = qcBySap[r.sap], own = stockBySap[r.ownSap || ownSapFor(r.sap)]; if (qc) { qc.crates -= r.fromQC; qc.ea = qc.crates * (qc.upc || 1); } if (own && r.fromOwn) { own.ea -= r.fromOwn * own.upc; own.crates = own.ea / own.upc; } });
   Dl.pos.forEach((p) => { const sent = (qcLinesByPO[p.po] || []).reduce((a, l) => { const r = Dl.rows.find((x) => x.sap === l.sap), share = r && r.pcs ? Math.min(l.pcs, Math.round((l.pcs / r.pcs) * r.sendPcs)) : 0; l.status = "Delivered"; l.delivered = share; l.accepted = share; l.short = 0; l.lapsed = l.pcs - share; l.valueAccepted = Math.round(share * l.price * 100) / 100; return a + share; }, 0); Object.assign(p, { status: "Delivered", deliveredOn: dOn, pcsDelivered: sent, pcsAccepted: sent, valueAccepted: (qcLinesByPO[p.po] || []).reduce((a, l) => a + (l.valueAccepted || 0), 0), fill: sent / p.pcs }); delete S.qcPicked[p.po]; });
@@ -3360,7 +3361,7 @@ function qcLocksHtml() {
   const list = qcLocks().filter((l) => l.platform === S.qcPlatform); if (!list.length) return "";
   return `<div><div class="group-label"><span>Pick lists sent · stock held</span><span>${list.length}</span></div><div class="group">${list.map((l) => { const hq = l.rows.reduce((a, r) => a + (r.fromQC || 0), 0), ho = l.rows.reduce((a, r) => a + (r.fromOwn || 0), 0); return `<button class="row" data-act="qcLockOpen" data-id="${esc(l.id)}"><span class="attn-ic tint">${ic("truck")}</span><span class="grow"><div class="row-title mono clip" style="font-size:14.5px">${esc(l.pos.join(", "))}</div><div class="row-sub">Sent ${esc(fmtDT(l.at))}${l.via === "email" ? " by email" : ""} · ${nf(l.crates)} crates held: ${nf(hq)} QC stock${ho ? ` + ${nf(ho)} SahiReach stock` : ""}${l.dispatchOn ? " · dispatch " + esc(fmtDate(l.dispatchOn)) : ""}</div></span><span class="row-end"><span class="pill plain tint">Locked</span>${ic("chevR", "sm chev")}</span></button>${qcRunRow(l)}`; }).join("")}</div></div>`;
 }
-ACT.qcLockOpen = (el) => { const L = qcLocks().find((l) => l.id === el.dataset.id); if (!L) return; S.qcLockView = L.id; S.qcPlatform = L.platform; showQCPick(false); };
+ACT.qcLockOpen = (el) => { const L = qcLocks().find((l) => l.id === el.dataset.id); if (!L) return; S.qcLockView = L.id; S.qcPlatform = L.platform; S.qcDd = null; showQCPick(false); };
 ACT.qcPickSent = () => {
   const Dl = qcDeliveryLive(); if (!Dl.crates) { toast("Nothing to send on this pick list", "info"); return; }
   const L = qcLockNow("marked", Dl); if (!L) return;
@@ -6868,7 +6869,7 @@ function afterRender() { bindCharts(); }
 /* viewers: looking, searching, filtering and downloading work; anything that would change data is greyed out and refused */
 /* an action that finishes later (sending an email, reading a file) saves what it changed when it finishes */
 const afterAsync = (r) => { if (r && typeof r.then === "function") r.then(() => setTimeout(() => typeof queueSave === "function" && queueSave(), 0), () => {}); return r; };
-const VIEW_ACTS = new Set("dashXl runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel ordAll ordCopy ordExcel inbType inbVType qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
+const VIEW_ACTS = new Set("qcRunGo dashXl runSheet misOpen misExcel seeBy replJump whExcel whDayOpen whWeekOpen porCopy holdList tripStopMove tripStopBest catSheet catMode catPdf qcsF inbView inbTick inbExcel ordAll ordCopy ordExcel inbType inbVType qcStockDl packsSheet qcProdSheet slowAge noop grnAll qrView ageF ageQcSheet ageExcel ssMode qcLinkSheet purF purExcel purOpen hpoPdf itemExcel reconSheet reconExcel rcShowAll vySheet vyExcel vyShowAll stkPool stkAsOn stkMonthDl stockFull noteOpen ssCmp salesShare ssCopy ssDownload ssShare actWho actMore qcLockOpen soPrint xferSheet stockExcel account pwOpen pwCancel pwSave backInStock bisPreview chartMode closeSheet cmd cmdClose cmdRun copyPO copyPick dashReset distSheet drill lineInfo logiExcel logiF mailPick nav nav2 orderSheet pendingBackSheet pickExcel poSheet priceNudge productSheet purchaseSheet qcPOSheet qcPickCopy qcPickExcel reloadLatest replExcel replFilter replToggle saveRetry seeAll seeExcel seg signOut slowDays slowExcel slowList slowSheet soPreview stockCat stockLow toggleOwn whyDist whyProd".split(" "));
 const VIEW_INS = new Set("misKind misMonth inbQ qcsQ qcsT replQ replT qcrQ qcrT grnQ ageDate stkDate stkMonth ssMonth actQ specialQ cmdQ dashF distQ ordersQ seeQ setupQ stockQ logiTr".split(" "));
 /* the books: anyone who sees them can look (acv…); owners and the accountant can enter (ace…); staff and owners can also record invoice numbers at dispatch */
 const acOK = (n) => /^acv/.test(n || "") || ((ROLE === "accountant" || ROLE === "owner") && /^ace/.test(n || ""));
@@ -12008,11 +12009,23 @@ function qcRunRow(l) {
   if (!runCan()) return "";
   return id ? row(`data-act="runSheet" data-trip="${esc(id)}"`, "Send to the driver", "The trip is logged. Make the link with the map and phone number") : row(`data-act="tripForm" data-send="1" data-pos="${esc(l.pos.join(","))}" data-date="${esc(l.dispatchOn || String(l.at || "").slice(0, 10))}"`, "Send to the driver", "A link with the map, the phone number and what to unload");
 }
-/* quick commerce: the driver has delivered, but the POs are still open here (that step moves the stock) */
-function runQcHtml(pl) {
-  const L = []; Object.values(RUNS.by).forEach((r) => runStopsOf(r).forEach((s) => { const m = r.marks[s.id]; if (m && s.id === "q:" + key(pl) && (s.po || []).some((po) => { const p = D.qcPOs.find((x) => x.po === po); return p && p.status === "Open"; })) L.push(m); }));
-  return L.length ? `<div class="banner info">${ic("truck", "sm")}<span><b>The driver marked ${esc(pl)} delivered ${fmtDT(iso(new Date(L[0].at)))}.</b> Mark the pick list delivered here too, so the crates come off stock.</span></div>` : "";
+/* quick commerce: the driver has delivered, but the POs are still open here. One tap closes them on the driver's day;
+   it is not done by itself because it moves the stock and books the sale */
+function runQcMarks(pl) {
+  const L = []; Object.values(RUNS.by).forEach((r) => runStopsOf(r).forEach((s) => { const m = r.marks[s.id]; if (!m || s.id !== "q:" + key(pl)) return; const pos = (s.po || []).filter((po) => { const p = D.qcPOs.find((x) => x.po === po); return p && p.status === "Open"; }); if (pos.length) L.push({ m, pl, pos, lock: qcLocks().find((l) => l.platform === pl && l.pos.every((po) => (s.po || []).includes(po))) || null }); }));
+  return L;
 }
+/* the day the driver delivered these POs, when the driver's phone said so */
+function runQcDay(pos) { const x = pos.length ? ["Swiggy", "Zepto"].flatMap(runQcMarks).find((k) => pos.every((po) => k.pos.includes(po))) : null; return x ? ymd(new Date(x.m.at)) : ""; }
+function runQcHtml(pl) {
+  return runQcMarks(pl).map((x) => `<div class="banner warn" style="flex-wrap:wrap">${ic("truck", "sm")}<span class="grow" style="min-width:220px"><b>The driver delivered to ${esc(pl)} ${fmtDT(iso(new Date(x.m.at)))}, but ${x.pos.length === 1 ? "the PO is" : `the ${x.pos.length} POs are`} still open here.</b> ${x.lock && CAN_EDIT ? "Mark it delivered so the crates come off stock and the sale is counted." : x.lock ? "Someone who can edit has to mark it delivered." : "Tick the POs below and tap Mark delivered, so the crates come off stock and the sale is counted."}</span>${x.lock && CAN_EDIT ? `<button class="btn btn-sm btn-primary" data-act="qcRunDone" data-id="${esc(x.lock.id)}">${ic("check", "sm")} Mark delivered</button>` : ""}</div>`).join("");
+}
+ACT.qcRunDone = (el) => {
+  const L = qcLocks().find((l) => l.id === el.dataset.id); if (!L) { render(); return; }
+  ACT.qcLockOpen({ dataset: { id: L.id } }); S.qcDd = runQcDay(L.pos) || ymd(NOW()); S.xferOK = null;
+  part("xfer-confirm", `<div class="confirm" style="margin-bottom:12px;flex-wrap:wrap;background:var(--tint-soft);color:var(--tint)"><span class="grow" style="min-width:220px"><b>Delivered to ${esc(L.platform)}?</b> ${nf(L.crates)} crates come off stock${SEE_MONEY ? ` and ${rs(L.value)} counts as sales` : " and the sale is counted"} on this day. If some pieces were rejected, enter the GRN afterwards.<br><label class="row-sub" for="qc-dd" style="display:inline-flex;gap:8px;align-items:center;margin-top:6px">Delivered on <input class="input sm" id="qc-dd" type="date" max="${esc(ymd(NOW()))}" value="${esc(S.qcDd)}" data-in="qcDd" style="width:150px"></label></span><span class="hstack gap-8"><button class="btn btn-sm btn-secondary" data-act="xferNo" data-t="xfer-confirm">Not yet</button><button class="btn btn-sm btn-primary" data-act="qcDeliver">Yes, delivered</button></span></div>`);
+};
+ACT.qcRunGo = () => { const x = ["Swiggy", "Zepto"].flatMap(runQcMarks)[0]; if (x) S.qcPlatform = x.pl; S.qcTab = "open"; go("quick"); };
 
 /* ===== shell markup (sidebar + phone tab bar), then first render ===== */
 (function buildShell() {
